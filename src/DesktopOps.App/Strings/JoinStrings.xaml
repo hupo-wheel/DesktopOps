@@ -1,0 +1,19 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:String x:Key="Join.StepDescription">只有需要统一登录与集中管理时才配置加域；不确定就跳过。</x:String>
+    <x:String x:Key="Join.DomainLabel">域名</x:String>
+    <x:String x:Key="Join.DomainHint">例如 contoso.com</x:String>
+    <x:String x:Key="Join.OuLabel">组织单位（OU，可选）</x:String>
+    <x:String x:Key="Join.OuHint">例如 OU=Workstations,DC=contoso,DC=com</x:String>
+    <x:String x:Key="Join.UserLabel">域账号</x:String>
+    <x:String x:Key="Join.UserHint">形如 contoso\ops 或 ops@contoso.com</x:String>
+    <x:String x:Key="Join.PasswordLabel">域密码</x:String>
+    <x:String x:Key="Join.ModeLabel">加域方式</x:String>
+    <x:String x:Key="Join.ModeHint">djoin 为离线方式，需要 WinPE 阶段 requestODJ；specialize 在首次开机时在线加域。</x:String>
+    <x:String x:Key="Join.NodePath">写入位置：specialize → Microsoft-Windows-UnattendedJoin\Identification</x:String>
+    <x:String x:Key="Join.Back">上一步：设备名</x:String>
+    <x:String x:Key="Join.Next">下一步：网络配置</x:String>
+
+</ResourceDictionary>

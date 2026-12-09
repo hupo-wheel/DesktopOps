@@ -1,0 +1,12 @@
+schemaVersion: 1
+kind: p4b.w32time
+metadata:
+  id: w32time
+  displayName: 时间同步
+  description: W32Time 服务启动类型与 NTP 配置；peers 为空时使用域层次
+  requiresApproval: false
+  rebootMayBeRequired: false
+serviceStartup: automatic
+ntp:
+  enabled: true
+  peers: []

@@ -1,0 +1,25 @@
+# wimcache：ISO 提取缓存（P4-C F1：位于发布目录下，可被 settings 覆盖）
+wimcache/
+
+# 构建输出
+bin/
+obj/
+TestResults/
+
+# 发布与证据产物（单文件 exe、dry-run/执行证据 JSON）
+artifacts/
+
+# 本机 NuGet 离线缓存（bootstrap 生成，不入库）
+packages/
+
+# 机器本地测试配置（模板见 TestSettings.sample.json）
+tests/TestSettings.local.json
+
+# IDE 与用户级文件
+.vs/
+.idea/
+*.user
+*.suo
+
+# 运行期状态（默认位于 %ProgramData%，防止误放仓库根时入库）
+state/

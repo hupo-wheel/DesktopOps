@@ -1,0 +1,47 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:String x:Key="Common.OptionalBadge">可选</x:String>
+    <x:String x:Key="Common.AdvancedToggle">展开高级设置</x:String>
+    <x:String x:Key="Common.AdvancedToggleCollapse">收起高级设置</x:String>
+    <x:String x:Key="Common.RiskTitle">开启前请先确认</x:String>
+    <x:String x:Key="Common.SkipHint">不确定就跳过，装好系统后仍可手动修改。</x:String>
+
+    <x:String x:Key="Mode.Novice">新手模式</x:String>
+    <x:String x:Key="Mode.Expert">专家模式</x:String>
+    <x:String x:Key="Mode.NoviceTip">只显示必要步骤，加域与静态 IP 默认跳过。</x:String>
+    <x:String x:Key="Mode.ExpertTip">显示全部配置项与写入位置，适合熟练运维人员。</x:String>
+
+    <x:String x:Key="Join.StepTitle">加入公司域（可选）</x:String>
+    <x:String x:Key="Join.ToggleTitle">加入 Active Directory 域</x:String>
+    <x:String x:Key="Join.ToggleSubtitle">需要统一登录账号、集中管理策略时才开启</x:String>
+    <x:String x:Key="Join.OffDescription">不开启时，电脑装好后属于默认工作组，用本地账号登录即可。以后随时可以在系统里手动加域。</x:String>
+    <x:String x:Key="Join.AdvancedToggle">我需要加域，展开填写</x:String>
+    <x:String x:Key="Join.RiskBody">加域需要能连接到公司域控制器，并准备有权限的域账号。如果这台机器同时会修改计算机名，改名必须在加域之前完成，否则可能出现「此工作站和主域之间的信任关系失败」。不确定就先跳过。</x:String>
+    <x:String x:Key="Join.SummarySkipped">加域：跳过（使用默认工作组）</x:String>
+    <x:String x:Key="Join.SummaryConfigured">加域：已配置（域名 {Domain}，方式：{JoinMode}）</x:String>
+
+    <x:String x:Key="Net.StepTitle">网络配置（可选）</x:String>
+    <x:String x:Key="Net.ToggleTitle">配置静态 IP 地址</x:String>
+    <x:String x:Key="Net.ToggleSubtitle">只有内网要求固定 IP 时才开启</x:String>
+    <x:String x:Key="Net.OffDescription">不开启时，装好系统后由路由器自动分配 IP（DHCP），插上网线或连上 Wi-Fi 就能上网。</x:String>
+    <x:String x:Key="Net.AdvancedToggle">我需要固定 IP，展开填写</x:String>
+    <x:String x:Key="Net.RiskBody">IP、掩码、网关、DNS 任一项填错，装好后可能无法上网。建议先跳过、用 DHCP 跑通整个安装流程，确认没问题后再回来配置静态 IP。</x:String>
+    <x:String x:Key="Net.InterfaceHint">请选择要配置的网卡（可点「检测本机网卡」获取 MAC 地址）</x:String>
+    <x:String x:Key="Net.SummarySkipped">网络：跳过（使用 DHCP 自动获取）</x:String>
+    <x:String x:Key="Net.SummaryConfigured">网络：静态 IP {IPv4} / {Mask}，网关 {Gateway}</x:String>
+
+    <x:String x:Key="Err.DomainRequired">请填写域名，或关闭「加入 Active Directory 域」。</x:String>
+    <x:String x:Key="Err.CredentialRequired">请填写域账号与密码，或关闭加域开关。</x:String>
+    <x:String x:Key="Err.OuFormat">组织单位（OU）格式应为 OU=部门,DC=contoso,DC=com，留空表示默认容器。</x:String>
+    <x:String x:Key="Err.IpInvalid">IPv4 地址格式不正确，应为四段数字，如 192.168.1.20。</x:String>
+    <x:String x:Key="Err.MaskInvalid">子网掩码不正确，常见值为 255.255.255.0。</x:String>
+    <x:String x:Key="Err.GatewayNotSame">网关与 IP 不在同一网段，请检查掩码或网关地址。</x:String>
+    <x:String x:Key="Err.DnsInvalid">DNS 地址格式不正确，可填写多个，用逗号分隔。</x:String>
+    <x:String x:Key="Err.MacRequired">请选择网卡或填写 MAC 地址（格式 AA-BB-CC-DD-EE-FF）。</x:String>
+
+    <x:String x:Key="Plan.JoinSkipped">跳过加域（保持默认工作组，未生成 Identification 节点）</x:String>
+    <x:String x:Key="Plan.NetSkipped">网络走 DHCP（未生成 TCPIP\Interfaces 节点）</x:String>
+
+</ResourceDictionary>

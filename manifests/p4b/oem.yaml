@@ -1,0 +1,26 @@
+schemaVersion: 1
+kind: p4b.oem
+metadata:
+  id: oem
+  displayName: OEM 预装识别与清理
+  description: 仅识别+白名单编排+校验；不内置任何厂商版权内容；卸载默认 dry-run
+  requiresApproval: true
+  rebootMayBeRequired: false
+detection:
+  vendorPatterns:
+    - Dell
+    - HP
+    - Lenovo
+  uninstallRoots:
+    - HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall
+    - HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall
+uninstall:
+  allowlist:
+    - displayName: 'Vendor Support Tool'
+      match: exact
+      silentArgs: '/S'
+      verifyGone: true
+      approved: false
+  protected:
+    - 'Microsoft Visual C++'
+    - 'Microsoft Edge'

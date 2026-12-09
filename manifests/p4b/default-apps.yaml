@@ -1,0 +1,10 @@
+schemaVersion: 1
+kind: p4b.default-apps
+metadata:
+  id: default-apps
+  displayName: 默认应用关联
+  description: 使用 DISM 官方导入（仅影响新用户与未显式设置的用户）；不引入第三方工具
+  requiresApproval: false
+  rebootMayBeRequired: false
+xmlFile: assets/defaultapps10.xml
+scope: machine

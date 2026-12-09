@@ -1,0 +1,15 @@
+schemaVersion: 1
+kind: p4b.power
+metadata:
+  id: power
+  displayName: 电源与休眠
+  description: 电源方案、休眠开关与 AC 超时；全部经 powercfg
+  requiresApproval: false
+  rebootMayBeRequired: false
+scheme: high-performance
+hibernate: 'off'
+timeouts:
+  - setting: standby-ac
+    seconds: 0
+  - setting: monitor-ac
+    seconds: 1200

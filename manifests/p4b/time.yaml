@@ -1,0 +1,9 @@
+schemaVersion: 1
+kind: p4b.time
+metadata:
+  id: time
+  displayName: 时区
+  description: tzutil 设置时区
+  requiresApproval: false
+  rebootMayBeRequired: false
+timezone: China Standard Time

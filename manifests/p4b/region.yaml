@@ -1,0 +1,13 @@
+schemaVersion: 1
+kind: p4b.region
+metadata:
+  id: region
+  displayName: 区域与语言
+  description: 系统区域、UI 语言覆盖、归属地；用户语言列表仅对 WinRM 执行用户生效
+  requiresApproval: false
+  rebootMayBeRequired: true
+systemLocale: zh-CN
+uiLanguageOverride: zh-CN
+homeLocation: 45
+userLanguages:
+  - zh-Hans-CN

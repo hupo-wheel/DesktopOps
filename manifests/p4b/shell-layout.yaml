@@ -1,0 +1,16 @@
+schemaVersion: 1
+kind: p4b.shell-layout
+metadata:
+  id: shell-layout
+  displayName: 开始菜单与任务栏布局
+  description: Win10 使用 LayoutModification.xml（含任务栏节）；Win11 使用 StartPins JSON，任务栏不支持
+  requiresApproval: false
+  rebootMayBeRequired: false
+startLayout:
+  win10Xml: assets/layout10.xml
+  win11Json: assets/start11.json
+  applyToNewProfiles: true
+  users:
+    - Administrator
+taskbarLayout:
+  win10Xml: assets/layout10.xml

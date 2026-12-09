@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "sample-bypass-nro",
+      "enabled": false,
+      "description": "示例：跳过 OOBE 联网检查。默认关闭；启用前请自行评估合规与安全影响。",
+      "risk": "Medium",
+      "hive": "SOFTWARE",
+      "key": "Microsoft\\Windows\\CurrentVersion\\OOBE",
+      "valueName": "BypassNRO",
+      "valueType": "REG_DWORD",
+      "valueData": "1"
+    }
+  ]
+}

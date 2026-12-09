@@ -1,0 +1,32 @@
+schemaVersion: 1
+kind: p4b.windows-update
+metadata:
+  id: windows-update
+  displayName: Windows Update 策略
+  description: 注册表策略与服务启动类型；扫描安装默认关闭，真实执行需批准
+  requiresApproval: false
+  rebootMayBeRequired: false
+policies:
+  - id: defer-feature-updates
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate
+    name: DeferFeatureUpdates
+    type: REG_DWORD
+    value: '1'
+    risk: low
+  - id: defer-feature-updates-days
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate
+    name: DeferFeatureUpdatesPeriodInDays
+    type: REG_DWORD
+    value: '30'
+    risk: low
+services:
+  - id: wuauserv-automatic
+    name: wuauserv
+    startup: automatic
+    risk: low
+scanInstall:
+  mode: disabled
+  approved: false
+  maxMinutes: 90

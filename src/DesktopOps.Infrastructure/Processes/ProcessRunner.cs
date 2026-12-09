@@ -1,0 +1,169 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using DesktopOps.Core.Logging;
+
+namespace DesktopOps.Infrastructure.Processes;
+
+/// <summary>基于 <see cref="Process"/> 的异步进程执行器。</summary>
+public sealed class ProcessRunner : IProcessRunner
+{
+    private readonly IStructuredLogger? _logger;
+
+    /// <summary>创建进程执行器。</summary>
+    /// <param name="logger">结构化日志器（可选）。</param>
+    public ProcessRunner(IStructuredLogger? logger = null)
+    {
+        _logger = logger;
+    }
+
+    /// <summary>系统 OEM 代码页（zh-CN 为 936）；子进程控制台工具按此编码输出。</summary>
+    private static Encoding GetOemEncoding()
+    {
+        try
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding((int)GetOEMCP());
+        }
+        catch (ArgumentException)
+        {
+            return Encoding.UTF8;
+        }
+        catch (NotSupportedException)
+        {
+            return Encoding.UTF8;
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetOEMCP();
+
+    /// <inheritdoc />
+    public async Task<ProcessResult> RunAsync(
+        ProcessRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (string.IsNullOrWhiteSpace(request.FileName))
+        {
+            throw new ArgumentException("可执行文件不能为空。", nameof(request));
+        }
+
+        if (request.Timeout is { } timeout && timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "超时必须大于 0。");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var commandLine = request.ToCommandLine();
+        var startedAt = Stopwatch.GetTimestamp();
+        await LogAsync(LogLevel.Information, "process.started", new Dictionary<string, object?>
+        {
+            ["command"] = commandLine,
+            ["workingDirectory"] = request.WorkingDirectory
+        }).ConfigureAwait(false);
+
+        var oemEncoding = GetOemEncoding();
+        var startInfo = new ProcessStartInfo(request.FileName)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = oemEncoding,
+            StandardErrorEncoding = oemEncoding
+        };
+
+        if (!string.IsNullOrWhiteSpace(request.WorkingDirectory))
+        {
+            startInfo.WorkingDirectory = request.WorkingDirectory;
+        }
+
+        foreach (var argument in request.Arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = new Process { StartInfo = startInfo };
+        if (!process.Start())
+        {
+            throw new InvalidOperationException($"进程未能启动：{(commandLine)}");
+        }
+
+        var standardOutputTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var standardErrorTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        using var timeoutCts = request.Timeout is { } value ? new CancellationTokenSource(value) : null;
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timeoutCts?.Token ?? CancellationToken.None);
+
+        var timedOut = false;
+        try
+        {
+            await process.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            timedOut = timeoutCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested;
+            TryKill(process);
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            if (!timedOut)
+            {
+                throw;
+            }
+        }
+
+        var standardOutput = await standardOutputTask.ConfigureAwait(false);
+        var standardError = await standardErrorTask.ConfigureAwait(false);
+        var result = new ProcessResult(
+            process.ExitCode,
+            standardOutput,
+            standardError,
+            Stopwatch.GetElapsedTime(startedAt),
+            timedOut);
+
+        await LogAsync(
+            result.Succeeded ? LogLevel.Information : LogLevel.Warning,
+            "process.completed",
+            new Dictionary<string, object?>
+            {
+                ["command"] = commandLine,
+                ["exitCode"] = result.ExitCode,
+                ["durationMs"] = result.Duration.TotalMilliseconds,
+                ["timedOut"] = result.TimedOut
+            }).ConfigureAwait(false);
+
+        return result;
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (Win32Exception)
+        {
+        }
+        catch (NotSupportedException)
+        {
+        }
+    }
+
+    private Task LogAsync(
+        LogLevel level,
+        string message,
+        IReadOnlyDictionary<string, object?>? properties = null,
+        string? exception = null)
+        => _logger?.LogAsync(
+            LogEntry.Create(level, message, null, properties, exception),
+            CancellationToken.None) ?? Task.CompletedTask;
+}

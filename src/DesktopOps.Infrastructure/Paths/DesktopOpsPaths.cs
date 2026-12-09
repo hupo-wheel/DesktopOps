@@ -1,0 +1,39 @@
+namespace DesktopOps.Infrastructure.Paths;
+
+/// <summary>DesktopOps 的机器级目录布局。</summary>
+/// <param name="RootDirectory">根目录。</param>
+/// <param name="LogDirectory">结构化日志目录。</param>
+/// <param name="CacheRoot">镜像缓存根目录。</param>
+public sealed record DesktopOpsPaths(
+    string RootDirectory,
+    string LogDirectory,
+    string CacheRoot)
+{
+    /// <summary>创建默认目录布局；优先 ProgramData，其次 LocalAppData。</summary>
+    /// <returns>目录布局。</returns>
+    public static DesktopOpsPaths CreateDefault()
+    {
+        var baseDirectory = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            baseDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        }
+
+        if (string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            baseDirectory = Path.GetTempPath();
+        }
+
+        var root = Path.Combine(baseDirectory, "DesktopOps");
+        return new DesktopOpsPaths(
+            root,
+            Path.Combine(root, "logs"),
+            Path.Combine(root, "cache", "images"));
+    }
+
+    /// <summary>设置文件路径。</summary>
+    public string SettingsFilePath => Path.Combine(RootDirectory, "settings.json");
+
+    /// <summary>unattend 导出目录。</summary>
+    public string UnattendDirectory => Path.Combine(RootDirectory, "unattend");
+}

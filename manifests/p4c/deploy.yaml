@@ -1,0 +1,47 @@
+schemaVersion: 1
+kind: p4c.deploy
+metadata:
+  id: deploy
+  displayName: 破坏性部署（Mode A）
+  description: 方案 R 保留布局重装最小闭环；stage 段固化闸门 3 实跑参数；默认 dry-run，真实执行需三重闸门与独立确认串
+  requiresApproval: true
+mode:
+  default: R
+  allowed:
+    - R
+partitioning:
+  espMinimumSizeMb: 300
+  msrSizeMb: 16
+  windowsMinimumSizeGb: 20
+  recoveryMinimumSizeMb: 990
+  recoveryMinimumFreeMb: 250
+image:
+  wimRelativePath: sources/install.wim
+  esdRelativePath: sources/install.esd
+  sxsRelativePath: sources/sxs
+  allowEsdConvert: false
+cache:
+  directoryName: wimcache
+  spaceMarginPercent: 10
+confirm:
+  bcdOverwriteToken: BCD-OVERWRITE-OK
+  rTokenFormat: DEPLOY-R-<disk>-<partition>-<labelOrSnLast4>-<capacityGB>
+  rTokenExpected: DEPLOY-R-0-3-WINDOWS-63
+stage:
+  shareUnc: \\172.16.20.1\VM_Share
+  shareLetter: "Z:"
+  windowsLetter: "W:"
+  espLetter: "S:"
+  windowsLabel: WINDOWS
+  discriminator: WINDOWS
+  index: 6
+  target:
+    disk: 0
+    windowsPartition: 3
+    espPartition: 1
+    windowsSizeGb: 63
+  media:
+    fileName: zh-cn_windows_10_consumer_editions_version_22h2_updated_oct_2025_x64_dvd_38efd00d.iso
+    sha256: d9b1afe76231e3bf3c7e067864cddcee669085fa2fd8396cbb6154b11e0a2d3f
+    sizeBytes: 7168839680
+    edition: Windows 10 专业工作站版（映像索引 6）

@@ -1,0 +1,21 @@
+schemaVersion: 1
+kind: p4b.security-baseline
+metadata:
+  id: security-baseline
+  displayName: 安全基线（secedit）
+  description: 由本清单生成安全模板（INF），经人工审阅后由 B11 应用；LGPO 不内置
+  requiresApproval: true
+  rebootMayBeRequired: false
+systemAccess:
+  minimumPasswordLength: 12
+  passwordComplexity: true
+  maximumPasswordAge: 90
+  lockoutBadCount: 5
+  lockoutDuration: 15
+  resetLockoutCount: 15
+audit:
+  logon: success-failure
+  accountLogon: success-failure
+registryValues: []
+privilegeRights: []
+services: []

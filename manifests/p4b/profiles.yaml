@@ -1,0 +1,67 @@
+schemaVersion: 1
+kind: p4b.profiles
+profiles:
+  - id: baseline
+    displayName: 安全与基础配置（可逆，L2）
+    description: 审计→备份→安全基线→区域/时间→隐私→外壳→默认应用→电源→WU 策略→复核→报告→归档
+    steps:
+      - B00-audit-pre
+      - B01-backup-state
+      - B10-secedit-template
+      - B11-secedit-apply
+      - B20-region
+      - B21-timezone
+      - B30-w32time
+      - B40-telemetry-registry
+      - B41-telemetry-services
+      - B50-shell-layout
+      - B51-default-apps
+      - B60-power
+      - B70-wu-policies
+      - B88-oem-inventory
+      - B90-verify
+      - B91-audit-post
+      - B92-report
+      - B93-archive
+  - id: full
+    displayName: 完整在线后配置（含红线项，需逐项批准）
+    description: 在 baseline 基础上追加更新/可选功能/软件/驱动/OEM 卸载；红线能力默认 Skip
+    steps:
+      - B00-audit-pre
+      - B01-backup-state
+      - B10-secedit-template
+      - B11-secedit-apply
+      - B20-region
+      - B21-timezone
+      - B30-w32time
+      - B40-telemetry-registry
+      - B41-telemetry-services
+      - B50-shell-layout
+      - B51-default-apps
+      - B60-power
+      - B70-wu-policies
+      - B71-wu-scan-install
+      - B72-optional-features
+      - B80-software
+      - B81-software-verify
+      - B85-driver-online
+      - B86-driver-offline
+      - B88-oem-inventory
+      - B89-oem-uninstall
+      - B90-verify
+      - B91-audit-post
+      - B92-report
+      - B93-archive
+  - id: rollback
+    displayName: 回滚（基于 B01 备份）
+    description: 恢复 B01 备份中的受管状态；软件/驱动卸载仅在存在安装记录与规格时尽力而为
+    steps:
+      - RB-secedit
+      - RB-region
+      - RB-time
+      - RB-w32time
+      - RB-telemetry
+      - RB-shell
+      - RB-apps
+      - RB-power
+      - RB-wu

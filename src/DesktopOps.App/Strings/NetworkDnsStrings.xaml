@@ -1,0 +1,26 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:String x:Key="Net.AdapterLabel">网卡</x:String>
+    <x:String x:Key="Net.AdapterHint">可点击检测按钮读取本机网卡，或直接填写 MAC 地址。</x:String>
+    <x:String x:Key="Net.DetectButton">检测本机网卡</x:String>
+    <x:String x:Key="Net.MacLabel">MAC 地址</x:String>
+    <x:String x:Key="Net.MacHint">格式 AA-BB-CC-DD-EE-FF；检测失败时可手动填写。</x:String>
+    <x:String x:Key="Net.IpLabel">IPv4 地址</x:String>
+    <x:String x:Key="Net.MaskLabel">子网掩码</x:String>
+    <x:String x:Key="Net.MaskHint">可填 255.255.255.0 或 24。</x:String>
+    <x:String x:Key="Net.GatewayLabel">默认网关</x:String>
+    <x:String x:Key="Net.DnsLabel">DNS 来源</x:String>
+    <x:String x:Key="Net.DnsPrimaryLabel">首选 DNS</x:String>
+    <x:String x:Key="Net.DnsSecondaryLabel">备选 DNS</x:String>
+    <x:String x:Key="Net.DnsCustomLabel">自定义</x:String>
+    <x:String x:Key="Net.DnsAutomaticOption">自动获取（DHCP）</x:String>
+    <x:String x:Key="Net.DnsAutomaticDetail">由路由器或运营商通过 DHCP 自动分配 DNS。</x:String>
+    <x:String x:Key="Net.DetectFailed">未能自动检测网卡，请手动填写 MAC 地址。</x:String>
+    <x:String x:Key="Net.DetectEmpty">未发现可用的物理网卡。</x:String>
+    <x:String x:Key="Net.NodePath">写入位置：specialize → Microsoft-Windows-TCPIP\Interfaces；DNS 由 FirstLogonCommands 兜底。</x:String>
+    <x:String x:Key="Net.Back">上一步：加入公司域</x:String>
+    <x:String x:Key="Net.Next">下一步：生成与审阅</x:String>
+
+</ResourceDictionary>

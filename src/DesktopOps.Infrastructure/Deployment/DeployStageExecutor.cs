@@ -1,0 +1,677 @@
+using System.Globalization;
+using System.Text;
+using DesktopOps.Core.Deployment;
+using DesktopOps.Infrastructure.Processes;
+
+namespace DesktopOps.Infrastructure.Deployment;
+
+/// <summary>客户机段（WinRE）请求。</summary>
+public sealed record DeployStageRequest
+{
+    /// <summary>安装介质根（如 D:）；留空则自动探测 sources\install.wim|esd。</summary>
+    public string MediaRoot { get; init; } = string.Empty;
+
+    /// <summary>共享 UNC。</summary>
+    public string ShareUnc { get; init; } = @"\\172.16.20.1\VM_Share";
+
+    /// <summary>共享挂载盘符。</summary>
+    public string ShareLetter { get; init; } = "Z:";
+
+    /// <summary>目标磁盘序号。</summary>
+    public int DiskNumber { get; init; }
+
+    /// <summary>目标 Windows 分区号。</summary>
+    public int WindowsPartitionNumber { get; init; }
+
+    /// <summary>ESP 分区号。</summary>
+    public int EspPartitionNumber { get; init; }
+
+    /// <summary>目标 Windows 分区容量（GB，用于四要素确认串）。</summary>
+    public int WindowsCapacityGb { get; init; }
+
+    /// <summary>确认串判别字段（卷标或 SN 后 4 位；卷标不可用时 WINDOWS）。</summary>
+    public string Discriminator { get; init; } = "WINDOWS";
+
+    /// <summary>install 索引。</summary>
+    public int InstallIndex { get; init; }
+
+    /// <summary>Windows 盘符。</summary>
+    public string WindowsLetter { get; init; } = "W:";
+
+    /// <summary>ESP 盘符。</summary>
+    public string EspLetter { get; init; } = "S:";
+
+    /// <summary>格式化卷标。</summary>
+    public string WindowsLabel { get; init; } = "WINDOWS";
+
+    /// <summary>用户提供的四要素主确认串。</summary>
+    public string? ConfirmToken { get; init; }
+
+    /// <summary>用户提供的 BCD 覆盖确认串。</summary>
+    public string? BcdToken { get; init; }
+
+    /// <summary>diskpart 模板根目录（templates\diskpart）。</summary>
+    public required string TemplatesRoot { get; init; }
+
+    /// <summary>unattend 写入路径覆盖（测试用；缺省 W:\Windows\Panther\unattend.xml）。</summary>
+    public string? UnattendPathOverride { get; init; }
+}
+
+/// <summary>客户机段执行器：环境/提权/确认串守门 → 盘符 → 布局复测 → 格式化 → 应用 → 引导 → feature → unattend。</summary>
+public sealed class DeployStageExecutor
+{
+    private readonly IProcessRunner _runner;
+    private readonly IEnvironmentProbe _probe;
+    private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<string, bool> _rootExists;
+
+    /// <summary>创建执行器。</summary>
+    /// <param name="runner">进程执行器（diskpart/dism/bcdboot/net/wpeinit 全部经此）。</param>
+    /// <param name="probe">环境探针（reg query / whoami）。</param>
+    /// <param name="clock">时钟（测试注入）。</param>
+    /// <param name="rootExists">盘符根存在性探测（测试注入；缺省 Directory.Exists）。</param>
+    public DeployStageExecutor(
+        IProcessRunner runner,
+        IEnvironmentProbe probe,
+        Func<DateTimeOffset>? clock = null,
+        Func<string, bool>? rootExists = null)
+    {
+        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _probe = probe ?? throw new ArgumentNullException(nameof(probe));
+        _clock = clock ?? (() => DateTimeOffset.Now);
+        _rootExists = rootExists ?? Directory.Exists;
+    }
+
+    /// <summary>执行客户机段（dry-run 只渲染命令与脚本，不写盘不启动进程）。</summary>
+    /// <param name="request">请求。</param>
+    /// <param name="options">模式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>阶段报告。</returns>
+    public async Task<StageReport> RunAsync(
+        DeployStageRequest request,
+        StageExecutionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        options.EnsureConsistent();
+        ValidateRequest(request);
+
+        var templates = LoadTemplates(request.TemplatesRoot, cancellationToken);
+        var assignScript = RenderAssignLetters(templates.AssignLetters, request);
+        var verifyScript = RenderVerifyLayout(templates.VerifyLayout, request);
+        var formatScript = RenderFormat(templates.Format, request);
+
+        var now = _clock();
+        var planId = "p4c-stage-deploy-"
+            + now.ToLocalTime().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
+            + (options.DryRun ? "-dryrun" : "-exec");
+
+        var steps = new List<StageStepResult>();
+        var reasons = new List<string>();
+        var exitCode = StageExitCodes.Ok;
+
+        StageReport Finish()
+            => new("deploy", planId, options.DryRun, now.ToUniversalTime(), steps, reasons.Count > 0, reasons, exitCode);
+
+        void Record(StageStepResult step, int failCode)
+        {
+            steps.Add(step);
+            if (step.IsBlocking)
+            {
+                reasons.Add(step.StepId + "：" + (step.Message ?? "失败"));
+                if (exitCode == StageExitCodes.Ok)
+                {
+                    exitCode = failCode;
+                }
+            }
+        }
+
+        var expectedToken = DeployConfirmTokens.BuildRToken(
+            request.DiskNumber,
+            request.WindowsPartitionNumber,
+            request.Discriminator,
+            request.WindowsCapacityGb * 1024L * 1024 * 1024);
+        var tokenMatches = DeployConfirmTokens.MatchesRToken(request.ConfirmToken, expectedToken);
+        var bcdMatches = DeployConfirmTokens.MatchesBcdOverwrite(request.BcdToken);
+        var tokensOk = tokenMatches && bcdMatches;
+
+        var mediaResolved = ResolveMedia(request, out var mediaRoot, out var mediaFormat, out var mediaNote);
+        var mediaDisplay = mediaResolved ? mediaRoot : "<MEDIA_ROOT>";
+        var windowsDrive = request.WindowsLetter.TrimEnd(':', '\\') + ":";
+        var espDrive = request.EspLetter.TrimEnd(':', '\\') + ":";
+        var applyDir = windowsDrive + "\\";
+
+        // 真实执行：先预检环境/提权/确认串；任何一项失败即停，不启动任何进程、不写任何盘。
+        if (!options.DryRun)
+        {
+            var isPe = await _probe.IsWinPeAsync(cancellationToken).ConfigureAwait(false);
+            var peStep = BuildPeStep("G01.preflight-pe", "预检：", isPe);
+            Record(peStep, StageExitCodes.NotPe);
+            if (peStep.IsBlocking)
+            {
+                return Finish();
+            }
+
+            var elevated = await _probe.IsElevatedAsync(cancellationToken).ConfigureAwait(false);
+            var elevationStep = BuildElevationStep("G02.preflight-elevation", "预检：", elevated);
+            Record(elevationStep, StageExitCodes.Guard);
+            if (elevationStep.IsBlocking)
+            {
+                return Finish();
+            }
+
+            var tokenStep = BuildTokenStep("G03.preflight-tokens", "预检：", expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: false);
+            Record(tokenStep, StageExitCodes.Guard);
+            if (tokenStep.IsBlocking)
+            {
+                return Finish();
+            }
+        }
+
+        // D01 wpeinit（幂等：真实模式先探测网络是否已初始化；已就绪不重跑，避免重置既有网络与共享映射）
+        StageStepResult wpeinitStep;
+        if (options.DryRun)
+        {
+            wpeinitStep = new StageStepResult(
+                "D01.wpeinit", "初始化 WinPE（wpeinit）", "wpeinit.exe", StageStepOutcome.Planned, null,
+                "真实执行先探测：ipconfig 输出已含 IPv4（网络已初始化）则跳过；否则执行 wpeinit。", null);
+        }
+        else
+        {
+            var ipconfig = await _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "ipconfig.exe",
+                Arguments = [],
+                Timeout = TimeSpan.FromMinutes(1)
+            }, cancellationToken).ConfigureAwait(false);
+            wpeinitStep = ipconfig.StandardOutput.Contains("IPv4", StringComparison.OrdinalIgnoreCase)
+                ? new StageStepResult(
+                    "D01.wpeinit", "初始化 WinPE（wpeinit）", "ipconfig.exe（探测：网络已初始化）",
+                    StageStepOutcome.Skipped, null,
+                    "网络已初始化（ipconfig 检测到 IPv4）：跳过 wpeinit（幂等，不重置既有网络与共享映射）。", null)
+                : await StageRunner.RunAsync(
+                    _runner, options, "D01.wpeinit", "初始化 WinPE（wpeinit）", "wpeinit.exe",
+                    [], TimeSpan.FromMinutes(10), null, cancellationToken).ConfigureAwait(false);
+        }
+
+        Record(wpeinitStep, StageExitCodes.Failure);
+        if (!options.DryRun && wpeinitStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D02 网络共享（幂等：真实模式先探测；已挂载到目标 UNC 跳过，被其他目标占用则阻断且不自动解除用户映射）
+        StageStepResult shareStep;
+        if (options.DryRun)
+        {
+            shareStep = new StageStepResult(
+                "D02.share", "挂载共享（net use）",
+                StageRunner.CommandLine("net.exe", ["use", request.ShareLetter, request.ShareUnc, "/persistent:no"]),
+                StageStepOutcome.Planned, null,
+                "真实执行先探测：已挂载到目标 UNC 则跳过；被其他目标占用则阻断（不自动解除用户映射）；未挂载才执行 net use。",
+                null);
+        }
+        else
+        {
+            var existing = await _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "net.exe",
+                Arguments = ["use", request.ShareLetter],
+                Timeout = TimeSpan.FromMinutes(1)
+            }, cancellationToken).ConfigureAwait(false);
+            if (existing.Succeeded && existing.StandardOutput.Contains(request.ShareUnc, StringComparison.OrdinalIgnoreCase))
+            {
+                shareStep = new StageStepResult(
+                    "D02.share", "挂载共享（net use）",
+                    StageRunner.CommandLine("net.exe", ["use", request.ShareLetter]),
+                    StageStepOutcome.Skipped, existing.ExitCode,
+                    "共享已挂载（" + request.ShareLetter + " → " + request.ShareUnc + "）：跳过 net use（幂等）。", null);
+            }
+            else if (existing.Succeeded)
+            {
+                shareStep = new StageStepResult(
+                    "D02.share", "挂载共享（net use）",
+                    StageRunner.CommandLine("net.exe", ["use", request.ShareLetter]),
+                    StageStepOutcome.Blocked, existing.ExitCode,
+                    request.ShareLetter + " 已被其他目标占用；程序不自动解除用户映射。输出："
+                        + StageRunner.Excerpt(existing.StandardOutput)
+                        + "；请手动执行 net use " + request.ShareLetter + " /delete 后重试。", null);
+            }
+            else
+            {
+                shareStep = await StageRunner.RunAsync(
+                    _runner, options, "D02.share", "挂载共享（net use）", "net.exe",
+                    ["use", request.ShareLetter, request.ShareUnc, "/persistent:no"],
+                    TimeSpan.FromMinutes(2), null, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        Record(shareStep, shareStep.Outcome == StageStepOutcome.Blocked
+            ? StageExitCodes.Guard
+            : StageExitCodes.Failure);
+        if (!options.DryRun && shareStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D03 盘符分配（幂等：真实模式两个盘符均已存在则跳过，不重分配）
+        var assignTitle = "分配盘符 " + windowsDrive + "/" + espDrive + "（diskpart 模板）";
+        var assignStep = !options.DryRun && _rootExists(applyDir) && _rootExists(espDrive + "\\")
+            ? new StageStepResult(
+                "D03.assign-letters", assignTitle, "（跳过：盘符已存在）", StageStepOutcome.Skipped, null,
+                "盘符已存在（" + windowsDrive + " / " + espDrive + "）：跳过分配（幂等）；磁盘/分区身份仍由 D07 复测把关。",
+                assignScript)
+            : await RunDiskpartScriptAsync(
+                options, "D03.assign-letters", assignTitle, assignScript, cancellationToken).ConfigureAwait(false);
+        Record(assignStep, StageExitCodes.Failure);
+        if (!options.DryRun && assignStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D04 环境校验（PE）
+        StageStepResult envStep;
+        if (!options.DryRun)
+        {
+            envStep = BuildPeStep("D04.env-check", string.Empty, isPe: true, cachedFrom: "G01");
+        }
+        else
+        {
+            var isPe = await _probe.IsWinPeAsync(cancellationToken).ConfigureAwait(false);
+            envStep = BuildPeStep("D04.env-check", string.Empty, isPe);
+        }
+
+        Record(envStep, StageExitCodes.NotPe);
+
+        // D05 提权校验
+        StageStepResult elevationCheckStep;
+        if (!options.DryRun)
+        {
+            elevationCheckStep = BuildElevationStep("D05.elevation-check", string.Empty, elevated: true, cachedFrom: "G02");
+        }
+        else
+        {
+            var elevated = await _probe.IsElevatedAsync(cancellationToken).ConfigureAwait(false);
+            elevationCheckStep = BuildElevationStep("D05.elevation-check", string.Empty, elevated);
+        }
+
+        Record(elevationCheckStep, StageExitCodes.Guard);
+
+        // D06 确认串
+        var tokenStepInChain = options.DryRun
+            ? BuildTokenStep("D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: true)
+            : BuildTokenStep("D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: false, cachedFrom: "G03");
+        Record(tokenStepInChain, StageExitCodes.Guard);
+
+        // D07 布局复测（读-only）
+        StageStepResult verifyStep;
+        if (options.DryRun)
+        {
+            verifyStep = new StageStepResult(
+                "D07.verify-layout", "布局复测（diskpart select/detail，只读）",
+                DiskpartCommandLine("D07.verify-layout"), StageStepOutcome.Planned, null,
+                "将解析磁盘/分区选择回显，失败一律 fail-closed。", verifyScript);
+        }
+        else
+        {
+            var scriptPath = WriteTempScript("D07.verify-layout", verifyScript);
+            var result = await _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "diskpart.exe",
+                Arguments = ["/s", scriptPath],
+                Timeout = TimeSpan.FromMinutes(5)
+            }, cancellationToken).ConfigureAwait(false);
+            var verified = result.Succeeded && EspLayoutVerifier.Verify(
+                result.StandardOutput, request.DiskNumber, request.WindowsPartitionNumber, request.EspPartitionNumber);
+            verifyStep = new StageStepResult(
+                "D07.verify-layout", "布局复测（diskpart select/detail，只读）",
+                DiskpartCommandLine("D07.verify-layout"),
+                verified ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
+                result.ExitCode,
+                verified
+                    ? "布局复测通过：磁盘 " + request.DiskNumber + "、Windows 分区 " + request.WindowsPartitionNumber
+                        + "、ESP 分区 " + request.EspPartitionNumber + "。"
+                    : "布局复测不一致或输出无法解析（R02 fail-closed）：diskpart 输出未确认期望的磁盘/分区回显。"
+                        + "输出摘录：" + StageRunner.Excerpt(result.StandardOutput),
+                verifyScript);
+        }
+
+        Record(verifyStep, StageExitCodes.Guard);
+        if (!options.DryRun && verifyStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D08 格式化（方案 R 模板复用）
+        var formatStep = await RunDiskpartScriptAsync(
+            options, "D08.format", "格式化 Windows 分区（diskpart 模板）", formatScript, cancellationToken)
+            .ConfigureAwait(false);
+        Record(formatStep, StageExitCodes.Failure);
+        if (!options.DryRun && formatStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D09 Apply-Image
+        if (!mediaResolved && !options.DryRun)
+        {
+            var mediaBlocked = new StageStepResult(
+                ApplyImageExecutor.StepId, "定位安装介质", "（自动探测）",
+                StageStepOutcome.Blocked, null, "无法定位安装介质：" + mediaNote);
+            Record(mediaBlocked, StageExitCodes.Environment);
+            return Finish();
+        }
+
+        var applyStep = await ApplyImageExecutor.RunAsync(
+            _runner,
+            new ApplyImageRequest(mediaDisplay, request.InstallIndex, applyDir, mediaFormat),
+            options,
+            cancellationToken).ConfigureAwait(false);
+        if (!mediaResolved)
+        {
+            applyStep = applyStep with
+            {
+                Message = "dry-run 未解析介质（" + mediaNote + "）；真实执行必须提供或自动探测到 sources\\install.wim|esd。"
+            };
+        }
+
+        Record(applyStep, StageExitCodes.Failure);
+        if (!options.DryRun && applyStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D10 bcdboot
+        var bcdStep = await BcdBootExecutor.RunAsync(
+            _runner,
+            new BcdBootRequest(windowsDrive, espDrive),
+            options,
+            cancellationToken).ConfigureAwait(false);
+        Record(bcdStep, StageExitCodes.Failure);
+        if (!options.DryRun && bcdStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D11 feature（NetFx3；esd/缺源跳过，不阻断）
+        var sxsAvailable = mediaResolved
+            && Directory.Exists(ApplyImageExecutor.CombineMedia(mediaRoot, "sources\\sxs"));
+        var featureStep = await FeatureExecutor.RunAsync(
+            _runner,
+            new FeatureRequest("NetFx3", mediaDisplay, applyDir, mediaFormat, mediaResolved ? sxsAvailable : true),
+            options,
+            cancellationToken).ConfigureAwait(false);
+        if (!mediaResolved)
+        {
+            featureStep = featureStep with
+            {
+                Message = "dry-run 未解析介质：真实执行按 sources\\sxs 存在性决定；esd 记跳过（不阻断）。"
+            };
+        }
+
+        Record(featureStep, StageExitCodes.Failure);
+
+        // D12 unattend
+        var unattendPath = request.UnattendPathOverride
+            ?? windowsDrive + "\\Windows\\Panther\\unattend.xml";
+        var unattendStep = await UnattendGenerator.RunAsync(unattendPath, options, cancellationToken)
+            .ConfigureAwait(false);
+        Record(unattendStep, StageExitCodes.Failure);
+
+        return Finish();
+    }
+
+    private static void ValidateRequest(DeployStageRequest request)
+    {
+        if (request.DiskNumber < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "磁盘序号不能为负数。");
+        }
+
+        if (request.WindowsPartitionNumber < 1 || request.EspPartitionNumber < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "分区号必须大于等于 1。");
+        }
+
+        if (request.WindowsCapacityGb < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "目标分区容量不得小于 1 GB。");
+        }
+
+        if (request.InstallIndex < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "install 索引必须大于等于 1。");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.TemplatesRoot);
+    }
+
+    private static (string AssignLetters, string VerifyLayout, string Format) LoadTemplates(
+        string templatesRoot,
+        CancellationToken cancellationToken)
+    {
+        var assign = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.AssignLettersDiskpartTemplate));
+        var verify = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.VerifyLayoutDiskpartTemplate));
+        var format = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.PlanRDiskpartTemplate));
+        cancellationToken.ThrowIfCancellationRequested();
+        return (assign, verify, format);
+    }
+
+    private static string RenderAssignLetters(string template, DeployStageRequest request)
+        => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DISK_NUMBER"] = request.DiskNumber.ToString(CultureInfo.InvariantCulture),
+            ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture),
+            ["WINDOWS_LETTER"] = request.WindowsLetter.TrimEnd(':', '\\'),
+            ["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture),
+            ["ESP_LETTER"] = request.EspLetter.TrimEnd(':', '\\')
+        });
+
+    private static string RenderVerifyLayout(string template, DeployStageRequest request)
+        => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DISK_NUMBER"] = request.DiskNumber.ToString(CultureInfo.InvariantCulture),
+            ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture),
+            ["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture)
+        });
+
+    private static string RenderFormat(string template, DeployStageRequest request)
+        => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["DISK_NUMBER"] = request.DiskNumber.ToString(CultureInfo.InvariantCulture),
+            ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture),
+            ["WINDOWS_LABEL"] = request.WindowsLabel,
+            ["WINDOWS_LETTER"] = request.WindowsLetter.TrimEnd(':', '\\')
+        });
+
+    private static string DiskpartCommandLine(string stepId)
+        => StageRunner.CommandLine("diskpart.exe", ["/s", TempScriptPath(stepId)]);
+
+    private static string TempScriptPath(string stepId)
+        => Path.Combine(Path.GetTempPath(), "desktopops-" + stepId.Replace('.', '-') + ".txt");
+
+    private static string WriteTempScript(string stepId, string script)
+    {
+        var path = TempScriptPath(stepId);
+        File.WriteAllText(path, script, new UTF8Encoding(false));
+        return path;
+    }
+
+    // 以 D08 实测日志为准：-2147212269 = 0x80042413（VDS_E_DEVICE_IN_USE，设备正在使用中）。
+    private const int VdsDeviceInUseExitCode = unchecked((int)0x80042413);
+
+    private async Task<StageStepResult> RunDiskpartScriptAsync(
+        StageExecutionOptions options,
+        string stepId,
+        string title,
+        string script,
+        CancellationToken cancellationToken)
+    {
+        var commandLine = DiskpartCommandLine(stepId);
+        if (options.DryRun)
+        {
+            return new StageStepResult(stepId, title, commandLine, StageStepOutcome.Planned, null, null, script);
+        }
+
+        var scriptPath = WriteTempScript(stepId, script);
+        Task<ProcessResult> RunOnceAsync()
+            => _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "diskpart.exe",
+                Arguments = ["/s", scriptPath],
+                Timeout = TimeSpan.FromMinutes(30)
+            }, cancellationToken);
+
+        var result = await RunOnceAsync().ConfigureAwait(false);
+        string? message = null;
+        if (!result.Succeeded && result.ExitCode == VdsDeviceInUseExitCode)
+        {
+            // 卷刚就绪时的瞬时占用：等待 3 秒重试一次（其余错误码不重试）。
+            await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
+            result = await RunOnceAsync().ConfigureAwait(false);
+            message = result.Succeeded
+                ? "首次执行遇 VDS_E_DEVICE_IN_USE（0x80042413，设备占用），重试一次成功。"
+                : "首次执行遇 VDS_E_DEVICE_IN_USE（0x80042413，设备占用），重试一次仍失败。" + StageRunner.FailureMessage(result);
+        }
+        else if (!result.Succeeded)
+        {
+            message = StageRunner.FailureMessage(result);
+        }
+
+        return new StageStepResult(
+            stepId,
+            title,
+            commandLine,
+            result.Succeeded ? StageStepOutcome.Executed : StageStepOutcome.Failed,
+            result.ExitCode,
+            message,
+            script);
+    }
+
+    private static StageStepResult BuildPeStep(
+        string stepId,
+        string prefix,
+        bool isPe,
+        string? cachedFrom = null)
+        => new(
+            stepId,
+            "环境校验（MiniNT 注册表）",
+            "reg query HKLM\\SYSTEM\\CurrentControlSet\\Control\\MiniNT",
+            isPe ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
+            isPe ? 0 : null,
+            cachedFrom is not null
+                ? prefix + "预检 " + cachedFrom + " 已确认 WinPE/WinRE 环境（MiniNT 存在）。"
+                : isPe
+                    ? prefix + "已确认为 WinPE/WinRE（MiniNT 存在）。"
+                    : prefix + "非 PE 环境：拒绝执行部署（退出码 3）。");
+
+    private static StageStepResult BuildElevationStep(
+        string stepId,
+        string prefix,
+        bool elevated,
+        string? cachedFrom = null)
+        => new(
+            stepId,
+            "提权校验（高完整性令牌）",
+            "whoami /groups（缺失时回退 fltmc）",
+            elevated ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
+            elevated ? 0 : null,
+            cachedFrom is not null
+                ? prefix + "预检 " + cachedFrom + " 已确认提权（高完整性令牌）。"
+                : elevated
+                    ? prefix + "已确认提权（高完整性令牌）。"
+                    : prefix + "非提权：硬阻断（退出码 2）；禁止 XML 回退冒充 DISM 主路径。");
+
+    private static StageStepResult BuildTokenStep(
+        string stepId,
+        string prefix,
+        string expectedToken,
+        DeployStageRequest request,
+        bool tokensOk,
+        bool tokenMatches,
+        bool bcdMatches,
+        bool dryRun,
+        string? cachedFrom = null)
+    {
+        const string Title = "确认串校验（四要素 + BCD 独立串）";
+        const string CommandLine = "四要素主确认串 + BCD-OVERWRITE-OK";
+        if (!dryRun)
+        {
+            return new StageStepResult(
+                stepId,
+                Title,
+                CommandLine,
+                tokensOk ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
+                tokensOk ? 0 : null,
+                tokensOk
+                    ? prefix + (cachedFrom is not null ? "预检 " + cachedFrom + "：" : string.Empty)
+                        + "主确认串与 BCD 覆盖确认串均校验通过。"
+                    : prefix + "确认串校验失败："
+                        + (tokenMatches ? string.Empty : "四要素主确认串缺失或不匹配（期望 " + expectedToken + "）；")
+                        + (bcdMatches ? string.Empty : "BCD 覆盖确认串缺失或不匹配（期望 BCD-OVERWRITE-OK）；")
+                        + "不执行任何变更。");
+        }
+
+        if (request.ConfirmToken is null && request.BcdToken is null)
+        {
+            return new StageStepResult(
+                stepId, Title, CommandLine, StageStepOutcome.NotEvaluated, null,
+                "执行前必须以 " + expectedToken + " 与 BCD-OVERWRITE-OK 双要素启动；dry-run 不提前承诺。");
+        }
+
+        return new StageStepResult(
+            stepId,
+            Title,
+            CommandLine,
+            tokensOk ? StageStepOutcome.Planned : StageStepOutcome.Blocked,
+            tokensOk ? null : 0,
+            tokensOk
+                ? "dry-run 校验通过（执行时须再次提供）。"
+                : "确认串不匹配："
+                    + (tokenMatches ? string.Empty : "主确认串期望 " + expectedToken + "；")
+                    + (bcdMatches ? string.Empty : "BCD 串期望 BCD-OVERWRITE-OK；"));
+    }
+
+    private static bool ResolveMedia(
+        DeployStageRequest request,
+        out string mediaRoot,
+        out ImageFileFormat format,
+        out string note)
+    {
+        if (!string.IsNullOrWhiteSpace(request.MediaRoot))
+        {
+            var root = request.MediaRoot.TrimEnd('\\');
+            if (File.Exists(ApplyImageExecutor.CombineMedia(root, MediaLocator.WimRelativePath)))
+            {
+                mediaRoot = root;
+                format = ImageFileFormat.Wim;
+                note = "使用指定介质：" + root + "（wim）";
+                return true;
+            }
+
+            if (File.Exists(ApplyImageExecutor.CombineMedia(root, MediaLocator.EsdRelativePath)))
+            {
+                mediaRoot = root;
+                format = ImageFileFormat.Esd;
+                note = "使用指定介质：" + root + "（esd）";
+                return true;
+            }
+
+            mediaRoot = root;
+            format = ImageFileFormat.Wim;
+            note = "指定 --media-root 下未找到 sources\\install.wim|esd。";
+            return false;
+        }
+
+        if (MediaLocator.TryLocate(out mediaRoot, out format))
+        {
+            note = "自动探测到介质：" + mediaRoot;
+            return true;
+        }
+
+        mediaRoot = string.Empty;
+        format = ImageFileFormat.Wim;
+        note = "未探测到安装介质，WinRE 中由光驱盘符提供";
+        return false;
+    }
+}

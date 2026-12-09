@@ -1,0 +1,160 @@
+schemaVersion: 1
+kind: debloat.appx
+metadata:
+  id: appx-selection
+  displayName: AppX selection
+  description: Confirmed remove/keep selection for installed and provisioned AppX packages
+  sourceInventory: artifacts/20261209-debloat/inventory.json
+  capturedAtUtc: 2026-12-09T14:25:53.1097027Z
+  computerName: WIN-BP05BO77ED4
+  confirmedOn: 2026-12-09
+  note: remove=false keeps the package; framework/resource/nonRemovable packages are always protected by the engine
+  note2: Microsoft.WindowsNotepad and Microsoft.Paint are protected by name for Windows 11; they are absent on Windows 10 22H2
+protected:
+  - Microsoft.WindowsStore
+  - Microsoft.DesktopAppInstaller
+  - Microsoft.MicrosoftEdge.Stable
+  - Microsoft.LanguageExperiencePackzh-CN
+  - Microsoft.ScreenSketch
+  - Microsoft.StorePurchaseApp
+  - Microsoft.HEIFImageExtension
+  - Microsoft.VP9VideoExtensions
+  - Microsoft.WebMediaExtensions
+  - Microsoft.WebpImageExtension
+  - Microsoft.WindowsCalculator
+  - Microsoft.Windows.Photos
+  - Microsoft.WindowsNotepad
+  - Microsoft.Paint
+packages:
+  - name: Microsoft.549981C3F5F10
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.BingSearch
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.BingWeather
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.DesktopAppInstaller
+    remove: false
+    note: keep
+  - name: Microsoft.GetHelp
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.Getstarted
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.HEIFImageExtension
+    remove: false
+    note: keep
+  - name: Microsoft.LanguageExperiencePackzh-CN
+    remove: false
+    note: keep
+  - name: Microsoft.Microsoft3DViewer
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.MicrosoftEdge.Stable
+    remove: false
+    note: keep
+  - name: Microsoft.MicrosoftOfficeHub
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.MicrosoftSolitaireCollection
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.MicrosoftStickyNotes
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.MixedReality.Portal
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.MSPaint
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.Office.OneNote
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.OutlookForWindows
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.People
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.ScreenSketch
+    remove: false
+    note: keep
+  - name: Microsoft.SkypeApp
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.StorePurchaseApp
+    remove: false
+    note: keep
+  - name: Microsoft.VP9VideoExtensions
+    remove: false
+    note: keep
+  - name: Microsoft.Wallet
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WebMediaExtensions
+    remove: false
+    note: keep
+  - name: Microsoft.WebpImageExtension
+    remove: false
+    note: keep
+  - name: Microsoft.Windows.DevHome
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.Windows.Photos
+    remove: false
+    note: keep
+  - name: Microsoft.WindowsAlarms
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WindowsCalculator
+    remove: false
+    note: keep
+  - name: Microsoft.WindowsCamera
+    remove: true
+    note: confirmed-remove
+  - name: microsoft.windowscommunicationsapps
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WindowsFeedbackHub
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WindowsMaps
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WindowsSoundRecorder
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.WindowsStore
+    remove: false
+    note: keep
+  - name: Microsoft.Xbox.TCUI
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.XboxApp
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.XboxGameOverlay
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.XboxGamingOverlay
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.XboxIdentityProvider
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.XboxSpeechToTextOverlay
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.YourPhone
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.ZuneMusic
+    remove: true
+    note: confirmed-remove
+  - name: Microsoft.ZuneVideo
+    remove: true
+    note: confirmed-remove

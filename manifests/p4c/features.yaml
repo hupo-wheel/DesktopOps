@@ -1,0 +1,12 @@
+schemaVersion: 1
+kind: p4c.features
+metadata:
+  id: p4c-features
+  displayName: 部署后可选功能（离线）
+  description: 仅 NetFx3；扫到 sources\sxs 才离线启用，缺源跳过并进人工待办，禁止联网下载
+  requiresApproval: true
+features:
+  - name: NetFx3
+    source: sxs
+    blockOnMissing: false
+    allowOnline: false

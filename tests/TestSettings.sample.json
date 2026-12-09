@@ -1,0 +1,8 @@
+{
+  "TestSettings": {
+    "VmEnabled": true,
+    "VmHost": "172.16.20.10",
+    "VmPort": 5985,
+    "CredentialName": "vm"
+  }
+}

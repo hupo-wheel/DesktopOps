@@ -1,0 +1,55 @@
+schemaVersion: 1
+kind: p4b.privacy
+metadata:
+  id: privacy
+  displayName: 隐私与遥测
+  description: 注册表策略与遥测相关服务；逐项带风险级别，可回滚
+  requiresApproval: false
+  rebootMayBeRequired: false
+registryValues:
+  - id: allow-telemetry
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\DataCollection
+    name: AllowTelemetry
+    type: REG_DWORD
+    value: '1'
+    risk: medium
+    description: 遥测级别（1=基本）
+  - id: disable-tailored-experiences
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\CloudContent
+    name: DisableTailoredExperiencesWithDiagnosticData
+    type: REG_DWORD
+    value: '1'
+    risk: low
+  - id: disable-consumer-features
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\CloudContent
+    name: DisableWindowsConsumerFeatures
+    type: REG_DWORD
+    value: '1'
+    risk: low
+  - id: disable-feedback-notifications
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\DataCollection
+    name: DoNotShowFeedbackNotifications
+    type: REG_DWORD
+    value: '1'
+    risk: low
+  - id: disable-cortana
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\Windows Search
+    name: AllowCortana
+    type: REG_DWORD
+    value: '0'
+    risk: low
+services:
+  - id: disable-diagtrack
+    name: DiagTrack
+    startup: disabled
+    risk: medium
+    description: 连接用户体验和遥测服务
+  - id: disable-dmwappushservice
+    name: dmwappushservice
+    startup: disabled
+    risk: low

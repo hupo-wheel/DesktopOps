@@ -1,0 +1,491 @@
+using System.Globalization;
+using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Processes;
+using FluentAssertions;
+using Moq;
+
+namespace DesktopOps.Infrastructure.Tests.Deployment.Gate3;
+
+public sealed class DeployStageExecutorTests
+{
+    private const string ExpectedToken = "DEPLOY-R-0-3-WINDOWS-63";
+
+    private static readonly DateTimeOffset Clock =
+        DateTimeOffset.Parse("2026-12-09T10:00:00+08:00", CultureInfo.InvariantCulture);
+
+    private const string DiskpartVerifyEcho = """
+        磁盘 0 现在是所选磁盘。
+
+        分区 3 现在是所选分区。
+
+        分区 1 现在是所选分区。
+
+        """;
+
+    private sealed class FakeProbe(bool isPe, bool elevated) : IEnvironmentProbe
+    {
+        public Task<bool> IsWinPeAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(isPe);
+
+        public Task<bool> IsElevatedAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(elevated);
+    }
+
+    private static StageExecutionOptions DryRunOptions() => new();
+
+    private static StageExecutionOptions RealOptions() => new() { DryRun = false, AllowMutatingOperations = true };
+
+    private static DeployStageRequest Request(
+        string templatesRoot,
+        string mediaRoot = "",
+        string? confirmToken = ExpectedToken,
+        string? bcdToken = "BCD-OVERWRITE-OK",
+        string? unattendPath = null)
+        => new()
+        {
+            MediaRoot = mediaRoot,
+            DiskNumber = 0,
+            WindowsPartitionNumber = 3,
+            EspPartitionNumber = 1,
+            WindowsCapacityGb = 63,
+            Discriminator = "WINDOWS",
+            InstallIndex = 2,
+            ConfirmToken = confirmToken,
+            BcdToken = bcdToken,
+            TemplatesRoot = templatesRoot,
+            UnattendPathOverride = unattendPath
+        };
+
+    private static DeployStageExecutor CreateExecutor(
+        Mock<IProcessRunner> runner,
+        bool isPe = true,
+        bool elevated = true,
+        Func<string, bool>? rootExists = null)
+        => new(runner.Object, new FakeProbe(isPe, elevated), () => Clock, rootExists);
+
+    [Fact]
+    public async Task DryRun_Renders_Full_Chain_And_Listens_To_WinRE_Guards()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot()), DryRunOptions());
+
+        report.Stage.Should().Be("deploy");
+        report.DryRun.Should().BeTrue();
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Select(step => step.StepId).Should().Equal(
+            "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
+            "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
+            "D10.bcdboot", "D11.feature", "D12.unattend");
+        report.Steps.Single(step => step.StepId == "D01.wpeinit").Message.Should().Contain("跳过");
+        report.Steps.Single(step => step.StepId == "D02.share").Message.Should().Contain("跳过");
+        report.Steps.Single(step => step.StepId == "D02.share").CommandLine
+            .Should().Contain(@"\\172.16.20.1\VM_Share").And.Contain("Z:");
+        report.Steps.Single(step => step.StepId == "D03.assign-letters").Detail
+            .Should().Contain("assign letter=W").And.Contain("assign letter=S");
+        report.Steps.Single(step => step.StepId == "D08.format").Detail
+            .Should().Contain("format fs=ntfs quick label=\"WINDOWS\"");
+        report.Steps.Single(step => step.StepId == "D09.apply-image").CommandLine
+            .Should().Contain("/Apply-Image").And.Contain("/Index:2").And.Contain("/ApplyDir:W:\\")
+            .And.Contain("<MEDIA_ROOT>");
+        report.Steps.Single(step => step.StepId == "D10.bcdboot").CommandLine
+            .Should().Contain(@"/s S:").And.Contain("/f UEFI").And.Contain("/l zh-cn");
+        report.Steps.Single(step => step.StepId == "D11.feature").CommandLine
+            .Should().Contain("/LimitAccess").And.Contain("/FeatureName:NetFx3");
+        report.Steps.Single(step => step.StepId == "D12.unattend").Detail
+            .Should().Contain("JoinWorkgroup").And.Contain("China Standard Time").And.Contain("ComputerName>*");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DryRun_NonPe_Blocks_With_Code3_But_Keeps_Rendering()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner, isPe: false)
+            .RunAsync(Request(FindTemplatesRoot()), DryRunOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(3);
+        report.Steps.Single(step => step.StepId == "D04.env-check").Outcome.Should().Be(StageStepOutcome.Blocked);
+        report.Steps[^1].StepId.Should().Be("D12.unattend");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DryRun_NonElevated_Blocks_With_Code2()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner, elevated: false)
+            .RunAsync(Request(FindTemplatesRoot()), DryRunOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        report.Steps.Single(step => step.StepId == "D05.elevation-check").Outcome.Should().Be(StageStepOutcome.Blocked);
+    }
+
+    [Fact]
+    public async Task DryRun_Missing_Tokens_Is_NotEvaluated_Not_Blocked()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), confirmToken: null, bcdToken: null), DryRunOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        var tokenStep = report.Steps.Single(step => step.StepId == "D06.confirm-tokens");
+        tokenStep.Outcome.Should().Be(StageStepOutcome.NotEvaluated);
+        tokenStep.Message.Should().Contain(ExpectedToken).And.Contain("BCD-OVERWRITE-OK");
+    }
+
+    [Fact]
+    public async Task DryRun_Wrong_Token_Blocks_With_Code2()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), confirmToken: "DEPLOY-R-0-3-WINDOWS-99"), DryRunOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        report.Steps.Single(step => step.StepId == "D06.confirm-tokens").Outcome.Should().Be(StageStepOutcome.Blocked);
+    }
+
+    [Fact]
+    public async Task Real_Preflight_NonPe_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner, isPe: false)
+            .RunAsync(Request(FindTemplatesRoot()), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(3);
+        report.Steps.Should().ContainSingle();
+        report.Steps[0].StepId.Should().Be("G01.preflight-pe");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Preflight_Wrong_Token_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), confirmToken: "DEPLOY-R-0-3-WINDOWS-99"), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        report.Steps.Select(step => step.StepId).Should().Equal(
+            "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens");
+        report.Steps[^1].Outcome.Should().Be(StageStepOutcome.Blocked);
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Run_Executes_Guarded_Chain_And_Writes_Unattend()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(
+                Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath),
+                RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Select(step => step.StepId).Should().Equal(
+            "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens",
+            "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
+            "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
+            "D10.bcdboot", "D11.feature", "D12.unattend");
+        requests.Select(request => request.FileName).Should().Equal(
+            "ipconfig.exe", "wpeinit.exe", "net.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
+            "dism.exe", "bcdboot.exe", "dism.exe");
+        var applyRequest = requests.Single(request => request.FileName == "dism.exe"
+            && request.Arguments.Contains("/Apply-Image"));
+        applyRequest.Arguments.Should().Contain("/ImageFile:" + mediaRoot + @"\sources\install.wim");
+        File.Exists(unattendPath).Should().BeTrue();
+        File.ReadAllText(unattendPath).Should().Contain("JoinWorkgroup");
+    }
+
+    [Fact]
+    public async Task Real_Idempotent_Skips_Wpeinit_And_Share_When_Already_Prepared()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "ipconfig.exe")
+                {
+                    return new ProcessResult(
+                        0, "IPv4 地址 . . . . . . . . . . . . : 172.16.20.10", string.Empty, TimeSpan.Zero);
+                }
+
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        0,
+                        @"OK  Z:  \\172.16.20.1\VM_Share  Microsoft Windows Network",
+                        string.Empty,
+                        TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath), RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        var wpeinitStep = report.Steps.Single(step => step.StepId == "D01.wpeinit");
+        wpeinitStep.Outcome.Should().Be(StageStepOutcome.Skipped);
+        wpeinitStep.Message.Should().Contain("IPv4").And.Contain("跳过 wpeinit");
+        var shareStep = report.Steps.Single(step => step.StepId == "D02.share");
+        shareStep.Outcome.Should().Be(StageStepOutcome.Skipped);
+        shareStep.Message.Should().Contain("共享已挂载");
+        requests.Select(request => request.FileName).Should().NotContain("wpeinit.exe");
+        requests.Count(request => request.FileName == "net.exe").Should().Be(1);
+        requests.Select(request => request.FileName).Should().Equal(
+            "ipconfig.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
+            "dism.exe", "bcdboot.exe", "dism.exe");
+    }
+
+    [Fact]
+    public async Task Real_D03_Skips_Assign_When_Drive_Letters_Already_Exist()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "ipconfig.exe")
+                {
+                    return new ProcessResult(
+                        0, "IPv4 地址 . . . . . . . . . . . . : 172.16.20.10", string.Empty, TimeSpan.Zero);
+                }
+
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        0,
+                        @"OK  Z:  \\172.16.20.1\VM_Share  Microsoft Windows Network",
+                        string.Empty,
+                        TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner, rootExists: _ => true)
+            .RunAsync(Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath), RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        var assignStep = report.Steps.Single(step => step.StepId == "D03.assign-letters");
+        assignStep.Outcome.Should().Be(StageStepOutcome.Skipped);
+        assignStep.Message.Should().Contain("幂等");
+        requests.Select(request => request.FileName).Should().Equal(
+            "ipconfig.exe", "net.exe", "diskpart.exe", "diskpart.exe", "dism.exe", "bcdboot.exe", "dism.exe");
+    }
+
+    [Fact]
+    public async Task Real_Share_Occupied_By_Other_Target_Blocks_Without_Touching_Mapping()
+    {
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "ipconfig.exe")
+                {
+                    return new ProcessResult(
+                        0, "IPv4 Address. . . . . . . . . . . : 172.16.20.10", string.Empty, TimeSpan.Zero);
+                }
+
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        0, @"OK  Z:  \\10.0.0.9\OtherShare", string.Empty, TimeSpan.Zero);
+                }
+
+                return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot()), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        var shareStep = report.Steps.Single(step => step.StepId == "D02.share");
+        shareStep.Outcome.Should().Be(StageStepOutcome.Blocked);
+        shareStep.Message.Should().Contain("已被其他目标占用").And.Contain("/delete");
+        report.Steps[^1].StepId.Should().Be("D02.share");
+        requests.Select(request => request.FileName).Should().Equal("ipconfig.exe", "net.exe");
+    }
+
+    [Fact]
+    public async Task Real_D08_Retries_Once_On_Device_In_Use_Then_Succeeds()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var diskpartCalls = 0;
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                if (request.FileName == "diskpart.exe")
+                {
+                    diskpartCalls++;
+                    if (diskpartCalls == 3)
+                    {
+                        // 以 D08 实测日志为准：-2147212269 = 0x80042413，设备正在使用中。
+                        return new ProcessResult(
+                            -2147212269,
+                            "DiskPart 遇到错误: 设备正在使用中。\n有关详细信息，请参阅系统事件日志。",
+                            string.Empty,
+                            TimeSpan.Zero);
+                    }
+
+                    return new ProcessResult(0, DiskpartVerifyEcho, string.Empty, TimeSpan.Zero);
+                }
+
+                return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath), RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        var formatStep = report.Steps.Single(step => step.StepId == "D08.format");
+        formatStep.Outcome.Should().Be(StageStepOutcome.Executed);
+        formatStep.Message.Should().Contain("VDS_E_DEVICE_IN_USE").And.Contain("重试一次成功");
+        requests.Count(request => request.FileName == "diskpart.exe").Should().Be(4);
+        report.Steps.Select(step => step.StepId).Should().Contain("D12.unattend");
+    }
+
+    [Fact]
+    public async Task Real_Diskpart_Other_Error_Code_Is_Not_Retried()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var diskpartCalls = 0;
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                if (request.FileName == "diskpart.exe")
+                {
+                    diskpartCalls++;
+                    if (diskpartCalls == 3)
+                    {
+                        return new ProcessResult(1, "磁盘 0 出现错误。", string.Empty, TimeSpan.Zero);
+                    }
+
+                    return new ProcessResult(0, DiskpartVerifyEcho, string.Empty, TimeSpan.Zero);
+                }
+
+                return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(1);
+        var formatStep = report.Steps.Single(step => step.StepId == "D08.format");
+        formatStep.Outcome.Should().Be(StageStepOutcome.Failed);
+        formatStep.Message.Should().Contain("stdout：磁盘 0 出现错误。");
+        report.Steps[^1].StepId.Should().Be("D08.format");
+        requests.Count(request => request.FileName == "diskpart.exe").Should().Be(3);
+    }
+
+    private static string FindTemplatesRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "templates", "diskpart");
+            if (File.Exists(Path.Combine(candidate, "assign-letters.tpl")))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("未找到 templates/diskpart 目录。");
+    }
+}

@@ -1,0 +1,145 @@
+schemaVersion: 1
+kind: debloat.optimizations
+metadata:
+  id: optimizations
+  displayName: 系统优化与 Defender 移除
+  description: 首登执行；注册表策略 + 服务禁用 + 计划任务 + Defender 停用（逐项读回验证）
+  requiresApproval: true
+  rebootMayBeRequired: true
+  note: 不与 p4b/privacy.yaml 重复（遥测/消费级功能/Cortana 已在 B40 覆盖）
+
+defenderPolicy:
+  enabled: true
+  mode: policy-disable
+  # 重要：不做文件级删除（会被功能更新还原，且可能破坏组件存储与累积更新）。
+  # 全部通过组策略/注册表写死停用，逐项读回验证，重启后生效。
+  note: 策略写死停用 Defender（不删文件/不删服务注册）；篡改保护开启时策略可能被拒绝并还原，引擎读回后如实报告
+  order: [tamperProtection, policies, services]
+  secHealthUi: keep
+  secHealthUiNote: 保留 Windows 安全中心 UI（Microsoft.Windows.SecHealthUI），不卸载
+  tamperProtection:
+    allowAttempt: true
+    hive: HKLM
+    key: SOFTWARE\Microsoft\Windows Defender\Features
+    name: TamperProtection
+    type: REG_DWORD
+    value: '4'
+    note: 4=关闭（5=开启）；受篡改保护自身保护，写入可能被拒绝或还原，需读回验证；失败需在安全中心人工关闭后重跑
+  policies:
+    - id: defender-disable-antispyware
+      hive: HKLM
+      key: SOFTWARE\Policies\Microsoft\Windows Defender
+      name: DisableAntiSpyware
+      type: REG_DWORD
+      value: '1'
+      description: 不允许使用 Microsoft Defender 防病毒（策略，重启生效）
+    - id: defender-disable-antivirus
+      hive: HKLM
+      key: SOFTWARE\Policies\Microsoft\Windows Defender
+      name: DisableAntiVirus
+      type: REG_DWORD
+      value: '1'
+      description: 停用防病毒组件（兼容旧策略名）
+    - id: defender-disable-realtime
+      hive: HKLM
+      key: SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection
+      name: DisableRealtimeMonitoring
+      type: REG_DWORD
+      value: '1'
+      description: 关闭实时保护
+    - id: defender-disable-notifications
+      hive: HKLM
+      key: SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications
+      name: DisableNotifications
+      type: REG_DWORD
+      value: '1'
+      description: 关闭安全中心通知
+    - id: disable-memory-integrity
+      hive: HKLM
+      key: SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity
+      name: Enabled
+      type: REG_DWORD
+      value: '0'
+      description: 关闭基于内存的完整性检查（HVCI），重启生效
+  services:
+    - id: defender-disable-windefend
+      name: WinDefend
+      startup: disabled
+      force: true
+      note: 受保护服务；以 Start=4 写入并读回验证，重启后不再启动
+    - id: defender-disable-wdnis
+      name: WdNisSvc
+      startup: disabled
+      note: 网络检查服务
+    - id: defender-disable-sense
+      name: Sense
+      startup: disabled
+      note: 高级威胁防护（EDR）服务
+    - id: defender-disable-mdcore
+      name: MDCoreSvc
+      startup: disabled
+      optional: true
+      note: 仅 Windows 11 存在；缺失即跳过
+    - id: defender-disable-securityhealth
+      name: SecurityHealthService
+      startup: disabled
+      note: Windows 安全中心服务
+    - id: defender-disable-wscsvc
+      name: wscsvc
+      startup: disabled
+      note: 安全中心（Security Center）
+  driversNotTouched:
+    - WdBoot
+    - WdFilter
+    - WdNisDrv
+  driversNote: 驱动为文件级组件，不在本功能内停用/删除；策略停用后不参与扫描
+  rebootRequired: true
+  rollback:
+    - 删除策略键（DisableAntiSpyware/DisableAntiVirus/DisableRealtimeMonitoring/DisableNotifications）
+    - HVCI 恢复为 1（或删除 HypervisorEnforcedCodeIntegrity\Enabled 值）
+    - TamperProtection 恢复为 5
+    - 服务恢复为原启动类型（WinDefend/WdNisSvc/Sense/SecurityHealthService/wscsvc 默认 auto/demand）
+
+registryValues:
+  - id: disable-web-search
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\Windows Search
+    name: DisableWebSearch
+    type: REG_DWORD
+    value: '1'
+    description: 任务栏搜索不返回网页结果
+  - id: disable-connected-search-web
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\Windows Search
+    name: ConnectedSearchUseWeb
+    type: REG_DWORD
+    value: '0'
+    description: 联网搜索不使用 Web
+  - id: disable-gamedvr
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Windows\GameDVR
+    name: AllowGameDVR
+    type: REG_DWORD
+    value: '0'
+    description: 关闭 Game DVR 录制
+  - id: disable-widgets
+    hive: HKLM
+    key: SOFTWARE\Policies\Microsoft\Dsh
+    name: AllowNewsAndInterests
+    type: REG_DWORD
+    value: '0'
+    description: 关闭小组件（仅 Windows 11 生效，Win10 为空操作）
+
+scheduledTasks:
+  - id: disable-compat-appraiser
+    path: \Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser
+    action: disable
+  - id: disable-program-data-updater
+    path: \Microsoft\Windows\Application Experience\ProgramDataUpdater
+    action: disable
+  - id: disable-ceip-consolidator
+    path: \Microsoft\Windows\Customer Experience Improvement Program\Consolidator
+    action: disable
+  - id: disable-usb-ceip
+    path: \Microsoft\Windows\Customer Experience Improvement Program\UsbCeip
+    action: disable

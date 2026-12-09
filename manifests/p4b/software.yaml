@@ -1,0 +1,29 @@
+schemaVersion: 1
+kind: p4b.software
+metadata:
+  id: software
+  displayName: 软件安装编排
+  description: 离线包优先；SHA256 必填；静默参数与验证探针全部来自清单；示例包默认停用
+  requiresApproval: true
+  rebootMayBeRequired: false
+packages:
+  - id: sample-pkg
+    enabled: false
+    displayName: 示例安装包（占位，默认停用）
+    source:
+      type: local
+      path: 'C:\ProgramData\DesktopOps\staging\sample.msi'
+    sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+    installer:
+      kind: msi
+      silentArgs: '/qn /norestart'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+    verify:
+      kind: msiProductCode
+      value: '{00000000-0000-0000-0000-000000000000}'
+    uninstall:
+      args: '/qn'
+    continueOnError: false
+    dependsOn: []
+    approved: false

@@ -1,0 +1,90 @@
+using System.Text;
+using DesktopOps.Cli.Commands;
+
+namespace DesktopOps.Cli;
+
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+        }
+        catch (IOException)
+        {
+        }
+        catch (PlatformNotSupportedException)
+        {
+        }
+
+        if (args.Length == 0)
+        {
+            PrintUsage();
+            return 2;
+        }
+
+        try
+        {
+            return args[0].ToLowerInvariant() switch
+            {
+                "remote" => await RemoteCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "image" => await ImageCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "deploy" => await DeployCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "help" or "--help" or "-h" => PrintUsage(),
+                _ => UnknownCommand(args[0])
+            };
+        }
+        catch (UsageException ex)
+        {
+            Console.Error.WriteLine("参数错误：" + ex.Message);
+            PrintUsage();
+            return 2;
+        }
+        catch (InvalidOperationException ex)
+        {
+            Console.Error.WriteLine("执行失败：" + ex.Message);
+            return 1;
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine("参数错误：" + ex.Message);
+            return 2;
+        }
+        catch (IOException ex)
+        {
+            Console.Error.WriteLine("I/O 失败：" + ex.Message);
+            return 1;
+        }
+    }
+
+    private static int UnknownCommand(string command)
+    {
+        Console.Error.WriteLine("未知命令：" + command);
+        PrintUsage();
+        return 2;
+    }
+
+    private static int PrintUsage()
+    {
+        Console.WriteLine("DesktopOps.Cli 0.1.0");
+        Console.WriteLine();
+        Console.WriteLine("命令：");
+        Console.WriteLine("  remote ping      --target <host> [--port 5985] [--credential vm]");
+        Console.WriteLine("  remote collect   --target <host> [--port] [--credential]");
+        Console.WriteLine("  remote snapshot  --target <host> --out <file> [--port] [--credential]");
+        Console.WriteLine("  remote run-plan  --target <host> --plan <file> [--journal <file>] [--dry-run] [--port] [--credential]");
+        Console.WriteLine("  remote cleanup   --target <host> --run-id <id> [--port] [--credential]");
+        Console.WriteLine("  remote configure --target <host> --dry-run | --allow-mutations [--profile baseline|full]");
+        Console.WriteLine("                   [--approve <id>]* [--only <ids>] [--skip <ids>] [--evidence <dir>] [--force]");
+        Console.WriteLine("  remote rollback  --target <host> --dry-run | --allow-mutations [--approve <id>]*");
+        Console.WriteLine("  image inspect    --iso <file>");
+        Console.WriteLine("  image cache list [--cache-root <dir>]");
+        Console.WriteLine("  image cache clean --iso-sha256 <64hex> | --all --yes");
+        Console.WriteLine("  deploy --plan    --target <host> --iso <file> [--esp <disk>:<part>] [--index <n>] [--mode R]");
+        Console.WriteLine();
+        Console.WriteLine("目标解析顺序：--target 参数，其次环境变量 DESKTOPOPS_VM_HOST；不会使用任何默认目标。");
+        Console.WriteLine("凭据：DPAPI 加密文件，先用 scripts\\vm-credential.ps1 -Name <name> 登记。");
+        return 0;
+    }
+}

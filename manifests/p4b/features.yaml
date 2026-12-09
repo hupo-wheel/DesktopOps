@@ -1,0 +1,12 @@
+schemaVersion: 1
+kind: p4b.features
+metadata:
+  id: features
+  displayName: Windows 可选功能
+  description: DISM 启停可选功能；逐功能 approved=false 时真实执行将整步 Skip
+  requiresApproval: true
+  rebootMayBeRequired: true
+features:
+  - name: TelnetClient
+    state: disabled
+    approved: false

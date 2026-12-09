@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "dhcp",
+      "displayName": "自动获取（DHCP）",
+      "description": "由路由器或运营商通过 DHCP 自动分配 DNS，通常不需要修改。",
+      "mode": "automatic",
+      "primary": null,
+      "secondary": null
+    },
+    {
+      "id": "aliyun",
+      "displayName": "阿里云安全DNS",
+      "description": "国内访问速度快、稳定性好，适合大多数网络环境。",
+      "mode": "static",
+      "primary": "223.5.5.5",
+      "secondary": "223.6.6.6"
+    },
+    {
+      "id": "tencent",
+      "displayName": "腾讯云安全DNS",
+      "description": "国内解析速度快，对常见国内网站较友好。",
+      "mode": "static",
+      "primary": "119.29.29.29",
+      "secondary": "182.254.116.116"
+    },
+    {
+      "id": "cnnic",
+      "displayName": "中国互联网络信息中心安全DNS（CNNIC）",
+      "description": "国家级公共 DNS 服务，安全稳定。",
+      "mode": "static",
+      "primary": "1.2.4.8",
+      "secondary": "210.2.4.8"
+    },
+    {
+      "id": "google",
+      "displayName": "谷歌DNS",
+      "description": "解析准确，但国内访问速度可能一般。",
+      "mode": "static",
+      "primary": "8.8.8.8",
+      "secondary": "8.8.4.4"
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+using DesktopOps.Infrastructure.Processes;
+using FluentAssertions;
+
+namespace DesktopOps.Infrastructure.Tests.Processes;
+
+public sealed class ProcessRunnerTests
+{
+    private static string CommandInterpreter
+        => Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+
+    [Fact]
+    public async Task Captures_Standard_Output_And_Exit_Code()
+    {
+        var runner = new ProcessRunner();
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "echo hello"],
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+
+        var result = await runner.RunAsync(request);
+
+        result.ExitCode.Should().Be(0);
+        result.Succeeded.Should().BeTrue();
+        result.StandardOutput.Should().Contain("hello");
+        result.TimedOut.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Captures_Standard_Error_And_NonZero_Exit_Code()
+    {
+        var runner = new ProcessRunner();
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "echo oops 1>&2 & exit 4"],
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+
+        var result = await runner.RunAsync(request);
+
+        result.ExitCode.Should().Be(4);
+        result.Succeeded.Should().BeFalse();
+        result.StandardError.Should().Contain("oops");
+    }
+
+    [Fact]
+    public async Task Returns_TimedOut_Result_And_Kills_Process()
+    {
+        var runner = new ProcessRunner();
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "ping -n 20 127.0.0.1 >nul"],
+            Timeout = TimeSpan.FromMilliseconds(250)
+        };
+
+        var result = await runner.RunAsync(request);
+
+        result.TimedOut.Should().BeTrue();
+        result.Succeeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Decodes_Console_Output_Using_Oem_Code_Page()
+    {
+        var runner = new ProcessRunner();
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "chcp 936>nul & echo 磁盘测试"],
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+
+        var result = await runner.RunAsync(request);
+
+        result.ExitCode.Should().Be(0);
+        result.StandardOutput.Should().Contain("磁盘测试");
+    }
+
+    [Fact]
+    public void CommandLine_Preview_Quotes_Arguments_With_Spaces()
+    {
+        var request = new ProcessRequest
+        {
+            FileName = @"C:\Program Files\dism.exe",
+            Arguments = [@"/Image:C:\Mount Path", "/Add-Driver"]
+        };
+
+        var commandLine = request.ToCommandLine();
+
+        commandLine.Should().Contain(@"""C:\Program Files\dism.exe""");
+        commandLine.Should().Contain(@"""/Image:C:\Mount Path""");
+        commandLine.Should().Contain("/Add-Driver");
+    }
+}

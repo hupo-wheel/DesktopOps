@@ -1,0 +1,298 @@
+using System.Globalization;
+using System.Text;
+using System.Xml.Linq;
+
+namespace DesktopOps.Core.Unattend;
+
+/// <summary>生成 unattend 所需的输入。</summary>
+/// <param name="Configuration">向导配置。</param>
+/// <param name="DnsServers">固定 DNS 地址；null 或空表示 DHCP 自动获取。</param>
+/// <param name="FirstLogonCommands">附加首登命令（可选）；DNS 兜底固定为 Order 1。</param>
+public sealed record UnattendBuildInput(
+    WizardConfiguration Configuration,
+    IReadOnlyList<string>? DnsServers,
+    IReadOnlyList<FirstLogonCommandSpec>? FirstLogonCommands = null);
+
+/// <summary>按 P3 约定生成 unattend.xml（windowsPE / specialize / oobeSystem）。</summary>
+public static class UnattendBuilder
+{
+    private const int MaxFirstLogonCommandLength = 32000;
+
+    private static readonly XNamespace Ns = "urn:schemas-microsoft-com:unattend";
+    private static readonly XNamespace Wcm = "http://schemas.microsoft.com/WMIConfig/2002/State";
+
+    /// <summary>生成文档。</summary>
+    /// <param name="input">输入。</param>
+    /// <returns>unattend 文档。</returns>
+    public static XDocument Build(UnattendBuildInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var configuration = input.Configuration;
+        if (configuration.DomainJoin.IsJoinEnabled && !configuration.DeviceName.IsNameConfigured)
+        {
+            throw new InvalidOperationException(
+                "A deterministic computer name is required before domain join.");
+        }
+
+        var root = new XElement(
+            Ns + "unattend",
+            new XAttribute(XNamespace.Xmlns + "wcm", Wcm.NamespaceName));
+        root.Add(BuildWindowsPe());
+        root.Add(BuildSpecialize(configuration));
+        root.Add(BuildOobeSystem(configuration, input.DnsServers, input.FirstLogonCommands));
+        return new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+    }
+
+    private static XElement BuildWindowsPe()
+    {
+        var settings = new XElement(Ns + "settings", new XAttribute("pass", "windowsPE"));
+        settings.Add(BuildInternationalCore());
+        return settings;
+    }
+
+    private static XElement BuildSpecialize(WizardConfiguration configuration)
+    {
+        var settings = new XElement(Ns + "settings", new XAttribute("pass", "specialize"));
+
+        var shell = Component("Microsoft-Windows-Shell-Setup");
+        var computerName = configuration.DeviceName.EffectiveComputerName;
+        if (computerName.Length > 0)
+        {
+            shell.Add(new XElement(Ns + "ComputerName", computerName));
+        }
+
+        if (configuration.Account.IsBuiltInAdministrator)
+        {
+            shell.Add(new XElement(
+                Ns + "RunSynchronous",
+                new XElement(
+                    Ns + "RunSynchronousCommand",
+                    new XAttribute(Wcm + "action", "add"),
+                    new XElement(Ns + "Order", "1"),
+                    new XElement(Ns + "Path", "cmd /c net user Administrator /active:yes"))));
+        }
+
+        settings.Add(shell);
+
+        if (configuration.DomainJoin.IsJoinEnabled
+            && configuration.DomainJoin.Mode == DomainJoinMode.OnlineSpecialize)
+        {
+            settings.Add(BuildUnattendedJoin(configuration.DomainJoin));
+        }
+
+        if (configuration.Network.IsStaticIpEnabled)
+        {
+            settings.Add(BuildTcpIp(configuration.Network));
+        }
+
+        return settings;
+    }
+
+    private static XElement BuildUnattendedJoin(DomainJoinConfig join)
+    {
+        var component = Component("Microsoft-Windows-UnattendedJoin");
+        var identification = new XElement(
+            Ns + "Identification",
+            new XElement(
+                Ns + "Credentials",
+                new XElement(Ns + "Domain", join.Domain.Trim()),
+                new XElement(Ns + "Username", join.UserName.Trim()),
+                new XElement(Ns + "Password", join.Password)),
+            new XElement(Ns + "JoinDomain", join.Domain.Trim()));
+
+        if (!string.IsNullOrWhiteSpace(join.OuPath))
+        {
+            identification.Add(new XElement(Ns + "MachineObjectOU", join.OuPath.Trim()));
+        }
+
+        component.Add(identification);
+        return component;
+    }
+
+    private static XElement BuildTcpIp(NetworkConfig network)
+    {
+        var mac = NetworkAddressing.NormalizeMac(network.MacAddress)
+            ?? throw new InvalidOperationException("A valid MAC address is required for static IP.");
+        if (!NetworkAddressing.TryParseIPv4(network.IpAddress, out _)
+            || !NetworkAddressing.TryParseMask(network.SubnetMask, out var prefix)
+            || !NetworkAddressing.TryParseIPv4(network.Gateway, out _))
+        {
+            throw new InvalidOperationException("Invalid IPv4, mask or gateway for static IP.");
+        }
+
+        var ipWithPrefix = network.IpAddress.Trim()
+            + "/"
+            + prefix.ToString(CultureInfo.InvariantCulture);
+
+        var interfaceElement = new XElement(
+            Ns + "Interface",
+            new XAttribute(Wcm + "action", "add"),
+            new XElement(Ns + "Identifier", mac),
+            new XElement(
+                Ns + "UnicastIpAddresses",
+                new XElement(
+                    Ns + "IpAddress",
+                    new XAttribute(Wcm + "action", "add"),
+                    new XAttribute(Wcm + "keyValue", "1"),
+                    ipWithPrefix)),
+            new XElement(
+                Ns + "Routes",
+                new XElement(
+                    Ns + "Route",
+                    new XAttribute(Wcm + "action", "add"),
+                    new XAttribute(Wcm + "keyValue", "1"),
+                    new XElement(Ns + "Identifier", "0"),
+                    new XElement(Ns + "Metric", "25"),
+                    new XElement(Ns + "NextHopAddress", network.Gateway.Trim()),
+                    new XElement(Ns + "Prefix", "0.0.0.0/0"))));
+
+        var component = Component("Microsoft-Windows-TCPIP");
+        component.Add(new XElement(Ns + "Interfaces", interfaceElement));
+        return component;
+    }
+
+    private static XElement BuildOobeSystem(
+        WizardConfiguration configuration,
+        IReadOnlyList<string>? dnsServers,
+        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands)
+    {
+        var settings = new XElement(Ns + "settings", new XAttribute("pass", "oobeSystem"));
+        var shell = Component("Microsoft-Windows-Shell-Setup");
+
+        shell.Add(new XElement(
+            Ns + "OOBE",
+            new XElement(Ns + "HideEULAPage", "true"),
+            new XElement(Ns + "HideLocalAccountScreen", "true"),
+            new XElement(Ns + "HideOnlineAccountScreens", "true"),
+            new XElement(Ns + "ProtectYourPC", "3")));
+
+        var localAccount = new XElement(
+            Ns + "LocalAccount",
+            new XAttribute(Wcm + "action", "add"),
+            new XElement(Ns + "Name", configuration.Account.EffectiveUserName),
+            new XElement(
+                Ns + "Group",
+                configuration.Account.AddToAdministrators ? "Administrators" : "Users"));
+
+        if (!string.IsNullOrEmpty(configuration.Account.Password))
+        {
+            localAccount.Add(new XElement(
+                Ns + "Password",
+                new XElement(
+                    Ns + "Value",
+                    Convert.ToBase64String(Encoding.Unicode.GetBytes(configuration.Account.Password))),
+                new XElement(Ns + "PlainText", "false")));
+        }
+
+        shell.Add(new XElement(
+            Ns + "UserAccounts",
+            new XElement(Ns + "LocalAccounts", localAccount)));
+        shell.Add(new XElement(Ns + "TimeZone", "China Standard Time"));
+
+        var commands = BuildFirstLogonCommands(configuration.Network, dnsServers, firstLogonCommands);
+        if (commands.Count > 0)
+        {
+            var container = new XElement(Ns + "FirstLogonCommands");
+            for (var index = 0; index < commands.Count; index++)
+            {
+                container.Add(new XElement(
+                    Ns + "SynchronousCommand",
+                    new XAttribute(Wcm + "action", "add"),
+                    new XElement(
+                        Ns + "Order",
+                        (index + 1).ToString(CultureInfo.InvariantCulture)),
+                    new XElement(Ns + "Description", commands[index].Description),
+                    new XElement(Ns + "CommandLine", commands[index].CommandLine)));
+            }
+
+            shell.Add(container);
+        }
+
+        settings.Add(shell);
+        settings.Add(BuildInternationalCore());
+        return settings;
+    }
+
+    private static List<FirstLogonCommandSpec> BuildFirstLogonCommands(
+        NetworkConfig network,
+        IReadOnlyList<string>? dnsServers,
+        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands)
+    {
+        var commands = new List<FirstLogonCommandSpec>();
+        var dnsCommand = BuildDnsCommand(network, dnsServers);
+        if (dnsCommand is not null)
+        {
+            commands.Add(new FirstLogonCommandSpec("DesktopOps DNS fallback", dnsCommand));
+        }
+
+        if (firstLogonCommands is null)
+        {
+            return commands;
+        }
+
+        foreach (var command in firstLogonCommands)
+        {
+            if (string.IsNullOrWhiteSpace(command.Description))
+            {
+                throw new InvalidOperationException("FirstLogonCommand description is required.");
+            }
+
+            if (string.IsNullOrWhiteSpace(command.CommandLine))
+            {
+                throw new InvalidOperationException(
+                    $"FirstLogonCommand '{command.Description}' command line is required.");
+            }
+
+            if (command.CommandLine.Length > MaxFirstLogonCommandLength)
+            {
+                throw new InvalidOperationException(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"FirstLogonCommand '{command.Description}' exceeds {MaxFirstLogonCommandLength} characters."));
+            }
+
+            commands.Add(command);
+        }
+
+        return commands;
+    }
+
+    private static string? BuildDnsCommand(NetworkConfig network, IReadOnlyList<string>? dnsServers)
+    {
+        if (!network.IsStaticIpEnabled || dnsServers is null || dnsServers.Count == 0)
+        {
+            return null;
+        }
+
+        var mac = NetworkAddressing.NormalizeMac(network.MacAddress);
+        if (mac is null)
+        {
+            return null;
+        }
+
+        var serverList = string.Join(",", dnsServers.Select(server => $"'{server}'"));
+        return "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \""
+            + "Get-NetAdapter | Where-Object { $_.MacAddress -eq '" + mac + "' } | "
+            + "Set-DnsClientServerAddress -ServerAddresses (" + serverList + ")\"";
+    }
+
+    private static XElement BuildInternationalCore()
+    {
+        var component = Component("Microsoft-Windows-International-Core");
+        component.Add(
+            new XElement(Ns + "InputLocale", "0804:00000804"),
+            new XElement(Ns + "SystemLocale", "zh-CN"),
+            new XElement(Ns + "UILanguage", "zh-CN"),
+            new XElement(Ns + "UserLocale", "zh-CN"));
+        return component;
+    }
+
+    private static XElement Component(string name)
+        => new(
+            Ns + "component",
+            new XAttribute("name", name),
+            new XAttribute("processorArchitecture", "amd64"),
+            new XAttribute("publicKeyToken", "31bf3856ad364e35"),
+            new XAttribute("language", "neutral"),
+            new XAttribute("versionScope", "nonSxS"));
+}

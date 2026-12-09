@@ -1,0 +1,24 @@
+schemaVersion: 1
+kind: p4b.drivers
+metadata:
+  id: drivers
+  displayName: 驱动安装
+  description: 在线 pnputil 与离线 DISM 两条路径；签名状态入报告；示例项默认停用
+  requiresApproval: true
+  rebootMayBeRequired: true
+online:
+  - id: sample-online-driver
+    enabled: false
+    infPath: 'C:\ProgramData\DesktopOps\staging\drivers\sample.inf'
+    sha256: ''
+    match:
+      hardwareId: 'PCI\VEN_0000&DEV_0000'
+    approved: false
+offline:
+  imagePath: 'C:\ProgramData\DesktopOps\staging\offline-image'
+  drivers:
+    - id: sample-offline-driver
+      enabled: false
+      infPath: 'C:\ProgramData\DesktopOps\staging\drivers\sample.inf'
+      sha256: ''
+      approved: false
