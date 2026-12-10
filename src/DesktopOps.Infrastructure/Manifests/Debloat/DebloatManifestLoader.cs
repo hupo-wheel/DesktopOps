@@ -115,6 +115,7 @@ public static partial class DebloatManifestLoader
             {
                 removeCount++;
                 Require(!protectedNames.Contains(package.Name!), file, "包同时出现在 protected 与 remove:true 中：" + package.Name);
+                Require(!string.IsNullOrWhiteSpace(package.Group), file, "remove:true 的包必须声明 group：" + package.Name);
             }
         }
 
@@ -126,7 +127,7 @@ public static partial class DebloatManifestLoader
         ValidateMetadata(manifest.Metadata, file);
 
         var registryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        ValidateRegistryItems(manifest.RegistryValues, file, "registryValues", registryKeys);
+        ValidateRegistryItems(manifest.RegistryValues, file, "registryValues", registryKeys, requireGroup: true);
         ValidateScheduledTasks(manifest.ScheduledTasks, file);
 
         if (manifest.DefenderPolicy is { } defender)
@@ -185,7 +186,7 @@ public static partial class DebloatManifestLoader
                 "defenderPolicy.policies hive 必须为 HKLM：" + item.Id);
         }
 
-        ValidateRegistryItems(defender.Policies, file, "defenderPolicy.policies", registryKeys);
+        ValidateRegistryItems(defender.Policies, file, "defenderPolicy.policies", registryKeys, requireGroup: false);
 
         Require(defender.Services.Count > 0, file, "defenderPolicy.services 不能为空。");
         var serviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -209,13 +210,18 @@ public static partial class DebloatManifestLoader
         List<DebloatRegistryItem> items,
         string file,
         string section,
-        HashSet<string> registryKeys)
+        HashSet<string> registryKeys,
+        bool requireGroup)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
         {
             Require(IsId(item.Id), file, section + " id 非法：" + item.Id);
             Require(ids.Add(item.Id!), file, section + " id 重复：" + item.Id);
+            if (requireGroup)
+            {
+                Require(!string.IsNullOrWhiteSpace(item.Group), file, section + " group 不能为空：" + item.Id);
+            }
             Require(item.Hive is not null && Hives.Contains(item.Hive), file, section + " hive 非法：" + item.Id);
             Require(IsRegistryKey(item.Key), file, section + " key 非法：" + item.Id);
             Require(!string.IsNullOrWhiteSpace(item.Name), file, section + " name 不能为空：" + item.Id);
@@ -252,6 +258,7 @@ public static partial class DebloatManifestLoader
                 string.Equals(task.Action, "disable", StringComparison.OrdinalIgnoreCase),
                 file,
                 "scheduledTasks.action 必须为 disable：" + task.Id);
+            Require(!string.IsNullOrWhiteSpace(task.Group), file, "scheduledTasks.group 不能为空：" + task.Id);
             Require(paths.Add(task.Path!), file, "scheduledTasks.path 重复：" + task.Path);
         }
     }

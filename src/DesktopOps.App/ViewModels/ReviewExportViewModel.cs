@@ -17,7 +17,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.ViewModels;
 
-/// <summary>向导第 8 步：生成、审阅、导出与离线注册表注入。</summary>
+/// <summary>向导第 9 步：生成、审阅、导出与离线注册表注入。</summary>
 public sealed partial class ReviewExportViewModel : ObservableObject
 {
     private static readonly JsonSerializerOptions ReportJsonOptions = new() { WriteIndented = true };
@@ -30,6 +30,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private readonly string _unattendDirectory;
     private XDocument? _lastDocument;
     private string? _lastFullXml;
+    private DebloatManifestSet? _lastDebloatSet;
 
     [ObservableProperty]
     public partial string PreviewText { get; set; }
@@ -53,7 +54,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     [ObservableProperty]
     public partial string HiveStatusMessage { get; set; }
 
-    /// <summary>创建第 8 步显示模型。</summary>
+    /// <summary>创建第 9 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     /// <param name="dnsPresets">DNS 预设清单。</param>
@@ -270,6 +271,35 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             await FilePermissionLocker
                 .TryRestrictToAdministratorsAsync(_processRunner, xmlPath, CancellationToken.None)
                 .ConfigureAwait(true);
+
+            IReadOnlyList<DebloatPhaseScript> optimizationPhases = _lastDebloatSet is null
+                ? []
+                : DebloatScriptBuilder.BuildPhases(_lastDebloatSet, dryRun: false);
+            if (optimizationPhases.Count > 0)
+            {
+                var optimizationDirectory = Path.Combine(directory, "optimization");
+                Directory.CreateDirectory(optimizationDirectory);
+                foreach (var phase in optimizationPhases)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(optimizationDirectory, phase.StepId + ".ps1"),
+                        phase.Script,
+                        new UTF8Encoding(false),
+                        CancellationToken.None).ConfigureAwait(true);
+                }
+
+                var plan = optimizationPhases.Select(phase => new
+                {
+                    phase.StepId,
+                    phase.RebootRequired
+                });
+                await File.WriteAllTextAsync(
+                    Path.Combine(optimizationDirectory, "optimization-plan.json"),
+                    JsonSerializer.Serialize(plan, ReportJsonOptions),
+                    new UTF8Encoding(false),
+                    CancellationToken.None).ConfigureAwait(true);
+            }
+
             StatusSeverity = InfoBarSeverity.Success;
             StatusMessage = _strings.Format("Review.Exported", directory);
             return true;
@@ -388,8 +418,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         };
     }
 
-    private static IReadOnlyList<FirstLogonCommandSpec>? BuildDebloatCommands()
+    private IReadOnlyList<FirstLogonCommandSpec>? BuildDebloatCommands()
     {
+        _lastDebloatSet = null;
         var directory = Path.Combine(AppContext.BaseDirectory, "manifests", "debloat");
         if (!Directory.Exists(directory))
         {
@@ -397,7 +428,11 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         var set = DebloatManifestLoader.Load(directory);
-        var commands = DebloatScriptBuilder.BuildFirstLogonCommands(set);
+        var effective = _session.Optimization.Selection is { } selection
+            ? DebloatCatalog.Apply(set, selection)
+            : set;
+        var commands = DebloatScriptBuilder.BuildFirstLogonCommands(effective);
+        _lastDebloatSet = effective;
         return commands.Count > 0 ? commands : null;
     }
 

@@ -107,6 +107,7 @@ registryValues:
     name: DisableWebSearch
     type: REG_DWORD
     value: '1'
+    group: 搜索与联机内容
     description: 任务栏搜索不返回网页结果
   - id: disable-connected-search-web
     hive: HKLM
@@ -114,6 +115,7 @@ registryValues:
     name: ConnectedSearchUseWeb
     type: REG_DWORD
     value: '0'
+    group: 搜索与联机内容
     description: 联网搜索不使用 Web
   - id: disable-gamedvr
     hive: HKLM
@@ -121,6 +123,7 @@ registryValues:
     name: AllowGameDVR
     type: REG_DWORD
     value: '0'
+    group: 游戏录制
     description: 关闭 Game DVR 录制
   - id: disable-widgets
     hive: HKLM
@@ -128,18 +131,23 @@ registryValues:
     name: AllowNewsAndInterests
     type: REG_DWORD
     value: '0'
+    group: 小组件
     description: 关闭小组件（仅 Windows 11 生效，Win10 为空操作）
 
 scheduledTasks:
   - id: disable-compat-appraiser
     path: \Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser
     action: disable
+    group: 遥测与客户体验改进
   - id: disable-program-data-updater
     path: \Microsoft\Windows\Application Experience\ProgramDataUpdater
     action: disable
+    group: 遥测与客户体验改进
   - id: disable-ceip-consolidator
     path: \Microsoft\Windows\Customer Experience Improvement Program\Consolidator
     action: disable
+    group: 遥测与客户体验改进
   - id: disable-usb-ceip
     path: \Microsoft\Windows\Customer Experience Improvement Program\UsbCeip
     action: disable
+    group: 遥测与客户体验改进

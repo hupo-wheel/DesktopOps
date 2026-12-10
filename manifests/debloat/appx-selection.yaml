@@ -28,21 +28,26 @@ protected:
 packages:
   - name: Microsoft.549981C3F5F10
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.BingSearch
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.BingWeather
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.DesktopAppInstaller
     remove: false
     note: keep
   - name: Microsoft.GetHelp
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.Getstarted
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.HEIFImageExtension
     remove: false
@@ -52,39 +57,49 @@ packages:
     note: keep
   - name: Microsoft.Microsoft3DViewer
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.MicrosoftEdge.Stable
     remove: false
     note: keep
   - name: Microsoft.MicrosoftOfficeHub
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.MicrosoftSolitaireCollection
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.MicrosoftStickyNotes
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.MixedReality.Portal
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.MSPaint
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.Office.OneNote
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.OutlookForWindows
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.People
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.ScreenSketch
     remove: false
     note: keep
   - name: Microsoft.SkypeApp
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.StorePurchaseApp
     remove: false
@@ -94,6 +109,7 @@ packages:
     note: keep
   - name: Microsoft.Wallet
     remove: true
+    group: 系统与工具
     note: confirmed-remove
   - name: Microsoft.WebMediaExtensions
     remove: false
@@ -103,58 +119,74 @@ packages:
     note: keep
   - name: Microsoft.Windows.DevHome
     remove: true
+    group: 系统与工具
     note: confirmed-remove
   - name: Microsoft.Windows.Photos
     remove: false
     note: keep
   - name: Microsoft.WindowsAlarms
     remove: true
+    group: 系统与工具
     note: confirmed-remove
   - name: Microsoft.WindowsCalculator
     remove: false
     note: keep
   - name: Microsoft.WindowsCamera
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: microsoft.windowscommunicationsapps
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.WindowsFeedbackHub
     remove: true
+    group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.WindowsMaps
     remove: true
+    group: 系统与工具
     note: confirmed-remove
   - name: Microsoft.WindowsSoundRecorder
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.WindowsStore
     remove: false
     note: keep
   - name: Microsoft.Xbox.TCUI
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxApp
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxGameOverlay
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxGamingOverlay
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxIdentityProvider
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxSpeechToTextOverlay
     remove: true
+    group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.YourPhone
     remove: true
+    group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.ZuneMusic
     remove: true
+    group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.ZuneVideo
     remove: true
+    group: 影音与媒体
     note: confirmed-remove

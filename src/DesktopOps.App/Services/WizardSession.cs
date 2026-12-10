@@ -1,6 +1,7 @@
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Manifests.Debloat;
 
 namespace DesktopOps.App.Services;
 
@@ -13,7 +14,7 @@ public sealed class WizardSession
     /// <summary>用户选择的镜像索引。</summary>
     public ImageIndexInfo? SelectedIndex { get; set; }
 
-    /// <summary>第 3–6 步收集的配置草稿。</summary>
+    /// <summary>账户至网络步骤收集的配置草稿。</summary>
     public WizardConfiguration Configuration { get; private set; } = new();
 
     /// <summary>上一次生成（未遮蔽）的 unattend XML，用于节点级差异。</summary>
@@ -21,6 +22,9 @@ public sealed class WizardSession
 
     /// <summary>第 3 步（目标与分区）会话状态。</summary>
     public DeployTargetState DeployTarget { get; } = new();
+
+    /// <summary>第 8 步（系统优化）会话状态。</summary>
+    public OptimizationState Optimization { get; } = new();
 
     /// <summary>清空向导状态。</summary>
     public void Reset()
@@ -30,7 +34,18 @@ public sealed class WizardSession
         Configuration = new WizardConfiguration();
         LastGeneratedXml = null;
         DeployTarget.Reset();
+        Optimization.Reset();
     }
+}
+
+/// <summary>系统优化步骤的会话状态（内存态，可跨页面导航恢复）。</summary>
+public sealed class OptimizationState
+{
+    /// <summary>用户选择；null 表示尚未配置（等价于清单全量）。</summary>
+    public DebloatSelection? Selection { get; set; }
+
+    /// <summary>清空状态。</summary>
+    public void Reset() => Selection = null;
 }
 
 /// <summary>目标与分区步骤的会话状态（内存态，可跨页面导航恢复）。</summary>

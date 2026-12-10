@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>部署向导容器：按 8 个步骤导航，并显示模式切换与步骤条。</summary>
+/// <summary>部署向导容器：按 9 个步骤导航，并显示模式切换与步骤条。</summary>
 public sealed partial class WizardPage : Page
 {
     private static readonly Type[] StepPages =
@@ -17,6 +17,7 @@ public sealed partial class WizardPage : Page
         typeof(DeviceNameStepPage),
         typeof(DomainJoinStepPage),
         typeof(NetworkConfigStepPage),
+        typeof(OptimizationStepPage),
         typeof(ReviewExportPage)
     ];
 
@@ -68,8 +69,8 @@ public sealed partial class WizardPage : Page
             return;
         }
 
-        Border[] dots = [StepDot1, StepDot2, StepDot3, StepDot4, StepDot5, StepDot6, StepDot7, StepDot8];
-        TextBlock[] labels = [StepLabel1, StepLabel2, StepLabel3, StepLabel4, StepLabel5, StepLabel6, StepLabel7, StepLabel8];
+        Border[] dots = [StepDot1, StepDot2, StepDot3, StepDot4, StepDot5, StepDot6, StepDot7, StepDot8, StepDot9];
+        TextBlock[] labels = [StepLabel1, StepLabel2, StepLabel3, StepLabel4, StepLabel5, StepLabel6, StepLabel7, StepLabel8, StepLabel9];
         for (var i = 0; i < dots.Length; i++)
         {
             var opacity = i == index ? 1.0 : 0.35;

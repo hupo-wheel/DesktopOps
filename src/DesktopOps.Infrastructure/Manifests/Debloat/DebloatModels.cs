@@ -94,6 +94,9 @@ public sealed class AppxPackageSelection
     /// <summary>是否卸载。</summary>
     public bool? Remove { get; set; }
 
+    /// <summary>分组（界面多选单位；remove:true 时必填）。</summary>
+    public string? Group { get; set; }
+
     /// <summary>备注。</summary>
     public string? Note { get; set; }
 }
@@ -209,6 +212,9 @@ public sealed class DebloatRegistryItem
     /// <summary>值（DWORD/QWORD 为十进制或 0x 十六进制文本）。</summary>
     public string? Value { get; set; }
 
+    /// <summary>分组（系统优化段多选单位；optimizations.registryValues 必填）。</summary>
+    public string? Group { get; set; }
+
     /// <summary>说明。</summary>
     public string? Description { get; set; }
 }
@@ -246,6 +252,9 @@ public sealed class DebloatScheduledTaskItem
 
     /// <summary>动作；必须为 disable。</summary>
     public string? Action { get; set; }
+
+    /// <summary>分组（界面多选单位；必填）。</summary>
+    public string? Group { get; set; }
 }
 
 /// <summary>Debloat 负载编码（camelCase Base64）。</summary>

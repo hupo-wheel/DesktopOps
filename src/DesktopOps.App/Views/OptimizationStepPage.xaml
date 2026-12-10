@@ -1,0 +1,142 @@
+<Page
+    x:Class="DesktopOps.App.Views.OptimizationStepPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:viewModels="using:DesktopOps.App.ViewModels">
+    <Grid Padding="0,0,0,24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock
+                Style="{StaticResource SubtitleTextBlockStyle}"
+                Text="第 8 步：系统优化（首登执行）" />
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="三个阶段由 manifests\debloat 清单驱动：AppX 应用清理、注册表与计划任务优化、Defender 停用。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <InfoBar
+            Grid.Row="1"
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.IsErrorOpen, Mode=OneWay}"
+            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+            Severity="Error" />
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="10">
+                        <ToggleSwitch
+                            Header="阶段 1：AppX 应用清理"
+                            IsOn="{x:Bind ViewModel.AppxEnabled, Mode=TwoWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="框架包、资源包、不可移除包与 protected 名单始终保护；未安装的包自动跳过。"
+                            TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.AppxGroupItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                    <CheckBox
+                                        Content="{x:Bind Display}"
+                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="10">
+                        <ToggleSwitch
+                            Header="阶段 2：系统优化（注册表与计划任务）"
+                            IsOn="{x:Bind ViewModel.OptimizeEnabled, Mode=TwoWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="注册表策略与计划任务禁用均逐项读回验证；已符合目标状态的项自动跳过（幂等）。"
+                            TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.OptimizeGroupItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                    <CheckBox
+                                        Content="{x:Bind Display}"
+                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="10">
+                        <ToggleSwitch
+                            Header="阶段 3：Defender 停用（策略级，需重启）"
+                            IsOn="{x:Bind ViewModel.DefenderEnabled, Mode=TwoWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="仅通过组策略/注册表与服务启动类型停用，不做文件级删除，保留安全中心 UI。受篡改保护影响写入可能被拒绝或还原，执行脚本会如实回报结果。"
+                            TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.DefenderGroupItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                    <CheckBox
+                                        Content="{x:Bind Display}"
+                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Grid.Row="3" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button
+                Click="OnBackClick"
+                Content="上一步：网络配置" />
+            <Button
+                Grid.Column="1"
+                Click="OnNextClick"
+                Content="下一步：生成与审阅"
+                IsEnabled="{x:Bind ViewModel.CanGoNext, Mode=OneWay}"
+                Style="{StaticResource AccentButtonStyle}" />
+            <TextBlock
+                Grid.Column="2"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="选择仅保存在向导会话（内存）；导入介质前请再次核对审阅页的执行计划。"
+                TextWrapping="Wrap" />
+        </Grid>
+    </Grid>
+</Page>

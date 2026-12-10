@@ -34,7 +34,7 @@ public sealed partial class NetworkConfigStepPage : Page
     {
         if (ViewModel.Validate())
         {
-            Frame?.Navigate(typeof(ReviewExportPage));
+            Frame?.Navigate(typeof(OptimizationStepPage));
         }
     }
 

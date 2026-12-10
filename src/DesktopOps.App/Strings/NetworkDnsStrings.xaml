@@ -21,6 +21,6 @@
     <x:String x:Key="Net.DetectEmpty">未发现可用的物理网卡。</x:String>
     <x:String x:Key="Net.NodePath">写入位置：specialize → Microsoft-Windows-TCPIP\Interfaces；DNS 由 FirstLogonCommands 兜底。</x:String>
     <x:String x:Key="Net.Back">上一步：加入公司域</x:String>
-    <x:String x:Key="Net.Next">下一步：生成与审阅</x:String>
+    <x:String x:Key="Net.Next">下一步：系统优化</x:String>
 
 </ResourceDictionary>

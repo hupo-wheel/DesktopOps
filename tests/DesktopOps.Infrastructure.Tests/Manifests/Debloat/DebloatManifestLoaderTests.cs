@@ -13,11 +13,16 @@ public sealed class DebloatManifestLoaderTests
         set.AppxSelection.Protected.Should().HaveCount(14);
         set.AppxSelection.Packages.Should().HaveCount(44);
         set.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(32);
+        set.AppxSelection.Packages
+            .Where(package => package.Remove == true)
+            .Should().OnlyContain(package => !string.IsNullOrWhiteSpace(package.Group));
         set.Optimizations.DefenderPolicy!.Enabled.Should().BeTrue();
         set.Optimizations.DefenderPolicy.Policies.Should().HaveCount(5);
         set.Optimizations.DefenderPolicy.Services.Should().HaveCount(6);
         set.Optimizations.RegistryValues.Should().HaveCount(4);
+        set.Optimizations.RegistryValues.Should().OnlyContain(item => !string.IsNullOrWhiteSpace(item.Group));
         set.Optimizations.ScheduledTasks.Should().HaveCount(4);
+        set.Optimizations.ScheduledTasks.Should().OnlyContain(task => !string.IsNullOrWhiteSpace(task.Group));
     }
 
     [Fact]
@@ -163,6 +168,44 @@ public sealed class DebloatManifestLoaderTests
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
         act.Should().Throw<DebloatManifestException>().WithMessage("*secHealthUi*");
+    }
+
+    [Fact]
+    public void Load_RemovePackageWithoutGroup_Throws()
+    {
+        using var workspace = CopyManifests();
+        var path = Path.Combine(workspace.Root, "appx-selection.yaml");
+        File.WriteAllText(
+            path,
+            File.ReadAllText(path).Replace(
+                "  - name: Microsoft.BingWeather" + Environment.NewLine +
+                "    remove: true" + Environment.NewLine +
+                "    group: 资讯与广告",
+                "  - name: Microsoft.BingWeather" + Environment.NewLine +
+                "    remove: true"));
+        var act = () => DebloatManifestLoader.Load(workspace.Root);
+
+        act.Should().Throw<DebloatManifestException>().WithMessage("*group*");
+    }
+
+    [Fact]
+    public void Load_RegistryItemWithoutGroup_Throws()
+    {
+        using var workspace = CopyManifests();
+        var path = Path.Combine(workspace.Root, "optimizations.yaml");
+        File.WriteAllText(
+            path,
+            File.ReadAllText(path).Replace(
+                "    name: DisableWebSearch" + Environment.NewLine +
+                "    type: REG_DWORD" + Environment.NewLine +
+                "    value: '1'" + Environment.NewLine +
+                "    group: 搜索与联机内容",
+                "    name: DisableWebSearch" + Environment.NewLine +
+                "    type: REG_DWORD" + Environment.NewLine +
+                "    value: '1'"));
+        var act = () => DebloatManifestLoader.Load(workspace.Root);
+
+        act.Should().Throw<DebloatManifestException>().WithMessage("*group*");
     }
 
     private static TestWorkspace CopyManifests()

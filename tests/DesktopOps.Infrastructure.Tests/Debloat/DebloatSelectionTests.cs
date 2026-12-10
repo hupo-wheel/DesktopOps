@@ -1,0 +1,144 @@
+using DesktopOps.Infrastructure.Debloat;
+using DesktopOps.Infrastructure.Manifests.Debloat;
+using FluentAssertions;
+
+namespace DesktopOps.Infrastructure.Tests.Debloat;
+
+public sealed class DebloatSelectionTests
+{
+    private static DebloatManifestSet LoadSet() => DebloatManifestLoader.Load(FindManifestRoot());
+
+    private static DebloatSelection Selection(
+        bool appx = false,
+        string[]? appxGroups = null,
+        bool optimize = false,
+        string[]? optimizeGroups = null,
+        bool defender = false,
+        string[]? defenderGroups = null)
+        => new(
+            appx,
+            appxGroups ?? [],
+            optimize,
+            optimizeGroups ?? [],
+            defender,
+            defenderGroups ?? []);
+
+    [Fact]
+    public void Repository_Manifests_Expose_Groups_In_Manifest_Order()
+    {
+        var set = LoadSet();
+
+        DebloatCatalog.AppxGroups(set).Should().Equal(
+            "资讯与广告",
+            "影音与媒体",
+            "办公与通讯",
+            "Xbox 与游戏",
+            "系统与工具");
+        DebloatCatalog.OptimizeGroups(set).Should().Equal(
+            "搜索与联机内容",
+            "游戏录制",
+            "小组件",
+            "遥测与客户体验改进");
+    }
+
+    [Fact]
+    public void Appx_Group_Filter_Keeps_Only_Selected_Removals()
+    {
+        var filtered = DebloatCatalog.Apply(
+            LoadSet(),
+            Selection(appx: true, appxGroups: ["Xbox 与游戏"]));
+
+        var targets = filtered.AppxSelection.Packages
+            .Where(package => package.Remove == true)
+            .Select(package => package.Name)
+            .ToArray();
+        targets.Should().HaveCount(7);
+        targets.Should().OnlyContain(name =>
+            name!.StartsWith("Microsoft.Xbox", StringComparison.Ordinal)
+            || name == "Microsoft.MicrosoftSolitaireCollection");
+        filtered.Optimizations.RegistryValues.Should().BeEmpty();
+        filtered.Optimizations.ScheduledTasks.Should().BeEmpty();
+        filtered.Optimizations.DefenderPolicy.Should().BeNull();
+    }
+
+    [Fact]
+    public void Disabled_Stages_Yield_Empty_Set_And_No_Commands()
+    {
+        var filtered = DebloatCatalog.Apply(LoadSet(), Selection());
+
+        filtered.AppxSelection.Packages.Should().BeEmpty();
+        filtered.Optimizations.RegistryValues.Should().BeEmpty();
+        filtered.Optimizations.ScheduledTasks.Should().BeEmpty();
+        filtered.Optimizations.DefenderPolicy.Should().BeNull();
+        DebloatScriptBuilder.BuildFirstLogonCommands(filtered).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Optimize_Group_Filter_Splits_Registry_And_Tasks()
+    {
+        var filtered = DebloatCatalog.Apply(
+            LoadSet(),
+            Selection(optimize: true, optimizeGroups: ["遥测与客户体验改进"]));
+
+        filtered.Optimizations.RegistryValues.Should().BeEmpty();
+        filtered.Optimizations.ScheduledTasks.Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void Defender_Policies_Only_Keeps_Policies_Subsection()
+    {
+        var filtered = DebloatCatalog.Apply(
+            LoadSet(),
+            Selection(defender: true, defenderGroups: [DebloatCatalog.DefenderPoliciesGroup]));
+
+        var defender = filtered.Optimizations.DefenderPolicy;
+        defender.Should().NotBeNull();
+        defender!.Enabled.Should().BeTrue();
+        defender.TamperProtection.Should().BeNull();
+        defender.Policies.Should().HaveCount(5);
+        defender.Services.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Full_Selection_Preserves_Manifest_Counts_And_Command_Count()
+    {
+        var set = LoadSet();
+        var filtered = DebloatCatalog.Apply(
+            set,
+            new DebloatSelection(
+                true,
+                DebloatCatalog.AppxGroups(set),
+                true,
+                DebloatCatalog.OptimizeGroups(set),
+                true,
+                DebloatCatalog.DefenderGroups));
+
+        filtered.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(32);
+        filtered.Optimizations.RegistryValues.Should().HaveCount(4);
+        filtered.Optimizations.ScheduledTasks.Should().HaveCount(4);
+        filtered.Optimizations.DefenderPolicy.Should().NotBeNull();
+        filtered.Optimizations.DefenderPolicy!.TamperProtection.Should().NotBeNull();
+        filtered.Optimizations.DefenderPolicy.Policies.Should().HaveCount(5);
+        filtered.Optimizations.DefenderPolicy.Services.Should().HaveCount(6);
+
+        DebloatScriptBuilder.BuildFirstLogonCommands(filtered).Should().HaveCount(
+            DebloatScriptBuilder.BuildFirstLogonCommands(set).Count);
+    }
+
+    private static string FindManifestRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "manifests", "debloat");
+            if (File.Exists(Path.Combine(candidate, "appx-selection.yaml")))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("未找到 manifests/debloat 目录。");
+    }
+}
