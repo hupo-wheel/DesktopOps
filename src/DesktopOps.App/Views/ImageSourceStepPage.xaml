@@ -13,7 +13,7 @@
                     Text="第 1 步：镜像来源" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="支持本地文件、SMB/UNC 共享与匿名 HTTP(S)。下载支持断点续传，完成后按 SHA256 校验与去重缓存。"
+                    Text="支持本地文件、SMB/UNC 共享与匿名 HTTP(S)。本地文件可浏览选择：选 ISO 后自动挂载、定位 sources\install.wim / install.esd，并自动复制到缓存完成 SHA256 校验；仅支持 Windows 镜像。"
                     TextWrapping="Wrap" />
             </StackPanel>
 
@@ -22,7 +22,7 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8">
+                CornerRadius="12">
                 <StackPanel Spacing="16">
                     <ComboBox
                         DisplayMemberPath="DisplayName"
@@ -35,10 +35,23 @@
                         Text="{x:Bind ViewModel.KindDescription, Mode=OneWay}"
                         TextWrapping="Wrap" />
 
-                    <TextBox
-                        Header="源地址"
-                        PlaceholderText="{x:Bind ViewModel.Placeholder, Mode=OneWay}"
-                        Text="{x:Bind ViewModel.Location, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            Header="源地址"
+                            PlaceholderText="{x:Bind ViewModel.Placeholder, Mode=OneWay}"
+                            Text="{x:Bind ViewModel.Location, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Bottom"
+                            Click="OnBrowseClick"
+                            Content="浏览…"
+                            IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.BrowseVisibility, Mode=OneWay}" />
+                    </Grid>
 
                     <TextBox
                         Header="期望 SHA256（可选）"
@@ -70,7 +83,7 @@
                             TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <InfoBar
+                    <InfoBar CornerRadius="12"
                         IsClosable="False"
                         IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
                         Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
@@ -79,7 +92,7 @@
                     <Border
                         Padding="16"
                         Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
-                        CornerRadius="8"
+                        CornerRadius="12"
                         Visibility="{x:Bind ViewModel.AcquiredVisibility, Mode=OneWay}">
                         <StackPanel Spacing="6">
                             <TextBlock
@@ -128,10 +141,10 @@
                     Style="{StaticResource AccentButtonStyle}" />
             </Grid>
 
-            <InfoBar
+            <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"
-                Message="仅支持完整 WIM/ESD；ISO 挂载与 .swm 拆分镜像暂不支持。SMB 使用当前 Windows 身份，不保存共享凭据；HTTP URL 中不得包含凭据。"
+                Message="支持完整 WIM/ESD 与 ISO（选择 ISO 后自动挂载、定位安装映像并自动缓存校验）；Linux 发行版与 PE 镜像不受支持，检测到后会直接拒绝并提示重新选择；Windows XP 及更早的安装镜像会被直接拒绝（不能安装）；Windows Vista / 7 / 8 / 8.1 会提示处理器兼容警告：新版平台没有可用驱动程序，请谨慎选择（Windows 7 可在部署时按教程离线注入 USB 3.0 / NVMe / AHCI 驱动并开启 CSM 传统引导）；.swm 拆分镜像暂不支持。SMB 使用当前 Windows 身份，不保存共享凭据；HTTP URL 中不得包含凭据。"
                 Severity="Informational"
                 Title="P2 边界" />
         </StackPanel>

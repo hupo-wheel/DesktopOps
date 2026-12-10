@@ -1,7 +1,11 @@
 using DesktopOps.Core.Settings;
+using Microsoft.UI;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.UI;
 
 namespace DesktopOps.App.Views;
 
@@ -61,6 +65,24 @@ public sealed partial class WizardPage : Page
         }
     }
 
+    private void OnStepChipClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag }
+            || !int.TryParse(tag, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var step)
+            || step < 1
+            || step > StepPages.Length)
+        {
+            return;
+        }
+
+        var target = StepPages[step - 1];
+        if (WizardFrame.Content?.GetType() != target)
+        {
+            WizardFrame.Navigate(target);
+        }
+    }
+
     private void OnFrameNavigated(object sender, NavigationEventArgs e)
     {
         var index = Array.IndexOf(StepPages, e.SourcePageType);
@@ -69,13 +91,22 @@ public sealed partial class WizardPage : Page
             return;
         }
 
-        Border[] dots = [StepDot1, StepDot2, StepDot3, StepDot4, StepDot5, StepDot6, StepDot7, StepDot8, StepDot9];
-        TextBlock[] labels = [StepLabel1, StepLabel2, StepLabel3, StepLabel4, StepLabel5, StepLabel6, StepLabel7, StepLabel8, StepLabel9];
-        for (var i = 0; i < dots.Length; i++)
+        Button[] chips =
+        [
+            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5,
+            StepChip6, StepChip7, StepChip8, StepChip9
+        ];
+        var selectedBrush = SwitcherProbe.Background is Brush probe
+            ? probe
+            : new SolidColorBrush(ActualTheme == ElementTheme.Dark
+                ? Color.FromArgb(0xFF, 0x45, 0x45, 0x45)
+                : Colors.White);
+        var transparentBrush = new SolidColorBrush(Colors.Transparent);
+        for (var i = 0; i < chips.Length; i++)
         {
-            var opacity = i == index ? 1.0 : 0.35;
-            dots[i].Opacity = opacity;
-            labels[i].Opacity = opacity;
+            var isSelected = i == index;
+            chips[i].Background = isSelected ? selectedBrush : transparentBrush;
+            chips[i].FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
 }

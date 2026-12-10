@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using DesktopOps.App.Services;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Images;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,7 +19,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         new(
             ImageSourceKind.LocalFile,
             "本地文件",
-            "从本机磁盘读取；使用绝对路径，UNC 路径请选择 SMB 源。",
+            "从本机磁盘读取；可用“浏览…”选择 WIM/ESD/ISO，ISO 会自动挂载、定位安装映像并自动缓存校验。",
             @"C:\images\install.wim"),
         new(
             ImageSourceKind.SmbShare,
@@ -36,7 +37,13 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     private readonly WizardSession _session;
     private readonly IStructuredLogger? _logger;
     private readonly IProgress<ImageTransferProgress> _progress;
+    private readonly IsoMediaMounter? _isoMedia;
+    private readonly ProcessorProbe? _processorProbe;
     private CancellationTokenSource? _cancellation;
+    private string? _mountedIsoPath;
+    private string? _mountedIsoRoot;
+    private string? _osWarning;
+    private bool _cpuWarningIssued;
     private bool _initializing;
 
     [ObservableProperty]
@@ -86,11 +93,15 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     /// <param name="dispatcherQueue">UI 线程调度队列。</param>
     /// <param name="session">向导共享状态。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
+    /// <param name="isoMedia">ISO 挂载器（可选；为 null 时浏览 ISO 将提示不支持）。</param>
+    /// <param name="processorProbe">本机处理器探针（可选；用于锐龙 / 酷睿 8 代+ 的旧版 Windows 弹窗）。</param>
     public ImageSourceStepViewModel(
         IImageAcquisitionService acquisition,
         DispatcherQueue dispatcherQueue,
         WizardSession session,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        IsoMediaMounter? isoMedia = null,
+        ProcessorProbe? processorProbe = null)
     {
         ArgumentNullException.ThrowIfNull(acquisition);
         ArgumentNullException.ThrowIfNull(dispatcherQueue);
@@ -98,6 +109,8 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         _acquisition = acquisition;
         _session = session;
         _logger = logger;
+        _isoMedia = isoMedia;
+        _processorProbe = processorProbe;
         _progress = new UiProgress<ImageTransferProgress>(dispatcherQueue, ApplyProgress);
 
         _initializing = true;
@@ -150,6 +163,10 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     /// <summary>当前是否空闲。</summary>
     public bool IsNotBusy => !IsBusy;
 
+    /// <summary>浏览按钮可见性：仅本地文件源支持文件选择。</summary>
+    public Visibility BrowseVisibility
+        => SelectedSourceKind.Kind == ImageSourceKind.LocalFile ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>获取中状态可见性。</summary>
     public Visibility BusyVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
 
@@ -185,6 +202,27 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
+        // 本地直选的 WIM/ESD 在传输前先做版本检测：XP 及更早直接拒绝，Vista/7/8/8.1 记录处理器兼容警告。
+        if (source.Kind == ImageSourceKind.LocalFile)
+        {
+            var localInfo = WimOsVersionReader.TryRead(source.Location);
+            if (localInfo is { IsUnsupportedLegacy: true })
+            {
+                SetStatus(InfoBarSeverity.Error, localInfo.UnsupportedInstallMessage);
+                return;
+            }
+
+            if (localInfo?.CpuWarningMessage is { } localWarning)
+            {
+                _osWarning = localWarning;
+            }
+
+            if (localInfo is not null)
+            {
+                await CheckLegacyOsCpuAsync(localInfo).ConfigureAwait(true);
+            }
+        }
+
         var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
         IsBusy = true;
@@ -200,13 +238,31 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
                 _progress,
                 cancellation.Token);
 
+            // 对缓存文件再检测一次：覆盖 SMB/HTTP 来源，并确保任何入口都无法绕过 XP 拒绝。
+            var cachedInfo = WimOsVersionReader.TryRead(image.FilePath);
+            if (cachedInfo is { IsUnsupportedLegacy: true })
+            {
+                SetStatus(InfoBarSeverity.Error, cachedInfo.UnsupportedInstallMessage);
+                return;
+            }
+
+            _osWarning ??= cachedInfo?.CpuWarningMessage;
+            if (cachedInfo is not null)
+            {
+                await CheckLegacyOsCpuAsync(cachedInfo).ConfigureAwait(true);
+            }
+
             _session.AcquiredImage = image;
+            _session.ImageOs = cachedInfo;
             _session.SelectedIndex = null;
             AcquiredSummary = BuildAcquiredSummary(image);
             AcquiredHashText = BuildAcquiredHashText(image);
+            var acquiredMessage = image.Deduplicated
+                ? "已在缓存中找到相同 SHA256 的镜像。"
+                : "镜像已获取并通过 SHA256 校验。";
             SetStatus(
-                InfoBarSeverity.Success,
-                image.Deduplicated ? "已在缓存中找到相同 SHA256 的镜像。" : "镜像已获取并通过 SHA256 校验。");
+                _osWarning is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                _osWarning is null ? acquiredMessage : $"{_osWarning} {acquiredMessage}");
         }
         catch (OperationCanceledException)
         {
@@ -248,6 +304,99 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         }
     }
 
+    /// <summary>应用文件选择器结果；选择 ISO 时自动挂载并定位 sources\install.wim 或 install.esd。</summary>
+    /// <param name="pickedPath">已选择的本地文件完整路径。</param>
+    /// <returns>执行任务。</returns>
+    public async Task ApplyPickedPathAsync(string pickedPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pickedPath);
+        if (IsBusy)
+        {
+            return;
+        }
+
+        if (SelectedSourceKind.Kind != ImageSourceKind.LocalFile)
+        {
+            SelectedSourceKind = KindOptions[0];
+        }
+
+        var isIso = string.Equals(Path.GetExtension(pickedPath), ".iso", StringComparison.OrdinalIgnoreCase);
+        if (!isIso)
+        {
+            await UnmountMountedIsoAsync().ConfigureAwait(true);
+            Location = pickedPath;
+            await ShowLocalImageVersionStatusAsync(pickedPath).ConfigureAwait(true);
+            return;
+        }
+
+        if (_isoMedia is null)
+        {
+            SetStatus(InfoBarSeverity.Error, "当前版本不支持 ISO 挂载，请直接选择 install.wim 或 install.esd。");
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        _cancellation = cancellation;
+        IsBusy = true;
+        ProgressIsIndeterminate = true;
+        ProgressPercent = 0;
+        ProgressText = "正在挂载 ISO 并查找安装映像…";
+        SetStatus(InfoBarSeverity.Informational, "正在挂载 ISO；首次挂载可能需要几秒钟。");
+
+        var located = false;
+        try
+        {
+            await UnmountMountedIsoAsync().ConfigureAwait(true);
+            _osWarning = null;
+            var result = await _isoMedia.MountAndLocateAsync(pickedPath, cancellation.Token)
+                .ConfigureAwait(true);
+            _mountedIsoPath = result.IsoPath;
+            _mountedIsoRoot = result.DriveRoot;
+            _osWarning = result.OsWarning;
+            if (result.OsInfo is not null)
+            {
+                await CheckLegacyOsCpuAsync(result.OsInfo).ConfigureAwait(true);
+            }
+            Location = result.InstallImagePath;
+            located = true;
+            var locatedMessage =
+                $"已挂载 {Path.GetFileName(result.IsoPath)} 并定位到 {result.InstallImagePath}；正在自动复制到本地缓存并校验 SHA256。";
+            SetStatus(
+                result.OsWarning is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                result.OsWarning is null ? locatedMessage : $"{result.OsWarning} {locatedMessage}");
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus(InfoBarSeverity.Warning, "已取消挂载。");
+        }
+        catch (IsoMediaException exception)
+        {
+            SetStatus(InfoBarSeverity.Error, exception.Message);
+            await LogFailureAsync(exception.Message).ConfigureAwait(true);
+        }
+        catch (ArgumentException exception)
+        {
+            SetStatus(InfoBarSeverity.Warning, exception.Message);
+        }
+        finally
+        {
+            cancellation.Dispose();
+            if (ReferenceEquals(_cancellation, cancellation))
+            {
+                _cancellation = null;
+            }
+
+            ProgressText = string.Empty;
+            IsBusy = false;
+        }
+
+        if (located)
+        {
+            // ISO 挂载并定位成功后自动缓存镜像，用户无需再点“获取并校验”；传输中可随时取消。
+            await AcquireAsync().ConfigureAwait(true);
+        }
+    }
+
     /// <summary>取消当前获取；断点文件保留。</summary>
     [RelayCommand]
     private void CancelAcquire()
@@ -255,25 +404,88 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         _cancellation?.Cancel();
     }
 
-    /// <summary>释放取消源；页面卸载时调用，不影响再次进入向导。</summary>
+    /// <summary>释放取消源并卸载本页挂载的 ISO；页面卸载时调用，不影响再次进入向导。</summary>
     public void Dispose()
     {
         var cancellation = _cancellation;
         _cancellation = null;
-        if (cancellation is null)
+        cancellation?.Cancel();
+        cancellation?.Dispose();
+        if (_mountedIsoPath is not null)
+        {
+            _ = UnmountMountedIsoAsync();
+        }
+    }
+
+    /// <summary>浏览选择本地 WIM/ESD 后立即做版本检测并显示提示（含处理器兼容弹窗）。</summary>
+    private async Task ShowLocalImageVersionStatusAsync(string pickedPath)
+    {
+        var extension = Path.GetExtension(pickedPath);
+        if (!extension.Equals(".wim", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".esd", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        cancellation.Cancel();
-        cancellation.Dispose();
+        var info = WimOsVersionReader.TryRead(pickedPath);
+        if (info is { IsUnsupportedLegacy: true })
+        {
+            SetStatus(InfoBarSeverity.Error, info.UnsupportedInstallMessage);
+            return;
+        }
+
+        if (info?.CpuWarningMessage is { } warning)
+        {
+            _osWarning = warning;
+            SetStatus(InfoBarSeverity.Warning, $"{warning} 如确认继续，请点击“获取并校验”。");
+        }
+
+        if (info is not null)
+        {
+            await CheckLegacyOsCpuAsync(info).ConfigureAwait(true);
+        }
     }
+
+    /// <summary>检测本机处理器：锐龙 / 酷睿 8 代+ 且镜像为 Windows 7/8/8.1 时请求弹窗（每次选择只提示一次）。</summary>
+    private async Task CheckLegacyOsCpuAsync(ImageOsInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (_processorProbe is null || _cpuWarningIssued || !info.IsLegacyWindowsPlatform)
+        {
+            return;
+        }
+
+        ProcessorCompatibility? processor;
+        try
+        {
+            processor = await _processorProbe.TryGetAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or IOException)
+        {
+            return;
+        }
+
+        if (processor is not { LacksLegacyWindowsDrivers: true })
+        {
+            return;
+        }
+
+        _cpuWarningIssued = true;
+        LegacyOsCpuWarningRequested?.Invoke(
+            this,
+            new LegacyOsCpuWarning(processor.LegacyWindowsInstallWarning(info)));
+    }
+
+    /// <summary>旧版 Windows（7/8/8.1）镜像 + 锐龙 / 酷睿 8 代及以上处理器时请求页面弹窗。</summary>
+    public event EventHandler<LegacyOsCpuWarning>? LegacyOsCpuWarningRequested;
 
     partial void OnSelectedSourceKindChanged(ImageSourceKindOption value)
     {
         ArgumentNullException.ThrowIfNull(value);
         OnPropertyChanged(nameof(Placeholder));
         OnPropertyChanged(nameof(KindDescription));
+        OnPropertyChanged(nameof(BrowseVisibility));
         InvalidateAcquired();
     }
 
@@ -288,18 +500,59 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
+        MaybeUnmountIso();
+        _osWarning = null;
+        _cpuWarningIssued = false;
+
         if (_session.AcquiredImage is null && string.IsNullOrEmpty(AcquiredSummary))
         {
             return;
         }
 
         _session.AcquiredImage = null;
+        _session.ImageOs = null;
         _session.SelectedIndex = null;
         AcquiredSummary = string.Empty;
         AcquiredHashText = string.Empty;
         IsStatusOpen = false;
         StatusMessage = string.Empty;
         OnPropertyChanged(nameof(CanGoNext));
+    }
+
+    private void MaybeUnmountIso()
+    {
+        if (IsBusy || _mountedIsoPath is null)
+        {
+            return;
+        }
+
+        if (_mountedIsoRoot is not null
+            && Location.Trim().StartsWith(_mountedIsoRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _ = UnmountMountedIsoAsync();
+    }
+
+    private async Task UnmountMountedIsoAsync()
+    {
+        var isoPath = _mountedIsoPath;
+        _mountedIsoPath = null;
+        _mountedIsoRoot = null;
+        if (isoPath is null || _isoMedia is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _isoMedia.DismountAsync(isoPath, CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (IsoMediaException exception)
+        {
+            await LogUnmountFailureAsync(isoPath, exception.Message).ConfigureAwait(true);
+        }
     }
 
     private void ApplyProgress(ImageTransferProgress progress)
@@ -361,4 +614,17 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         => _logger?.LogAsync(
             LogEntry.Create(LogLevel.Error, "wizard.image_source.failed", properties: null, exception: message),
             CancellationToken.None) ?? Task.CompletedTask;
+
+    private Task LogUnmountFailureAsync(string isoPath, string message)
+        => _logger?.LogAsync(
+            LogEntry.Create(
+                LogLevel.Warning,
+                "wizard.image_source.unmount_failed",
+                properties: new Dictionary<string, object?> { ["isoPath"] = isoPath },
+                exception: message),
+            CancellationToken.None) ?? Task.CompletedTask;
 }
+
+/// <summary>旧版 Windows 镜像 + 新平台处理器的兼容提示事件参数。</summary>
+/// <param name="Message">面向用户的提示文本。</param>
+public sealed record LegacyOsCpuWarning(string Message);

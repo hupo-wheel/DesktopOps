@@ -22,13 +22,17 @@ public sealed class DeployStageExecutorTests
 
         """;
 
-    private sealed class FakeProbe(bool isPe, bool elevated) : IEnvironmentProbe
+    private sealed class FakeProbe(bool isPe, bool elevated, DeployBootMode? firmware = DeployBootMode.Uefi)
+        : IEnvironmentProbe
     {
         public Task<bool> IsWinPeAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(isPe);
 
         public Task<bool> IsElevatedAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(elevated);
+
+        public Task<DeployBootMode?> GetFirmwareBootModeAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(firmware);
     }
 
     private static StageExecutionOptions DryRunOptions() => new();
@@ -64,8 +68,9 @@ public sealed class DeployStageExecutorTests
         Mock<IProcessRunner> runner,
         bool isPe = true,
         bool elevated = true,
-        Func<string, bool>? rootExists = null)
-        => new(runner.Object, new FakeProbe(isPe, elevated), () => Clock, rootExists);
+        Func<string, bool>? rootExists = null,
+        DeployBootMode? firmware = DeployBootMode.Uefi)
+        => new(runner.Object, new FakeProbe(isPe, elevated, firmware), () => Clock, rootExists);
 
     [Fact]
     public async Task DryRun_Renders_Full_Chain_And_Listens_To_WinRE_Guards()
@@ -80,9 +85,11 @@ public sealed class DeployStageExecutorTests
         report.Blocked.Should().BeFalse();
         report.ExitCode.Should().Be(0);
         report.Steps.Select(step => step.StepId).Should().Equal(
+            "D00.firmware",
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
-            "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D09b.drivers", "D09c.packages", "D10.bcdboot", "D11.feature", "D12.unattend");
+        report.Steps.Single(step => step.StepId == "D00.firmware").Message.Should().Contain("UEFI");
         report.Steps.Single(step => step.StepId == "D01.wpeinit").Message.Should().Contain("跳过");
         report.Steps.Single(step => step.StepId == "D02.share").Message.Should().Contain("跳过");
         report.Steps.Single(step => step.StepId == "D02.share").CommandLine
@@ -160,6 +167,124 @@ public sealed class DeployStageExecutorTests
     }
 
     [Fact]
+    public async Task DryRun_Legacy_Firmware_Renders_Mbr_Chain()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner, firmware: DeployBootMode.Legacy)
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), DryRunOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Single(step => step.StepId == "D00.firmware").Message
+            .Should().Contain("Legacy BIOS").And.Contain("MBR");
+        var assign = report.Steps.Single(step => step.StepId == "D03.assign-letters");
+        assign.Detail.Should().Contain("assign letter=W").And.NotContain("letter=S");
+        var verify = report.Steps.Single(step => step.StepId == "D07.verify-layout");
+        verify.Detail.Should().Contain("select partition 3").And.NotContain("select partition 1");
+        report.Steps.Single(step => step.StepId == "D08.format").Detail!
+            .Split('\n').Select(line => line.Trim()).Should().Contain("active");
+        report.Steps.Single(step => step.StepId == "D10.bcdboot").CommandLine
+            .Should().Contain(@"/s W:").And.Contain("/f BIOS").And.NotContain("/f UEFI");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DryRun_Explicit_BootMode_Skips_Firmware_Probe()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var request = Request(FindTemplatesRoot(), NoMediaRoot()) with
+        {
+            BootMode = DeployBootMode.Legacy,
+            EspPartitionNumber = 0
+        };
+
+        var report = await CreateExecutor(runner, firmware: null).RunAsync(request, DryRunOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Single(step => step.StepId == "D00.firmware").Message.Should().Contain("显式指定");
+        report.Steps.Single(step => step.StepId == "D10.bcdboot").CommandLine.Should().Contain("/f BIOS");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task DryRun_Uefi_Without_Esp_Is_Blocked_With_Guard()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var request = Request(FindTemplatesRoot(), NoMediaRoot()) with { EspPartitionNumber = 0 };
+
+        var report = await CreateExecutor(runner).RunAsync(request, DryRunOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        var firmware = report.Steps.Single(step => step.StepId == "D00.firmware");
+        firmware.Outcome.Should().Be(StageStepOutcome.Blocked);
+        firmware.Message.Should().Contain("--esp-partition");
+    }
+
+    [Fact]
+    public async Task Real_Auto_Unknown_Firmware_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner, firmware: null)
+            .RunAsync(Request(FindTemplatesRoot()), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(2);
+        report.Steps.Select(step => step.StepId).Should().Equal(
+            "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens", "D00.firmware");
+        report.Steps[^1].Outcome.Should().Be(StageStepOutcome.Blocked);
+        report.Steps[^1].Message.Should().Contain("--boot-mode");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Legacy_Firmware_Uses_Bios_Bcdboot_Without_Esp()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+        var request = Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath) with
+        {
+            BootMode = DeployBootMode.Legacy,
+            EspPartitionNumber = 0
+        };
+
+        var report = await CreateExecutor(runner, rootExists: _ => false, firmware: DeployBootMode.Legacy)
+            .RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Single(step => step.StepId == "D07.verify-layout").Outcome
+            .Should().Be(StageStepOutcome.Executed);
+        var bcdboot = requests.Single(item => item.FileName == "bcdboot.exe");
+        bcdboot.Arguments.Should().Contain(@"W:\Windows").And.Contain("/s").And.Contain("W:")
+            .And.Contain("/f").And.Contain("BIOS").And.NotContain("S:").And.NotContain("UEFI");
+    }
+
+    [Fact]
     public async Task Real_Preflight_NonPe_Blocks_Before_Any_Process()
     {
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
@@ -225,10 +350,10 @@ public sealed class DeployStageExecutorTests
         report.Blocked.Should().BeFalse();
         report.ExitCode.Should().Be(0);
         report.Steps.Select(step => step.StepId).Should().Equal(
-            "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens",
+            "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens", "D00.firmware",
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
-            "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D09b.drivers", "D09c.packages", "D10.bcdboot", "D11.feature", "D12.unattend");
         requests.Select(request => request.FileName).Should().Equal(
             "ipconfig.exe", "wpeinit.exe", "net.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
             "dism.exe", "bcdboot.exe", "dism.exe");
@@ -474,6 +599,85 @@ public sealed class DeployStageExecutorTests
         formatStep.Message.Should().Contain("stdout：磁盘 0 出现错误。");
         report.Steps[^1].StepId.Should().Be("D08.format");
         requests.Count(request => request.FileName == "diskpart.exe").Should().Be(3);
+    }
+
+    [Fact]
+    public async Task DryRun_Win7_Media_Without_Drivers_Hints_Tutorial()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateDirectory(@"media\sources");
+        WriteWin7Wim(Path.Combine(workspace.Root, @"media\sources\install.wim"));
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), Path.Combine(workspace.Root, "media")), DryRunOptions());
+
+        report.Blocked.Should().BeFalse();
+        var driversStep = report.Steps.Single(step => step.StepId == "D09b.drivers");
+        driversStep.Outcome.Should().Be(StageStepOutcome.Skipped);
+        driversStep.Message.Should().Contain("Windows 7").And.Contain("USB 3.0").And.Contain("--driver-dirs");
+        report.Steps.Single(step => step.StepId == "D09c.packages").Message
+            .Should().Contain("KB2990941").And.Contain("KB3087873");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Driver_Injection_Runs_Between_Apply_And_Bcdboot()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var unattendPath = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var request = Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath) with
+        {
+            DriverDirs = [@"Z:\drivers\usb3"],
+            DriverPackages = [@"Z:\kb\kb2990941.msu"]
+        };
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(0);
+        report.Steps.Single(step => step.StepId == "D09b.drivers").Outcome.Should().Be(StageStepOutcome.Executed);
+        report.Steps.Single(step => step.StepId == "D09c.packages").Outcome.Should().Be(StageStepOutcome.Executed);
+        requests.Select(item => item.FileName).Should().Equal(
+            "ipconfig.exe", "wpeinit.exe", "net.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
+            "dism.exe", "dism.exe", "dism.exe", "bcdboot.exe", "dism.exe");
+        var dismRequests = requests.Where(item => item.FileName == "dism.exe").ToList();
+        dismRequests[0].Arguments.Should().Contain("/Apply-Image");
+        dismRequests[1].Arguments.Should().Contain("/Add-Driver").And.Contain(@"/Driver:Z:\drivers\usb3");
+        dismRequests[2].Arguments.Should().Contain("/Add-Package")
+            .And.Contain(@"/PackagePath:Z:\kb\kb2990941.msu");
+    }
+
+    private static void WriteWin7Wim(string path)
+    {
+        var header = new byte[0xD0];
+        System.Text.Encoding.ASCII.GetBytes("MSWIM\0\0\0").CopyTo(header, 0);
+        var xml = System.Text.Encoding.Unicode.GetBytes(
+            "<WIM><IMAGE INDEX=\"1\"><WINDOWS><VERSION><MAJOR>6</MAJOR><MINOR>1</MINOR>"
+            + "<BUILD>7601</BUILD></VERSION></WINDOWS></IMAGE></WIM>");
+        File.WriteAllBytes(path, [.. header, .. new byte[1024], .. xml]);
     }
 
     private static string FindTemplatesRoot()

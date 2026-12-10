@@ -2,6 +2,19 @@ using DesktopOps.Infrastructure.Processes;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
+/// <summary>引导固件模式：决定分区方案（GPT+ESP / MBR+活动分区）与 bcdboot 固件参数。</summary>
+public enum DeployBootMode
+{
+    /// <summary>自动：在 PE 内按 PEFirmwareType 探测；探测失败时真实执行拒绝（fail-closed）。</summary>
+    Auto,
+
+    /// <summary>UEFI：GPT + ESP，bcdboot /f UEFI。</summary>
+    Uefi,
+
+    /// <summary>Legacy BIOS：MBR + 活动分区，bcdboot /f BIOS。</summary>
+    Legacy
+}
+
 /// <summary>执行链模式控制：dry-run 与显式授权互斥，真实执行必须双要素。</summary>
 public sealed record StageExecutionOptions
 {

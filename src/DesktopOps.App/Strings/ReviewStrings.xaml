@@ -44,10 +44,13 @@
     <x:String x:Key="Review.HiveFailed">注入失败：{Message}</x:String>
     <x:String x:Key="Review.DebloatPlan">debloat：{Count} 条首登命令（AppX 清理 / 系统优化 / Defender 停用）</x:String>
     <x:String x:Key="Review.DebloatInvalid">debloat 清单无效：{Message}</x:String>
+    <x:String x:Key="Review.DismppPlan">Dism++ 优化：{Items} 个复选项、{Combos} 个组合项（{Commands} 条首登命令）</x:String>
+    <x:String x:Key="Review.OptimizeCatalogInvalid">系统优化清单无效：{Message}</x:String>
     <x:String x:Key="Review.UnattendCard">unattend 配置</x:String>
     <x:String x:Key="Review.DeployPlanCard">部署计划（本机安装流程）</x:String>
     <x:String x:Key="Review.OptimizeCard">优化计划（首登执行）</x:String>
     <x:String x:Key="Review.OptimizeNone">本次未启用优化阶段；导出包不包含 optimization 脚本。</x:String>
+    <x:String x:Key="Review.OptimizeWin7Skipped">当前镜像为 Windows 7：系统优化基于 Windows 8.1 及以上系统，Windows 7 无法执行，已从首登命令中删除全部优化设置。</x:String>
     <x:String x:Key="Review.OptimizePhases">导出时生成 {Count} 个优化脚本（optimization\ 目录）：</x:String>
     <x:String x:Key="Review.OptimizePhaseLine">阶段：{Id}（需重启：{Reboot}）</x:String>
     <x:String x:Key="Review.RebootYes">是</x:String>
@@ -57,5 +60,21 @@
     <x:String x:Key="Review.DiffAdded">新增</x:String>
     <x:String x:Key="Review.DiffRemoved">删除</x:String>
     <x:String x:Key="Review.DiffChanged">修改</x:String>
+    <x:String x:Key="Review.FinalYesButton">是，我要执行…</x:String>
+    <x:String x:Key="Review.FinalConfirmTitle">最终确认</x:String>
+    <x:String x:Key="Review.FinalConfirmWarning">即将执行以下操作。其中“格式化所选 Windows 分区”会清空该分区上的全部数据，且无法撤销。请逐项核对：</x:String>
+    <x:String x:Key="Review.FinalItemTarget">目标与分区：{Summary}</x:String>
+    <x:String x:Key="Review.FinalItemImage">安装镜像：{Image}</x:String>
+    <x:String x:Key="Review.FinalItemIndex">映像索引：{Index} - {Name}</x:String>
+    <x:String x:Key="Review.FinalItemFormat">格式化所选 Windows 安装分区（按方案 R diskpart 模板）</x:String>
+    <x:String x:Key="Review.FinalItemApply">将安装镜像应用到该分区，并重建 UEFI 引导（ESP）</x:String>
+    <x:String x:Key="Review.FinalItemUnattend">写入首登配置（账户、计算机名、网络、加域等）</x:String>
+    <x:String x:Key="Review.FinalItemOptimize">系统优化：{Phases} 个首登阶段（{Reboots} 个阶段需重启）</x:String>
+    <x:String x:Key="Review.FinalItemOptimizeNone">系统优化：未启用</x:String>
+    <x:String x:Key="Review.FinalWaitHint">为防误触，确认按钮将在 10 秒倒计时结束后才可点击。</x:String>
+    <x:String x:Key="Review.FinalPrimaryWait">确定（{Seconds} 秒）</x:String>
+    <x:String x:Key="Review.FinalPrimary">确定</x:String>
+    <x:String x:Key="Review.FinalCancel">取消</x:String>
+    <x:String x:Key="Review.FinalConfirmedPending">已收到最终确认。当前版本的执行引擎尚未接入：不会对系统或磁盘做任何更改。</x:String>
 
 </ResourceDictionary>

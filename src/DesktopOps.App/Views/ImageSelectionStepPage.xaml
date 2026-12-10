@@ -32,7 +32,7 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8">
+                CornerRadius="12">
                 <StackPanel Spacing="4">
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -54,7 +54,7 @@
                 IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}" />
         </Grid>
 
-        <InfoBar
+        <InfoBar CornerRadius="12"
             Grid.Row="2"
             IsClosable="False"
             IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
@@ -66,7 +66,7 @@
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="8">
+            CornerRadius="12">
             <Grid>
                 <ListView
                     x:Name="IndexList"
@@ -89,6 +89,7 @@
                                     CornerRadius="4">
                                     <TextBlock
                                         Style="{StaticResource CaptionTextBlockStyle}"
+                                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                         Text="{x:Bind IndexText}" />
                                 </Border>
                                 <StackPanel

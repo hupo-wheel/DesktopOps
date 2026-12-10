@@ -43,6 +43,8 @@ public sealed class AppServices : IDisposable
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("DesktopOps/0.2");
 
         ProcessRunner = new ProcessRunner(Logger);
+        IsoMedia = new IsoMediaMounter(ProcessRunner);
+        Processor = new ProcessorProbe(ProcessRunner);
         DismService = new DismService(ProcessRunner, logger: Logger);
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
@@ -80,6 +82,12 @@ public sealed class AppServices : IDisposable
 
     /// <summary>外部进程执行器。</summary>
     public IProcessRunner ProcessRunner { get; }
+
+    /// <summary>ISO 挂载与安装映像定位。</summary>
+    public IsoMediaMounter IsoMedia { get; }
+
+    /// <summary>本机处理器探测（旧版 Windows 镜像的处理器兼容提示）。</summary>
+    public ProcessorProbe Processor { get; }
 
     /// <summary>DISM 服务。</summary>
     public IDismService DismService { get; }

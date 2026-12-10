@@ -32,4 +32,13 @@ public static class P4CDeployPolicy
 
     /// <summary>闸门 3 布局复测 diskpart 模板文件名（只读 select/detail）。</summary>
     public const string VerifyLayoutDiskpartTemplate = "verify-layout.tpl";
+
+    /// <summary>Legacy（MBR/BIOS）盘符分配 diskpart 模板文件名（无 ESP）。</summary>
+    public const string LegacyAssignLettersDiskpartTemplate = "assign-letters-legacy.tpl";
+
+    /// <summary>Legacy（MBR/BIOS）布局复测 diskpart 模板文件名（只读 select/detail）。</summary>
+    public const string LegacyVerifyLayoutDiskpartTemplate = "verify-layout-legacy.tpl";
+
+    /// <summary>Legacy（MBR/BIOS）格式化模板文件名（保留 MBR 布局，格式化并标记活动分区）。</summary>
+    public const string LegacyDiskpartTemplate = "mbr-active-format.tpl";
 }

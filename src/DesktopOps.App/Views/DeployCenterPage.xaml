@@ -33,7 +33,7 @@
                     Content="{StaticResource DeployCenter.Refresh}" />
             </Grid>
 
-            <InfoBar
+            <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
@@ -44,7 +44,7 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8">
+                CornerRadius="12">
                 <StackPanel Spacing="8">
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -77,7 +77,7 @@
                             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
-                            CornerRadius="8">
+                            CornerRadius="12">
                             <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -110,7 +110,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <InfoBar
+            <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"
                 Message="{StaticResource DeployCenter.Boundary}"

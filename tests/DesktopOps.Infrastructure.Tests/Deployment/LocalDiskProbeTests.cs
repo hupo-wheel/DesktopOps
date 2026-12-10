@@ -39,7 +39,9 @@ public sealed class LocalDiskProbeTests
         var index = arguments.IndexOf("-EncodedCommand");
         index.Should().BeGreaterThanOrEqualTo(0);
         var script = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[index + 1]));
-        script.Should().Be(EspProbeScripts.Layout);
+        script.Should().Contain(EspProbeScripts.Layout);
+        // Layout 输出原始对象，本机路径必须自行序列化为 JSON，否则会得到控制台格式化文本。
+        script.Should().Contain("ConvertTo-Json -Depth 8 -Compress");
     }
 
     [Fact]

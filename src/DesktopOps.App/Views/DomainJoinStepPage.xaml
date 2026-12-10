@@ -22,6 +22,7 @@
                     CornerRadius="4">
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                         Text="{StaticResource Common.OptionalBadge}" />
                 </Border>
             </StackPanel>
@@ -40,7 +41,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8"
+                    CornerRadius="12"
                     Visibility="{x:Bind ViewModel.SummaryVisibility, Mode=OneWay}">
                     <StackPanel Spacing="4">
                         <TextBlock
@@ -71,7 +72,7 @@
                         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
-                        CornerRadius="8">
+                        CornerRadius="12">
                         <StackPanel Spacing="12">
                             <ToggleSwitch
                                 Header="{StaticResource Join.ToggleTitle}"
@@ -91,7 +92,7 @@
                                     TextWrapping="Wrap" />
                             </StackPanel>
 
-                            <InfoBar
+                            <InfoBar CornerRadius="12"
                                 Title="{StaticResource Common.RiskTitle}"
                                 Message="{StaticResource Join.RiskBody}"
                                 Severity="Warning"

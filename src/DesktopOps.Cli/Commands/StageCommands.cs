@@ -118,7 +118,8 @@ internal static class StageCommands
                 ?? throw new UsageException("必须提供 --share-letter，或在 manifests/p4c/deploy.yaml 的 stage.shareLetter 固化盘符。"),
             DiskNumber = ResolveInt(options, "disk", stage?.Target?.Disk),
             WindowsPartitionNumber = ResolveInt(options, "windows-partition", stage?.Target?.WindowsPartition),
-            EspPartitionNumber = ResolveInt(options, "esp-partition", stage?.Target?.EspPartition),
+            EspPartitionNumber = ResolveIntOptional(options, "esp-partition", stage?.Target?.EspPartition) ?? 0,
+            BootMode = ParseBootMode(Optional(options, "boot-mode")),
             WindowsCapacityGb = ResolveInt(options, "windows-size-gb", stage?.Target?.WindowsSizeGb),
             Discriminator = Optional(options, "discriminator") ?? stage?.Discriminator
                 ?? throw new UsageException("必须提供 --discriminator，或在 manifests/p4c/deploy.yaml 的 stage.discriminator 固化判别串。"),
@@ -131,6 +132,8 @@ internal static class StageCommands
                 ?? throw new UsageException("必须提供 --windows-label，或在 manifests/p4c/deploy.yaml 的 stage.windowsLabel 固化卷标。"),
             ConfirmToken = Optional(options, "confirm-token"),
             BcdToken = Optional(options, "bcd-token"),
+            DriverDirs = SplitList(Optional(options, "driver-dirs")),
+            DriverPackages = SplitList(Optional(options, "driver-packages")),
             TemplatesRoot = templatesRoot
         };
         var executor = new DeployStageExecutor(runner, new ProcessEnvironmentProbe(runner));
@@ -160,6 +163,11 @@ internal static class StageCommands
         return string.IsNullOrWhiteSpace(value) || value == "true" ? null : value;
     }
 
+    private static string[] SplitList(string? text)
+        => string.IsNullOrWhiteSpace(text)
+            ? []
+            : text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     private static int ResolveInt(CommandOptions options, string key, int? fallback)
     {
         var text = Optional(options, key);
@@ -174,6 +182,29 @@ internal static class StageCommands
             ? value
             : throw new UsageException("--" + key + " 必须是整数。");
     }
+
+    private static int? ResolveIntOptional(CommandOptions options, string key, int? fallback)
+    {
+        var text = Optional(options, key);
+        if (text is null)
+        {
+            return fallback;
+        }
+
+        return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : throw new UsageException("--" + key + " 必须是整数。");
+    }
+
+    private static DeployBootMode ParseBootMode(string? text)
+        => text?.ToLowerInvariant() switch
+        {
+            null => DeployBootMode.Auto,
+            "auto" => DeployBootMode.Auto,
+            "uefi" => DeployBootMode.Uefi,
+            "legacy" or "bios" or "mbr" => DeployBootMode.Legacy,
+            _ => throw new UsageException("--boot-mode 必须为 auto、uefi 或 legacy（legacy 别名 bios/mbr）。")
+        };
 
     private static void PrintReport(StageReport report, string outputPath)
     {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DesktopOps.Core.Deployment;
+using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Processes;
 
 namespace DesktopOps.Infrastructure.Deployment;
@@ -23,8 +24,11 @@ public sealed record DeployStageRequest
     /// <summary>目标 Windows 分区号。</summary>
     public int WindowsPartitionNumber { get; init; }
 
-    /// <summary>ESP 分区号。</summary>
+    /// <summary>ESP 分区号（UEFI 必需；Legacy/MBR 忽略）。</summary>
     public int EspPartitionNumber { get; init; }
+
+    /// <summary>引导固件模式（默认 Auto：PE 内按 PEFirmwareType 探测；Legacy 使用 MBR + 活动分区）。</summary>
+    public DeployBootMode BootMode { get; init; } = DeployBootMode.Auto;
 
     /// <summary>目标 Windows 分区容量（GB，用于四要素确认串）。</summary>
     public int WindowsCapacityGb { get; init; }
@@ -55,6 +59,12 @@ public sealed record DeployStageRequest
 
     /// <summary>unattend 写入路径覆盖（测试用；缺省 W:\Windows\Panther\unattend.xml）。</summary>
     public string? UnattendPathOverride { get; init; }
+
+    /// <summary>离线驱动目录（DISM /Add-Driver /Recurse；Win7 新平台教程式支持；为空跳过）。</summary>
+    public IReadOnlyList<string> DriverDirs { get; init; } = [];
+
+    /// <summary>离线补丁包（.msu/.cab，如 KB2990941/KB3087873；为空跳过）。</summary>
+    public IReadOnlyList<string> DriverPackages { get; init; } = [];
 }
 
 /// <summary>客户机段执行器：环境/提权/确认串守门 → 盘符 → 布局复测 → 格式化 → 应用 → 引导 → feature → unattend。</summary>
@@ -95,11 +105,6 @@ public sealed class DeployStageExecutor
         ArgumentNullException.ThrowIfNull(request);
         options.EnsureConsistent();
         ValidateRequest(request);
-
-        var templates = LoadTemplates(request.TemplatesRoot, cancellationToken);
-        var assignScript = RenderAssignLetters(templates.AssignLetters, request);
-        var verifyScript = RenderVerifyLayout(templates.VerifyLayout, request);
-        var formatScript = RenderFormat(templates.Format, request);
 
         var now = _clock();
         var planId = "p4c-stage-deploy-"
@@ -167,6 +172,21 @@ public sealed class DeployStageExecutor
                 return Finish();
             }
         }
+
+        // D00 引导固件探测（UEFI → GPT+ESP；Legacy → MBR+活动分区；未知固件真实执行 fail-closed）
+        var (firmwareStep, bootMode) = await ResolveFirmwareAsync(request, options, cancellationToken)
+            .ConfigureAwait(false);
+        Record(firmwareStep, StageExitCodes.Guard);
+        if (!options.DryRun && firmwareStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        var legacy = bootMode == DeployBootMode.Legacy;
+        var templates = LoadTemplates(request.TemplatesRoot, legacy, cancellationToken);
+        var assignScript = RenderAssignLetters(templates.AssignLetters, request, legacy);
+        var verifyScript = RenderVerifyLayout(templates.VerifyLayout, request, legacy);
+        var formatScript = RenderFormat(templates.Format, request);
 
         // D01 wpeinit（幂等：真实模式先探测网络是否已初始化；已就绪不重跑，避免重置既有网络与共享映射）
         StageStepResult wpeinitStep;
@@ -254,12 +274,18 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
-        // D03 盘符分配（幂等：真实模式两个盘符均已存在则跳过，不重分配）
-        var assignTitle = "分配盘符 " + windowsDrive + "/" + espDrive + "（diskpart 模板）";
-        var assignStep = !options.DryRun && _rootExists(applyDir) && _rootExists(espDrive + "\\")
+        // D03 盘符分配（幂等：真实模式所需盘符均已存在则跳过，不重分配）
+        var assignTitle = legacy
+            ? "分配盘符 " + windowsDrive + "（diskpart 模板；Legacy/MBR 无 ESP）"
+            : "分配盘符 " + windowsDrive + "/" + espDrive + "（diskpart 模板）";
+        var lettersReady = legacy
+            ? _rootExists(applyDir)
+            : _rootExists(applyDir) && _rootExists(espDrive + "\\");
+        var assignStep = !options.DryRun && lettersReady
             ? new StageStepResult(
                 "D03.assign-letters", assignTitle, "（跳过：盘符已存在）", StageStepOutcome.Skipped, null,
-                "盘符已存在（" + windowsDrive + " / " + espDrive + "）：跳过分配（幂等）；磁盘/分区身份仍由 D07 复测把关。",
+                "盘符已存在（" + windowsDrive + (legacy ? string.Empty : " / " + espDrive)
+                    + "）：跳过分配（幂等）；磁盘/分区身份仍由 D07 复测把关。",
                 assignScript)
             : await RunDiskpartScriptAsync(
                 options, "D03.assign-letters", assignTitle, assignScript, cancellationToken).ConfigureAwait(false);
@@ -321,16 +347,21 @@ public sealed class DeployStageExecutor
                 Arguments = ["/s", scriptPath],
                 Timeout = TimeSpan.FromMinutes(5)
             }, cancellationToken).ConfigureAwait(false);
-            var verified = result.Succeeded && EspLayoutVerifier.Verify(
-                result.StandardOutput, request.DiskNumber, request.WindowsPartitionNumber, request.EspPartitionNumber);
+            var verified = result.Succeeded && (legacy
+                ? EspLayoutVerifier.Verify(result.StandardOutput, request.DiskNumber, request.WindowsPartitionNumber)
+                : EspLayoutVerifier.Verify(
+                    result.StandardOutput, request.DiskNumber, request.WindowsPartitionNumber, request.EspPartitionNumber));
             verifyStep = new StageStepResult(
                 "D07.verify-layout", "布局复测（diskpart select/detail，只读）",
                 DiskpartCommandLine("D07.verify-layout"),
                 verified ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
                 result.ExitCode,
                 verified
-                    ? "布局复测通过：磁盘 " + request.DiskNumber + "、Windows 分区 " + request.WindowsPartitionNumber
-                        + "、ESP 分区 " + request.EspPartitionNumber + "。"
+                    ? legacy
+                        ? "布局复测通过：磁盘 " + request.DiskNumber + "、Windows 分区 " + request.WindowsPartitionNumber
+                            + "（Legacy/MBR，无 ESP）。"
+                        : "布局复测通过：磁盘 " + request.DiskNumber + "、Windows 分区 " + request.WindowsPartitionNumber
+                            + "、ESP 分区 " + request.EspPartitionNumber + "。"
                     : "布局复测不一致或输出无法解析（R02 fail-closed）：diskpart 输出未确认期望的磁盘/分区回显。"
                         + "输出摘录：" + StageRunner.Excerpt(result.StandardOutput),
                 verifyScript);
@@ -342,9 +373,12 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
-        // D08 格式化（方案 R 模板复用）
+        // D08 格式化（UEFI 复用方案 R 模板；Legacy 使用 MBR 模板并标记活动分区）
+        var formatTitle = legacy
+            ? "格式化 Windows 分区并标记活动分区（diskpart 模板，MBR/BIOS）"
+            : "格式化 Windows 分区（diskpart 模板）";
         var formatStep = await RunDiskpartScriptAsync(
-            options, "D08.format", "格式化 Windows 分区（diskpart 模板）", formatScript, cancellationToken)
+            options, "D08.format", formatTitle, formatScript, cancellationToken)
             .ConfigureAwait(false);
         Record(formatStep, StageExitCodes.Failure);
         if (!options.DryRun && formatStep.IsBlocking)
@@ -381,10 +415,35 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
-        // D10 bcdboot
+        // D09b/D09c 离线驱动与补丁注入（教程做法：释放后、首次启动前注入 USB 3.0 / NVMe / AHCI；未提供时跳过，不阻断）
+        var win7Detected = mediaResolved && IsWin7Media(mediaRoot, mediaFormat);
+        var injectionRequest = new DriverInjectionRequest(
+            applyDir,
+            request.DriverDirs,
+            request.DriverPackages,
+            win7Detected);
+        var driversStep = await DriverInjectionExecutor
+            .RunDriversAsync(_runner, injectionRequest, options, cancellationToken)
+            .ConfigureAwait(false);
+        Record(driversStep, StageExitCodes.Failure);
+        if (!options.DryRun && driversStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        var packagesStep = await DriverInjectionExecutor
+            .RunPackagesAsync(_runner, injectionRequest, options, cancellationToken)
+            .ConfigureAwait(false);
+        Record(packagesStep, StageExitCodes.Failure);
+        if (!options.DryRun && packagesStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D10 bcdboot（UEFI → /s ESP /f UEFI；Legacy → /s 活动分区 /f BIOS）
         var bcdStep = await BcdBootExecutor.RunAsync(
             _runner,
-            new BcdBootRequest(windowsDrive, espDrive),
+            new BcdBootRequest(windowsDrive, espDrive, bootMode),
             options,
             cancellationToken).ConfigureAwait(false);
         Record(bcdStep, StageExitCodes.Failure);
@@ -421,6 +480,79 @@ public sealed class DeployStageExecutor
         return Finish();
     }
 
+    private static bool IsWin7Media(string mediaRoot, ImageFileFormat format)
+    {
+        var relative = format == ImageFileFormat.Esd
+            ? MediaLocator.EsdRelativePath
+            : MediaLocator.WimRelativePath;
+        return WimOsVersionReader.TryRead(ApplyImageExecutor.CombineMedia(mediaRoot, relative)) is { IsWin7: true };
+    }
+
+    /// <summary>解析引导固件模式：显式指定优先，否则探测 PEFirmwareType（未知固件真实执行 fail-closed）。</summary>
+    private async Task<(StageStepResult Step, DeployBootMode Mode)> ResolveFirmwareAsync(
+        DeployStageRequest request,
+        StageExecutionOptions options,
+        CancellationToken cancellationToken)
+    {
+        const string StepId = "D00.firmware";
+        const string Title = "引导固件探测（PEFirmwareType）";
+        const string CommandLine = @"reg query HKLM\SYSTEM\CurrentControlSet\Control /v PEFirmwareType";
+
+        DeployBootMode mode;
+        StageStepResult step;
+        if (request.BootMode != DeployBootMode.Auto)
+        {
+            mode = request.BootMode;
+            step = new StageStepResult(
+                StepId, Title, CommandLine,
+                options.DryRun ? StageStepOutcome.Planned : StageStepOutcome.Executed,
+                options.DryRun ? null : 0,
+                "显式指定引导模式：" + DescribeBootMode(mode) + "（不做固件探测）。");
+        }
+        else
+        {
+            var detected = await _probe.GetFirmwareBootModeAsync(cancellationToken).ConfigureAwait(false);
+            if (detected is null)
+            {
+                // 预览按 UEFI 渲染；真实执行禁止在未知固件上做分区/格式化（fail-closed）。
+                mode = DeployBootMode.Uefi;
+                step = options.DryRun
+                    ? new StageStepResult(
+                        StepId, Title, CommandLine, StageStepOutcome.Planned, null,
+                        "未能探测引导固件类型（PEFirmwareType、SecureBoot 状态键与 bcdedit 均无法判定）：预览按 UEFI 渲染；真实执行必须显式 --boot-mode uefi|legacy。")
+                    : new StageStepResult(
+                        StepId, Title, CommandLine, StageStepOutcome.Blocked, null,
+                        "无法探测引导固件类型（PEFirmwareType、SecureBoot 状态键与 bcdedit 均无法判定）：禁止在未知固件上执行分区/格式化；请显式 --boot-mode uefi|legacy 后重试。");
+            }
+            else
+            {
+                mode = detected.Value;
+                step = new StageStepResult(
+                    StepId, Title, CommandLine,
+                    options.DryRun ? StageStepOutcome.Planned : StageStepOutcome.Executed,
+                    options.DryRun ? null : 0,
+                    "探测到引导模式：" + DescribeBootMode(mode) + "。");
+            }
+        }
+
+        if (mode == DeployBootMode.Uefi && request.EspPartitionNumber < 1)
+        {
+            step = step with
+            {
+                Outcome = StageStepOutcome.Blocked,
+                Message = (step.Message ?? string.Empty)
+                    + " UEFI 引导需要 ESP 分区：请提供 --esp-partition（磁盘:分区）。"
+            };
+        }
+
+        return (step, mode);
+    }
+
+    private static string DescribeBootMode(DeployBootMode mode)
+        => mode == DeployBootMode.Legacy
+            ? "Legacy BIOS（MBR + 活动分区，bcdboot /f BIOS）"
+            : "UEFI（GPT + ESP，bcdboot /f UEFI）";
+
     private static void ValidateRequest(DeployStageRequest request)
     {
         if (request.DiskNumber < 0)
@@ -428,9 +560,14 @@ public sealed class DeployStageExecutor
             throw new ArgumentOutOfRangeException(nameof(request), "磁盘序号不能为负数。");
         }
 
-        if (request.WindowsPartitionNumber < 1 || request.EspPartitionNumber < 1)
+        if (request.WindowsPartitionNumber < 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(request), "分区号必须大于等于 1。");
+            throw new ArgumentOutOfRangeException(nameof(request), "Windows 分区号必须大于等于 1。");
+        }
+
+        if (request.EspPartitionNumber < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(request), "ESP 分区号不能为负数。");
         }
 
         if (request.WindowsCapacityGb < 1)
@@ -448,32 +585,56 @@ public sealed class DeployStageExecutor
 
     private static (string AssignLetters, string VerifyLayout, string Format) LoadTemplates(
         string templatesRoot,
+        bool legacy,
         CancellationToken cancellationToken)
     {
-        var assign = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.AssignLettersDiskpartTemplate));
-        var verify = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.VerifyLayoutDiskpartTemplate));
-        var format = File.ReadAllText(Path.Combine(templatesRoot, P4CDeployPolicy.PlanRDiskpartTemplate));
+        var assignFile = legacy
+            ? P4CDeployPolicy.LegacyAssignLettersDiskpartTemplate
+            : P4CDeployPolicy.AssignLettersDiskpartTemplate;
+        var verifyFile = legacy
+            ? P4CDeployPolicy.LegacyVerifyLayoutDiskpartTemplate
+            : P4CDeployPolicy.VerifyLayoutDiskpartTemplate;
+        var formatFile = legacy
+            ? P4CDeployPolicy.LegacyDiskpartTemplate
+            : P4CDeployPolicy.PlanRDiskpartTemplate;
+        var assign = File.ReadAllText(Path.Combine(templatesRoot, assignFile));
+        var verify = File.ReadAllText(Path.Combine(templatesRoot, verifyFile));
+        var format = File.ReadAllText(Path.Combine(templatesRoot, formatFile));
         cancellationToken.ThrowIfCancellationRequested();
         return (assign, verify, format);
     }
 
-    private static string RenderAssignLetters(string template, DeployStageRequest request)
-        => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+    private static string RenderAssignLetters(string template, DeployStageRequest request, bool legacy)
+    {
+        var tokens = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["DISK_NUMBER"] = request.DiskNumber.ToString(CultureInfo.InvariantCulture),
             ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture),
-            ["WINDOWS_LETTER"] = request.WindowsLetter.TrimEnd(':', '\\'),
-            ["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture),
-            ["ESP_LETTER"] = request.EspLetter.TrimEnd(':', '\\')
-        });
+            ["WINDOWS_LETTER"] = request.WindowsLetter.TrimEnd(':', '\\')
+        };
+        if (!legacy)
+        {
+            tokens["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture);
+            tokens["ESP_LETTER"] = request.EspLetter.TrimEnd(':', '\\');
+        }
 
-    private static string RenderVerifyLayout(string template, DeployStageRequest request)
-        => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)
+        return DiskpartTemplateRenderer.Render(template, tokens);
+    }
+
+    private static string RenderVerifyLayout(string template, DeployStageRequest request, bool legacy)
+    {
+        var tokens = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["DISK_NUMBER"] = request.DiskNumber.ToString(CultureInfo.InvariantCulture),
-            ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture),
-            ["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture)
-        });
+            ["WINDOWS_PARTITION_INDEX"] = request.WindowsPartitionNumber.ToString(CultureInfo.InvariantCulture)
+        };
+        if (!legacy)
+        {
+            tokens["ESP_PARTITION_INDEX"] = request.EspPartitionNumber.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return DiskpartTemplateRenderer.Render(template, tokens);
+    }
 
     private static string RenderFormat(string template, DeployStageRequest request)
         => DiskpartTemplateRenderer.Render(template, new Dictionary<string, string>(StringComparer.Ordinal)

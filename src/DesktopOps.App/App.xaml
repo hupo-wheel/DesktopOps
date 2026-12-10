@@ -13,6 +13,8 @@
                 <ResourceDictionary Source="ms-appx:///Strings/NetworkDnsStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/ReviewStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/DeployCenterStrings.xaml" />
+                <ResourceDictionary Source="ms-appx:///Themes/MaterialTheme.xaml" />
+                <ResourceDictionary Source="ms-appx:///Themes/GnomeTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

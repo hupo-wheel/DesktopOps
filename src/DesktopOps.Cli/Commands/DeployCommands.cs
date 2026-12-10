@@ -557,6 +557,9 @@ internal static class DeployCommands
         Console.WriteLine("  --disk/--windows-partition/--esp-partition/--windows-size-gb/--index  目标磁盘与映像索引；缺省取 manifests/p4c/deploy.yaml 的 stage 段");
         Console.WriteLine("  --share-unc/--share-letter/--windows-letter/--esp-letter/--windows-label/--discriminator  同上；--manifest-root 可显式指定清单目录");
         Console.WriteLine("  --media-root        覆盖 WinPE 下的 ISO 挂载根（默认自动探测）");
+        Console.WriteLine("  --boot-mode         引导固件模式 auto|uefi|legacy（默认 auto：PE 内按 PEFirmwareType 探测；legacy=MBR+活动分区+bcdboot /f BIOS，无需 ESP）");
+        Console.WriteLine("  --driver-dirs       离线驱动目录（; 分隔；解压到含 .inf 的目录层，DISM /Add-Driver /Recurse；如 USB 3.0/NVMe/AHCI）");
+        Console.WriteLine("  --driver-packages   离线补丁包（; 分隔；.msu/.cab，如 NVMe 补丁 KB2990941/KB3087873）");
         Console.WriteLine();
         Console.WriteLine("零写盘：目标机仅 Get-Disk/Get-Partition/Get-Volume 只读探测；缓存不导入；仅写本地 JSON 证据。");
     }

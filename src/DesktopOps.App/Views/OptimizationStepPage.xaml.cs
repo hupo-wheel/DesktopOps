@@ -33,4 +33,10 @@ public sealed partial class OptimizationStepPage : Page
             Frame?.Navigate(typeof(ReviewExportPage));
         }
     }
+
+    private void OnCatalogSelectAllClick(object sender, RoutedEventArgs e)
+        => ViewModel.SelectAllCatalogItems();
+
+    private void OnCatalogClearClick(object sender, RoutedEventArgs e)
+        => ViewModel.ClearCatalogSelection();
 }

@@ -17,7 +17,7 @@
                 Text="第 3 步：目标与分区" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="对本机执行只读磁盘探测（零写盘），选择 Windows 安装分区与引导（ESP）分区。本阶段只生成方案 R 预检与 diskpart 预览，不执行任何写操作。"
+                Text="对本机执行只读磁盘探测（零写盘），选择 Windows 安装分区与引导（ESP）分区。本阶段只生成预检结果与 diskpart 预览，不执行任何写操作。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -30,7 +30,7 @@
             <RadioButton Content="手工输入（未经探测校验）" />
         </RadioButtons>
 
-        <InfoBar
+        <InfoBar CornerRadius="12"
             Grid.Row="2"
             IsClosable="False"
             IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
@@ -44,7 +44,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8"
+                    CornerRadius="12"
                     Visibility="{x:Bind ViewModel.ProbePanelVisibility, Mode=OneWay}">
                     <StackPanel Spacing="12">
                         <Grid ColumnSpacing="12">
@@ -105,9 +105,14 @@
                             TextWrapping="Wrap" />
 
                         <TextBox
-                            Header="方案 R 主确认串（执行前需人工独立输入）"
+                            Header="部署确认码（真正执行重装前由你亲手输入）"
                             IsReadOnly="True"
                             Text="{x:Bind ViewModel.TokenText, Mode=OneWay}" />
+
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="这串码根据你选择的磁盘、安装分区、卷标/序列号与容量自动生成，用来防止选错磁盘或分区：真正开始重装时，程序会要求你核对本机探测结果并手动输入这串码，与执行前重新探测的结果不一致就会被拒绝。此处仅预览，不会对磁盘做任何更改。"
+                            TextWrapping="Wrap" />
 
                         <TextBox
                             AcceptsReturn="True"
@@ -126,7 +131,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8"
+                    CornerRadius="12"
                     Visibility="{x:Bind ViewModel.ManualPanelVisibility, Mode=OneWay}">
                     <StackPanel Spacing="12">
                         <TextBlock
@@ -134,7 +139,7 @@
                             Text="手工输入目标与分区" />
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="探测不可用时的兜底通道：序号将由执行前的 CLI 部署计划（deploy --plan）重新探测并守门；与本机实际布局不一致时会被阻断。方案 R 主确认串也由 CLI 计划在执行前生成。"
+                            Text="探测不可用时的兜底通道：序号将由执行前的 CLI 部署计划（deploy --plan）重新探测并守门；与本机实际布局不一致时会被阻断。部署确认码同样会在真正执行前由部署计划重新生成并核对。"
                             TextWrapping="Wrap" />
                         <TextBox
                             Header="磁盘序号（从 0 开始）"
@@ -151,7 +156,7 @@
                     </StackPanel>
                 </Border>
 
-                <InfoBar
+                <InfoBar CornerRadius="12"
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.IsValidationOpen, Mode=OneWay}"
                     Message="{x:Bind ViewModel.ValidationText, Mode=OneWay}"

@@ -410,7 +410,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             SetValidation(
                 InfoBarSeverity.Warning,
                 "尚未完成本机磁盘探测：请点击“探测本机磁盘”，或切换到手工输入模式。");
-            TokenText = "（需要探测后才能生成）";
+            TokenText = "（点击“探测本机磁盘”并选好分区后自动生成）";
             PreviewText = string.Empty;
             EspMessage = string.Empty;
             SyncSessionState(null);
@@ -431,7 +431,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             _diskpartTemplate);
 
         EspMessage = plan.Esp?.Message ?? string.Empty;
-        TokenText = plan.ConfirmTokenSample ?? "（尚未生成）";
+        TokenText = plan.ConfirmTokenSample ?? "（选好安装分区后自动生成）";
         PreviewText = plan.DiskpartPreview ?? string.Empty;
         CanGoNext = plan.Ready;
         if (plan.Ready)

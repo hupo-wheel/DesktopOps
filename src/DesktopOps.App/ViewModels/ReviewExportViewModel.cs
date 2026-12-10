@@ -10,6 +10,7 @@ using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Debloat;
 using DesktopOps.Infrastructure.Manifests;
 using DesktopOps.Infrastructure.Manifests.Debloat;
+using DesktopOps.Infrastructure.Optimization;
 using DesktopOps.Infrastructure.Processes;
 using DesktopOps.Infrastructure.Registry;
 using DesktopOps.Infrastructure.Security;
@@ -31,6 +32,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private XDocument? _lastDocument;
     private string? _lastFullXml;
     private DebloatManifestSet? _lastDebloatSet;
+    private OptimizeCatalog? _lastCatalog;
+    private OptimizeCatalogSelection? _lastCatalogSelection;
+    private IReadOnlyList<FirstLogonCommandSpec> _lastCatalogCommands = [];
 
     [ObservableProperty]
     public partial string PreviewText { get; set; }
@@ -53,6 +57,10 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string HiveStatusMessage { get; set; }
+
+    /// <summary>最终确认后的状态反馈。</summary>
+    [ObservableProperty]
+    public partial string FinalConfirmStatus { get; set; }
 
     /// <summary>创建第 9 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -92,6 +100,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         OfflineWindowsDirectory = string.Empty;
         HiveScriptText = string.Empty;
         HiveStatusMessage = string.Empty;
+        FinalConfirmStatus = string.Empty;
         ManifestSummary = strings.Format("Review.HiveManifest", registryManifests.ManifestDirectory);
         HiveEnabledSummary = strings.Format(
             "Review.HiveEnabled",
@@ -196,17 +205,26 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
         var servers = ResolveDnsServers();
         IReadOnlyList<FirstLogonCommandSpec>? debloatCommands;
+        IReadOnlyList<FirstLogonCommandSpec> catalogCommands;
         XDocument document;
         try
         {
             debloatCommands = BuildDebloatCommands();
+            catalogCommands = BuildCatalogCommands();
+            var firstLogon = MergeFirstLogonCommands(debloatCommands, catalogCommands);
             document = UnattendBuilder.Build(
-                new UnattendBuildInput(configuration, servers, debloatCommands));
+                new UnattendBuildInput(configuration, servers, firstLogon));
         }
         catch (DebloatManifestException exception)
         {
             StatusSeverity = InfoBarSeverity.Error;
             StatusMessage = _strings.Format("Review.DebloatInvalid", exception.Message);
+            return false;
+        }
+        catch (OptimizeCatalogException exception)
+        {
+            StatusSeverity = InfoBarSeverity.Error;
+            StatusMessage = _strings.Format("Review.OptimizeCatalogInvalid", exception.Message);
             return false;
         }
         catch (InvalidOperationException exception)
@@ -238,7 +256,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 : _strings.Get(item.ResourceKey) + " - " + item.Detail);
         }
 
-        BuildOptimizationLines(debloatCommands);
+        BuildOptimizationLines(debloatCommands, catalogCommands);
 
         StatusSeverity = InfoBarSeverity.Success;
         StatusMessage = _strings.Get("Review.StatusReady");
@@ -308,6 +326,19 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                     CancellationToken.None).ConfigureAwait(true);
             }
 
+            if (_lastCatalog is not null
+                && _lastCatalogSelection is { IsEmpty: false }
+                && _lastCatalogCommands.Count > 0)
+            {
+                var optimizationDirectory = Path.Combine(directory, "optimization");
+                Directory.CreateDirectory(optimizationDirectory);
+                await File.WriteAllTextAsync(
+                    Path.Combine(optimizationDirectory, "dismpp.ps1"),
+                    OptimizeScriptBuilder.BuildScript(_lastCatalog, _lastCatalogSelection, "dismpp"),
+                    new UTF8Encoding(false),
+                    CancellationToken.None).ConfigureAwait(true);
+            }
+
             StatusSeverity = InfoBarSeverity.Success;
             StatusMessage = _strings.Format("Review.Exported", directory);
             return true;
@@ -320,6 +351,46 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             return false;
         }
     }
+
+    /// <summary>构造最终确认窗口的待执行项目清单（来自当前会话与优化计划）。</summary>
+    /// <returns>逐行项目清单。</returns>
+    public IReadOnlyList<string> BuildFinalConfirmItems()
+    {
+        var target = _session.DeployTarget.Summary;
+        var items = new List<string>
+        {
+            _strings.Format(
+                "Review.FinalItemTarget",
+                string.IsNullOrWhiteSpace(target) ? _strings.Get("Review.NotConfigured") : target),
+            _strings.Format(
+                "Review.FinalItemImage",
+                _session.AcquiredImage?.FileName ?? _strings.Get("Review.NotConfigured"))
+        };
+
+        if (_session.SelectedIndex is { } index)
+        {
+            items.Add(_strings.Format("Review.FinalItemIndex", index.Index, index.Name));
+        }
+
+        items.Add(_strings.Get("Review.FinalItemFormat"));
+        items.Add(_strings.Get("Review.FinalItemApply"));
+        items.Add(_strings.Get("Review.FinalItemUnattend"));
+
+        IReadOnlyList<DebloatPhaseScript> phases = _lastDebloatSet is null
+            ? []
+            : DebloatScriptBuilder.BuildPhases(_lastDebloatSet, dryRun: false);
+        items.Add(phases.Count == 0
+            ? _strings.Get("Review.FinalItemOptimizeNone")
+            : _strings.Format(
+                "Review.FinalItemOptimize",
+                phases.Count,
+                phases.Count(phase => phase.RebootRequired)));
+        return items;
+    }
+
+    /// <summary>记录用户已通过最终确认；执行引擎尚未接入，本方法只反馈状态。</summary>
+    public void ReportFinalConfirmed()
+        => FinalConfirmStatus = _strings.Get("Review.FinalConfirmedPending");
 
     /// <summary>生成注入脚本（干跑，不写入）。</summary>
     /// <returns>脚本文本；不可用时为空。</returns>
@@ -429,6 +500,13 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private IReadOnlyList<FirstLogonCommandSpec>? BuildDebloatCommands()
     {
         _lastDebloatSet = null;
+
+        // Windows 7 无法执行基于 8.1+ 的优化设置（AppX/注册表/计划任务/Defender 策略），一律从首登命令中删除。
+        if (_session.ImageOs?.IsWin7 == true)
+        {
+            return null;
+        }
+
         var directory = Path.Combine(AppContext.BaseDirectory, "manifests", "debloat");
         if (!Directory.Exists(directory))
         {
@@ -444,30 +522,92 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         return commands.Count > 0 ? commands : null;
     }
 
-    private void BuildOptimizationLines(IReadOnlyList<FirstLogonCommandSpec>? debloatCommands)
+    private IReadOnlyList<FirstLogonCommandSpec> BuildCatalogCommands()
     {
-        OptimizationLines.Clear();
-        IReadOnlyList<DebloatPhaseScript> phases = _lastDebloatSet is null
-            ? []
-            : DebloatScriptBuilder.BuildPhases(_lastDebloatSet, dryRun: false);
-        if (phases.Count == 0)
+        _lastCatalog = null;
+        _lastCatalogSelection = null;
+        _lastCatalogCommands = [];
+        if (_session.ImageOs?.IsWin7 == true)
         {
-            OptimizationLines.Add(_strings.Get("Review.OptimizeNone"));
-            return;
+            return [];
         }
 
+        var selection = _session.Optimization.CatalogSelection;
+        if (selection is null || selection.IsEmpty)
+        {
+            return [];
+        }
+
+        var path = Path.Combine(AppContext.BaseDirectory, "manifests", "optimize", "dismpp-catalog.yaml");
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        var catalog = OptimizeCatalogLoader.Load(path);
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalog, selection, "dismpp");
+        _lastCatalog = catalog;
+        _lastCatalogSelection = selection;
+        _lastCatalogCommands = commands;
+        return commands;
+    }
+
+    private static IReadOnlyList<FirstLogonCommandSpec>? MergeFirstLogonCommands(
+        IReadOnlyList<FirstLogonCommandSpec>? debloatCommands,
+        IReadOnlyList<FirstLogonCommandSpec> catalogCommands)
+    {
+        if (catalogCommands.Count == 0)
+        {
+            return debloatCommands;
+        }
+
+        var merged = new List<FirstLogonCommandSpec>(catalogCommands);
+        if (debloatCommands is not null)
+        {
+            merged.AddRange(debloatCommands);
+        }
+
+        return merged;
+    }
+
+    private void BuildOptimizationLines(
+        IReadOnlyList<FirstLogonCommandSpec>? debloatCommands,
+        IReadOnlyList<FirstLogonCommandSpec> catalogCommands)
+    {
+        OptimizationLines.Clear();
         if (debloatCommands is { Count: > 0 })
         {
             OptimizationLines.Add(_strings.Format("Review.DebloatPlan", debloatCommands.Count));
         }
 
-        OptimizationLines.Add(_strings.Format("Review.OptimizePhases", phases.Count));
-        foreach (var phase in phases)
+        if (catalogCommands.Count > 0 && _lastCatalogSelection is { } catalogSelection)
         {
             OptimizationLines.Add(_strings.Format(
-                "Review.OptimizePhaseLine",
-                phase.StepId,
-                _strings.Get(phase.RebootRequired ? "Review.RebootYes" : "Review.RebootNo")));
+                "Review.DismppPlan",
+                catalogSelection.EnabledItems.Count,
+                catalogSelection.ComboOptions.Count,
+                catalogCommands.Count));
+        }
+
+        IReadOnlyList<DebloatPhaseScript> phases = _lastDebloatSet is null
+            ? []
+            : DebloatScriptBuilder.BuildPhases(_lastDebloatSet, dryRun: false);
+        if (phases.Count > 0)
+        {
+            OptimizationLines.Add(_strings.Format("Review.OptimizePhases", phases.Count));
+            foreach (var phase in phases)
+            {
+                OptimizationLines.Add(_strings.Format(
+                    "Review.OptimizePhaseLine",
+                    phase.StepId,
+                    _strings.Get(phase.RebootRequired ? "Review.RebootYes" : "Review.RebootNo")));
+            }
+        }
+
+        if (OptimizationLines.Count == 0)
+        {
+            OptimizationLines.Add(_strings.Get(
+                _session.ImageOs?.IsWin7 == true ? "Review.OptimizeWin7Skipped" : "Review.OptimizeNone"));
         }
     }
 

@@ -23,7 +23,7 @@
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
-                CornerRadius="8">
+                CornerRadius="12">
                 <StackPanel Spacing="16">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
@@ -93,7 +93,7 @@
                 </StackPanel>
             </Border>
 
-            <InfoBar
+            <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"
                 Message="镜像与驱动清单、部署与回滚尚未接入；本阶段只做镜像来源、校验与索引选择。"

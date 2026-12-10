@@ -51,6 +51,18 @@ public sealed class StageComponentsTests
     }
 
     [Fact]
+    public void BcdBoot_Legacy_Targets_Active_Partition_With_Bios_Firmware()
+    {
+        var request = new BcdBootRequest("W:", "S:", DeployBootMode.Legacy);
+
+        var arguments = BcdBootExecutor.BuildArguments(request);
+
+        arguments.Should().Equal(@"W:\Windows", "/s", "W:", "/f", "BIOS", "/l", "zh-cn");
+        request.Title.Should().Contain("BIOS");
+        request.BootDrive.Should().Be("W:");
+    }
+
+    [Fact]
     public async Task BcdBoot_Failure_Returns_Failed_Step()
     {
         var runner = new Mock<IProcessRunner>();
@@ -238,6 +250,22 @@ public sealed class StageComponentsTests
         const string Output = "磁盘 0 现在是所选磁盘。\n分区 2 现在是所选分区。";
 
         EspLayoutVerifier.Verify(Output, 0, 3, 1).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Layout_Verifier_Legacy_Accepts_Disk_And_Windows_Echoes_Only()
+    {
+        const string Output = "磁盘 0 现在是所选磁盘。\n分区 3 现在是所选分区。";
+
+        EspLayoutVerifier.Verify(Output, 0, 3).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Layout_Verifier_Legacy_Fails_Closed_On_Missing_Disk_Echo()
+    {
+        const string Output = "分区 3 现在是所选分区。";
+
+        EspLayoutVerifier.Verify(Output, 0, 3).Should().BeFalse();
     }
 
     [Fact]

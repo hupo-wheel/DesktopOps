@@ -26,7 +26,7 @@ public sealed class LocalDiskProbe
     /// <exception cref="EspProbeException">探测失败、超时或 JSON 非法。</exception>
     public async Task<EspProbeSnapshot> RunAsync(CancellationToken cancellationToken = default)
     {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(EspProbeScripts.Layout));
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(BuildProbeCommand()));
         var result = await _processRunner.RunAsync(
             new ProcessRequest
             {
@@ -60,6 +60,16 @@ public sealed class LocalDiskProbe
 
         return EspProbeParser.Parse(ExtractJson(result.StandardOutput));
     }
+
+    // Layout 只产生对象本身，必须在其输出上补 ConvertTo-Json，否则拿到的是控制台
+    // 格式化文本（@{...}），远程路径由 RemoteScriptBuilder 做同样的序列化。
+    private static string BuildProbeCommand()
+        => "$ErrorActionPreference = 'Stop'" + Environment.NewLine
+            + "$result = & {" + Environment.NewLine
+            + EspProbeScripts.Layout + Environment.NewLine
+            + "}" + Environment.NewLine
+            + "if ($null -eq $result) { throw '磁盘探测没有输出。' }" + Environment.NewLine
+            + "$result | ConvertTo-Json -Depth 8 -Compress";
 
     private static string ExtractJson(string output)
     {

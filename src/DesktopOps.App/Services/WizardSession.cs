@@ -1,7 +1,9 @@
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Manifests.Debloat;
+using DesktopOps.Infrastructure.Optimization;
 
 namespace DesktopOps.App.Services;
 
@@ -10,6 +12,9 @@ public sealed class WizardSession
 {
     /// <summary>已获取并校验的缓存镜像。</summary>
     public CachedImage? AcquiredImage { get; set; }
+
+    /// <summary>已获取镜像记录的 Windows 版本（解析失败时为 null）。</summary>
+    public ImageOsInfo? ImageOs { get; set; }
 
     /// <summary>用户选择的镜像索引。</summary>
     public ImageIndexInfo? SelectedIndex { get; set; }
@@ -30,6 +35,7 @@ public sealed class WizardSession
     public void Reset()
     {
         AcquiredImage = null;
+        ImageOs = null;
         SelectedIndex = null;
         Configuration = new WizardConfiguration();
         LastGeneratedXml = null;
@@ -44,8 +50,15 @@ public sealed class OptimizationState
     /// <summary>用户选择；null 表示尚未配置（等价于清单全量）。</summary>
     public DebloatSelection? Selection { get; set; }
 
+    /// <summary>Dism++ 式系统优化清单选择；null 表示未做任何选择（不注入对应首登命令）。</summary>
+    public OptimizeCatalogSelection? CatalogSelection { get; set; }
+
     /// <summary>清空状态。</summary>
-    public void Reset() => Selection = null;
+    public void Reset()
+    {
+        Selection = null;
+        CatalogSelection = null;
+    }
 }
 
 /// <summary>目标与分区步骤的会话状态（内存态，可跨页面导航恢复）。</summary>

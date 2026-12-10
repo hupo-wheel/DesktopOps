@@ -13,6 +13,17 @@ public static partial class EspLayoutVerifier
     /// <param name="espPartition">期望 ESP 分区号。</param>
     /// <returns>是否全部确认。</returns>
     public static bool Verify(string output, int diskNumber, int windowsPartition, int espPartition)
+        => VerifyCore(output, diskNumber, windowsPartition, espPartition);
+
+    /// <summary>校验输出确认了 磁盘/Windows 分区 两个选择回显（Legacy/MBR 无 ESP）。</summary>
+    /// <param name="output">diskpart 标准输出。</param>
+    /// <param name="diskNumber">期望磁盘序号。</param>
+    /// <param name="windowsPartition">期望 Windows 分区号。</param>
+    /// <returns>是否全部确认。</returns>
+    public static bool Verify(string output, int diskNumber, int windowsPartition)
+        => VerifyCore(output, diskNumber, windowsPartition, espPartition: null);
+
+    private static bool VerifyCore(string output, int diskNumber, int windowsPartition, int? espPartition)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(output);
         var disks = DiskSelectedRegex().Matches(output)
@@ -23,7 +34,7 @@ public static partial class EspLayoutVerifier
             .ToHashSet();
         return disks.Contains(diskNumber)
             && partitions.Contains(windowsPartition)
-            && partitions.Contains(espPartition);
+            && (espPartition is null || partitions.Contains(espPartition.Value));
     }
 
     private static int ParseNumber(string text)

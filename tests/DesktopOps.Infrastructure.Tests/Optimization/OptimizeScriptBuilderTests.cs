@@ -1,0 +1,280 @@
+using System.Globalization;
+using System.Text;
+using DesktopOps.Infrastructure.Optimization;
+using FluentAssertions;
+
+namespace DesktopOps.Infrastructure.Tests.Optimization;
+
+public sealed class OptimizeScriptBuilderTests
+{
+    private const string EncodedPrefix =
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
+
+    private const string Fixture = """
+        schemaVersion: 1
+        kind: 'optimize.catalog'
+        metadata: { id: 'fixture', displayName: '夹具', description: '测试夹具' }
+        groups:
+          - id: 'g01'
+            name: '测试组'
+            items:
+              - id: 'g01-i01'
+                name: '掩码写入'
+                kind: 'checkbox'
+                condition:
+                  kind: 'os'
+                  op: '>='
+                  version: '10.0'
+                notifyExplorer: true
+                operations:
+                  - kind: 'regWrite'
+                    hive: 'HKLM'
+                    key: 'Software\DesktopOpsTest'
+                    name: 'V'
+                    type: 'REG_DWORD'
+                    data: '100000'
+                    operator: '|'
+              - id: 'g01-i02'
+                name: '前缀比较'
+                kind: 'checkbox'
+                condition:
+                  kind: 'reg'
+                  hive: 'HKLM'
+                  key: 'SOFTWARE\Microsoft\Internet Explorer'
+                  name: 'svcVersion'
+                  type: 'REG_SZ'
+                  data: '9.'
+                  compare: 'N=='
+                operations:
+                  - kind: 'regWrite'
+                    hive: 'HKCU'
+                    key: 'Software\DesktopOpsTest'
+                    name: 'W'
+                    type: 'REG_DWORD'
+                    data: 'A'
+              - id: 'g01-i03'
+                name: '位测试'
+                kind: 'checkbox'
+                condition:
+                  kind: 'reg'
+                  hive: 'HKCR'
+                  key: 'Test\Shell'
+                  name: 'Attributes'
+                  type: 'REG_DWORD'
+                  data: '100000'
+                  compare: '&'
+                operations:
+                  - kind: 'regWrite'
+                    hive: 'HKCU'
+                    key: 'Software\DesktopOpsTest'
+                    name: 'V2'
+                    type: 'REG_DWORD'
+                    data: '96'
+              - id: 'g01-i04'
+                name: '组合框'
+                kind: 'combo'
+                options:
+                  - id: 'g01-i04-o01'
+                    name: '选项一'
+                    operations:
+                      - kind: 'regWrite'
+                        hive: 'HKCU'
+                        key: 'Software\DesktopOpsTest'
+                        name: 'C1'
+                        type: 'REG_DWORD'
+                        data: '1'
+                  - id: 'g01-i04-o02'
+                    name: '选项二'
+                    operations:
+                      - kind: 'regWrite'
+                        hive: 'HKCU'
+                        key: 'Software\DesktopOpsTest'
+                        name: 'C2'
+                        type: 'REG_DWORD'
+                        data: '2'
+        """;
+
+    private static OptimizeCatalog LoadFixture() => OptimizeCatalogLoader.Parse(Fixture, "fixture.yaml");
+
+    [Fact]
+    public void BuildScript_Renders_Guard_Mask_And_Compare_Semantics()
+    {
+        var selection = new OptimizeCatalogSelection
+        {
+            EnabledItems = ["g01-i01", "g01-i02", "g01-i03"]
+        };
+
+        var script = OptimizeScriptBuilder.BuildScript(LoadFixture(), selection, "unit");
+
+        script.Should().Contain("(Test-OptOs '>=' '10.0')");
+        script.Should().Contain("Opt-MaskValue ([long]$k.GetValue('V', 0)) '100000' '|'");
+        script.Should().Contain("Test-OptReg 'HKLM' 'SOFTWARE\\Microsoft\\Internet Explorer' 'svcVersion' 'REG_SZ' '9.' 'N==' $false");
+        script.Should().Contain("Test-OptReg 'HKCR' 'Test\\Shell' 'Attributes' 'REG_DWORD' '100000' '&' $false");
+        script.Should().Contain("$optNotify = $true");
+        script.Should().Contain("first-logon.log");
+    }
+
+    [Fact]
+    public void BuildScript_Renders_Dword_Decimal_And_Hex_Data_Rules()
+    {
+        var selection = new OptimizeCatalogSelection
+        {
+            EnabledItems = ["g01-i02", "g01-i03"]
+        };
+
+        var script = OptimizeScriptBuilder.BuildScript(LoadFixture(), selection, "unit");
+
+        // "A" 含字母按十六进制 = 10；"96" 纯数字按十进制 = 96。
+        script.Should().Contain("'W', 10, [Microsoft.Win32.RegistryValueKind]::DWord");
+        script.Should().Contain("'V2', 96, [Microsoft.Win32.RegistryValueKind]::DWord");
+    }
+
+    [Fact]
+    public void BuildScript_Combo_Renders_Only_Selected_Option()
+    {
+        var fixture = LoadFixture();
+        var textOnly = OptimizeScriptBuilder.BuildScript(
+            fixture,
+            new OptimizeCatalogSelection { ComboOptions = { ["g01-i04"] = "g01-i04-o01" } },
+            "unit");
+        textOnly.Should().Contain("'C1'").And.NotContain("'C2'");
+
+        var second = OptimizeScriptBuilder.BuildScript(
+            fixture,
+            new OptimizeCatalogSelection { ComboOptions = { ["g01-i04"] = "g01-i04-o02" } },
+            "unit");
+        second.Should().Contain("'C2'").And.NotContain("'C1'");
+    }
+
+    [Fact]
+    public void Empty_Selection_Produces_No_Commands()
+    {
+        OptimizeScriptBuilder
+            .BuildFirstLogonCommands(LoadFixture(), new OptimizeCatalogSelection(), "unit")
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Unknown_Selections_Are_Rejected()
+    {
+        var fixture = LoadFixture();
+        FluentActions.Invoking(() => OptimizeScriptBuilder.BuildScript(
+                fixture,
+                new OptimizeCatalogSelection { EnabledItems = ["g01-i99"] },
+                "unit"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*未知或非 checkbox*");
+        FluentActions.Invoking(() => OptimizeScriptBuilder.BuildScript(
+                fixture,
+                new OptimizeCatalogSelection { EnabledItems = ["g01-i04"] },
+                "unit"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*非 checkbox*");
+        FluentActions.Invoking(() => OptimizeScriptBuilder.BuildScript(
+                fixture,
+                new OptimizeCatalogSelection { ComboOptions = { ["g01-i01"] = "g01-i04-o01" } },
+                "unit"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*非 combo*");
+        FluentActions.Invoking(() => OptimizeScriptBuilder.BuildScript(
+                fixture,
+                new OptimizeCatalogSelection { ComboOptions = { ["g01-i04"] = "g01-i99-o09" } },
+                "unit"))
+            .Should().Throw<InvalidOperationException>().WithMessage("*不存在的选项*");
+    }
+
+    [Fact]
+    public void FirstLogonCommands_Chunk_And_Encode_Within_Length_Limit()
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("schemaVersion: 1");
+        builder.AppendLine("kind: 'optimize.catalog'");
+        builder.AppendLine("metadata: { id: 'bulk', displayName: '批量', description: '分块测试' }");
+        builder.AppendLine("groups:");
+        builder.AppendLine("  - id: 'g01'");
+        builder.AppendLine("    name: '批量组'");
+        builder.AppendLine("    items:");
+        for (var i = 1; i <= 80; i++)
+        {
+            var id = string.Create(CultureInfo.InvariantCulture, $"g01-i{i:D2}");
+            var key = "Software\\" + new string('k', 260) + "\\" + id;
+            builder.AppendLine(CultureInfo.InvariantCulture, $"      - id: '{id}'");
+            builder.AppendLine("        name: '批量条目'");
+            builder.AppendLine("        kind: 'checkbox'");
+            builder.AppendLine("        operations:");
+            builder.AppendLine("          - kind: 'regWrite'");
+            builder.AppendLine("            hive: 'HKCU'");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"            key: '{key}'");
+            builder.AppendLine("            name: 'V'");
+            builder.AppendLine("            type: 'REG_DWORD'");
+            builder.AppendLine("            data: '1'");
+        }
+
+        var catalog = OptimizeCatalogLoader.Parse(builder.ToString(), "bulk.yaml");
+        var selection = new OptimizeCatalogSelection
+        {
+            EnabledItems = catalog.AllItems().Select(item => item.Id!).ToList()
+        };
+
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalog, selection, "bulk");
+
+        commands.Should().HaveCountGreaterThan(1, "超过单条命令行上限时必须分块");
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.StartsWith(EncodedPrefix, StringComparison.Ordinal)
+            && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
+        commands.Select(command => command.Description)
+            .Should().Equal(Enumerable.Range(1, commands.Count)
+                .Select(index => $"DesktopOps optimize bulk {index}/{commands.Count}"));
+
+        var decoded = commands.Select(command =>
+            Encoding.Unicode.GetString(Convert.FromBase64String(command.CommandLine[EncodedPrefix.Length..])))
+            .ToList();
+        decoded.Take(decoded.Count - 1).Should().OnlyContain(script => script.Contains("chunk done", StringComparison.Ordinal));
+        decoded[^1].Should().Contain("all done");
+        decoded.Should().OnlyContain(script => script.Contains("function Test-OptReg", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Real_Catalog_All_Selected_Produces_Valid_Commands()
+    {
+        var path = FindCatalog();
+        var catalog = OptimizeCatalogLoader.Parse(File.ReadAllText(path), Path.GetFileName(path));
+        var selection = new OptimizeCatalogSelection();
+        foreach (var item in catalog.AllItems())
+        {
+            if (string.Equals(item.Kind, "checkbox", StringComparison.Ordinal))
+            {
+                selection.EnabledItems.Add(item.Id!);
+            }
+            else
+            {
+                selection.ComboOptions[item.Id!] = item.Options[0].Id!;
+            }
+        }
+
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalog, selection, "dismpp");
+
+        commands.Should().NotBeEmpty();
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.StartsWith(EncodedPrefix, StringComparison.Ordinal)
+            && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
+        var lastScript = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[^1].CommandLine[EncodedPrefix.Length..]));
+        lastScript.Should().Contain("all done");
+        lastScript.Should().Contain("Opt-MaskValue");
+    }
+
+    private static string FindCatalog()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "manifests", "optimize", "dismpp-catalog.yaml");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("未找到 manifests/optimize/dismpp-catalog.yaml。");
+    }
+}

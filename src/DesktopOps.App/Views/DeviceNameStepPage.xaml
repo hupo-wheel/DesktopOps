@@ -29,7 +29,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="16">
                         <StackPanel Spacing="4">
                             <TextBlock

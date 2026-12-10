@@ -7,6 +7,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -17,25 +18,36 @@
                 Text="第 8 步：系统优化（首登执行）" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="三个阶段由 manifests\debloat 清单驱动：AppX 应用清理、注册表与计划任务优化、Defender 停用。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
+                Text="三阶段由 manifests\debloat 清单驱动；另含 Dism++ 式优化大板块（manifests\optimize，源自 Dism++ 开源数据）。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
-        <InfoBar
+        <InfoBar CornerRadius="12"
             Grid.Row="1"
             IsClosable="False"
             IsOpen="{x:Bind ViewModel.IsErrorOpen, Mode=OneWay}"
             Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
             Severity="Error" />
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <InfoBar CornerRadius="12"
+            Grid.Row="2"
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.IsWin7Blocked, Mode=OneWay}"
+            Message="当前镜像为 Windows 7：系统优化基于 Windows 8.1 及以上系统，Windows 7 无法执行，已从首登命令中删除全部优化设置。"
+            Severity="Warning"
+            Title="优化设置不可用" />
+
+        <ScrollViewer
+            Grid.Row="3"
+            VerticalScrollBarVisibility="Auto"
+            Visibility="{x:Bind ViewModel.OptimizationPanelVisibility, Mode=OneWay}">
             <StackPanel Spacing="12">
                 <Border
                     Padding="16"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="10">
                         <ToggleSwitch
                             Header="阶段 1：AppX 应用清理"
@@ -61,7 +73,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="10">
                         <ToggleSwitch
                             Header="阶段 2：系统优化（注册表与计划任务）"
@@ -87,7 +99,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="10">
                         <ToggleSwitch
                             Header="阶段 3：Defender 停用（策略级，需重启）"
@@ -108,6 +120,116 @@
                     </StackPanel>
                 </Border>
 
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Visibility="{x:Bind ViewModel.CatalogPanelVisibility, Mode=OneWay}">
+                    <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Spacing="2">
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="Dism++ 系统优化（大板块）" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind ViewModel.CatalogHeaderText, Mode=OneWay}" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel Spacing="10">
+                            <ToggleSwitch
+                                Header="启用 Dism++ 系统优化"
+                                IsOn="{x:Bind ViewModel.CatalogEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="清单源自 Dism++ 开源数据（Chuyu-Team/Dism-Multi-language，MIT License），已转换为 DesktopOps 声明式优化清单。每条首登时先按适用条件判断再执行；未勾选任何条目不会注入命令。"
+                                TextWrapping="Wrap" />
+                            <StackPanel Spacing="8">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox
+                                        IsEnabled="{x:Bind ViewModel.CatalogEnabled, Mode=OneWay}"
+                                        PlaceholderText="搜索优化项…"
+                                        Text="{x:Bind ViewModel.CatalogSearchText, Mode=TwoWay}" />
+                                    <Button
+                                        Grid.Column="1"
+                                        Click="OnCatalogSelectAllClick"
+                                        Content="全选复选项"
+                                        IsEnabled="{x:Bind ViewModel.CatalogEnabled, Mode=OneWay}" />
+                                    <Button
+                                        Grid.Column="2"
+                                        Click="OnCatalogClearClick"
+                                        Content="清空"
+                                        IsEnabled="{x:Bind ViewModel.CatalogEnabled, Mode=OneWay}" />
+                                </Grid>
+                                <ItemsControl
+                                    IsEnabled="{x:Bind ViewModel.CatalogEnabled, Mode=OneWay}"
+                                    ItemsSource="{x:Bind ViewModel.CatalogGroups}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="viewModels:DismppGroupViewModel">
+                                            <Expander
+                                                Margin="0,2,0,2"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                                                Visibility="{x:Bind PanelVisibility, Mode=OneWay}">
+                                                <Expander.Header>
+                                                    <TextBlock Text="{x:Bind HeaderText}" />
+                                                </Expander.Header>
+                                                <ItemsControl ItemsSource="{x:Bind VisibleItems}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="viewModels:DismppItemViewModel">
+                                                            <StackPanel Margin="0,2,0,6" Spacing="2">
+                                                                <CheckBox
+                                                                    Content="{x:Bind Name}"
+                                                                    IsChecked="{x:Bind IsChecked, Mode=TwoWay}"
+                                                                    Visibility="{x:Bind CheckBoxVisibility}" />
+                                                                <Grid ColumnSpacing="8" Visibility="{x:Bind ComboVisibility}">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <TextBlock
+                                                                        VerticalAlignment="Center"
+                                                                        Text="{x:Bind Name}"
+                                                                        TextWrapping="Wrap" />
+                                                                    <ComboBox
+                                                                        Grid.Column="1"
+                                                                        MinWidth="200"
+                                                                        DisplayMemberPath="Name"
+                                                                        ItemsSource="{x:Bind Options}"
+                                                                        SelectedItem="{x:Bind SelectedOption, Mode=TwoWay}" />
+                                                                </Grid>
+                                                                <TextBlock
+                                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                                    Text="{x:Bind DetailText}"
+                                                                    TextWrapping="Wrap"
+                                                                    Visibility="{x:Bind DetailVisibility}" />
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Expander>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.CatalogSummaryText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander>
+                </Border>
+
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
@@ -115,7 +237,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Grid Grid.Row="3" ColumnSpacing="12">
+        <Grid Grid.Row="4" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />

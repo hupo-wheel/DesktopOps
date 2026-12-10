@@ -24,7 +24,7 @@
             Grid.Row="1"
             VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="12">
-                <InfoBar
+                <InfoBar CornerRadius="12"
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
                     Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
@@ -35,7 +35,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -77,7 +77,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -116,7 +116,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -139,7 +139,7 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="8">
+                    CornerRadius="12">
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -183,6 +183,31 @@
                             TextWrapping="NoWrap" />
                     </StackPanel>
                 </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{StaticResource Review.Export}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.ExportDirectoryHint}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{StaticResource Review.ExportCenterHint}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            Click="OnExportClick"
+                            Content="{StaticResource Review.Export}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 
@@ -193,29 +218,25 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button
+                VerticalAlignment="Center"
                 Click="OnBackClick"
                 Content="{StaticResource Review.Back}" />
             <StackPanel
-                Grid.Column="1"
+                Grid.Column="2"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"
-                Spacing="2">
+                Spacing="4">
+                <Button
+                    HorizontalAlignment="Right"
+                    Click="OnFinalConfirmClick"
+                    Content="{StaticResource Review.FinalYesButton}"
+                    Style="{StaticResource AccentButtonStyle}" />
                 <TextBlock
                     HorizontalAlignment="Right"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="{x:Bind ViewModel.ExportDirectoryHint}"
-                    TextWrapping="Wrap" />
-                <TextBlock
-                    HorizontalAlignment="Right"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="{StaticResource Review.ExportCenterHint}"
+                    Text="{x:Bind ViewModel.FinalConfirmStatus, Mode=OneWay}"
                     TextWrapping="Wrap" />
             </StackPanel>
-            <Button
-                Grid.Column="2"
-                Click="OnExportClick"
-                Content="{StaticResource Review.Export}"
-                Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>
 </Page>

@@ -36,6 +36,10 @@
              Link="manifests\p4c\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\manifests\optimize\**\*.yaml"
+             Link="manifests\optimize\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\templates\diskpart\**\*.tpl"
              Link="templates\diskpart\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
