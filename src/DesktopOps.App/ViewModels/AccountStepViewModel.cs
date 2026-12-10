@@ -4,7 +4,7 @@ using DesktopOps.Core.Unattend;
 
 namespace DesktopOps.App.ViewModels;
 
-/// <summary>向导第 3 步：本地账户。</summary>
+/// <summary>向导第 4 步：本地账户。</summary>
 public sealed partial class AccountStepViewModel : ObservableObject
 {
     private readonly StringResources _strings;
@@ -30,7 +30,7 @@ public sealed partial class AccountStepViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasPasswordError))]
     public partial string PasswordError { get; set; }
 
-    /// <summary>创建第 3 步显示模型。</summary>
+    /// <summary>创建第 4 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     public AccountStepViewModel(WizardSession session, StringResources strings)

@@ -4,7 +4,7 @@ using DesktopOps.Core.Unattend;
 
 namespace DesktopOps.App.ViewModels;
 
-/// <summary>向导第 4 步：计算机名。</summary>
+/// <summary>向导第 5 步：计算机名。</summary>
 public sealed partial class DeviceNameStepViewModel : ObservableObject
 {
     private readonly StringResources _strings;
@@ -21,7 +21,7 @@ public sealed partial class DeviceNameStepViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasNameError))]
     public partial string NameError { get; set; }
 
-    /// <summary>创建第 4 步显示模型。</summary>
+    /// <summary>创建第 5 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     public DeviceNameStepViewModel(WizardSession session, StringResources strings)

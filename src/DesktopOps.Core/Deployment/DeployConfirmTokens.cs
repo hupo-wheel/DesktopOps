@@ -72,6 +72,24 @@ public static partial class DeployConfirmTokens
     public static bool MatchesBcdOverwrite(string? input)
         => string.Equals(input?.Trim(), BcdOverwriteToken, StringComparison.Ordinal);
 
+    /// <summary>把卷标规整为四要素判别串：仅保留字母、数字、点、下划线与中日韩字符；空结果回退为 WINDOWS。</summary>
+    /// <param name="label">卷标（可为 null）。</param>
+    /// <returns>判别串。</returns>
+    public static string SanitizeDiscriminator(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return "WINDOWS";
+        }
+
+        var characters = label.Trim()
+            .Where(character => char.IsAsciiLetterOrDigit(character)
+                || character is '.' or '_'
+                || (character >= '\u4e00' && character <= '\u9fff'))
+            .ToArray();
+        return characters.Length == 0 ? "WINDOWS" : new string(characters);
+    }
+
     [GeneratedRegex(@"^[A-Za-z0-9._\u4e00-\u9fff]{1,32}$")]
     private static partial Regex DiscriminatorRegex();
 }

@@ -4,10 +4,10 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>向导第 3 步：本地账户。</summary>
+/// <summary>向导第 4 步：本地账户。</summary>
 public sealed partial class AccountStepPage : Page
 {
-    /// <summary>初始化第 3 步页面。</summary>
+    /// <summary>初始化第 4 步页面。</summary>
     public AccountStepPage()
     {
         var services = ((App)Application.Current).Services;
@@ -15,7 +15,7 @@ public sealed partial class AccountStepPage : Page
         InitializeComponent();
     }
 
-    /// <summary>第 3 步显示模型。</summary>
+    /// <summary>第 4 步显示模型。</summary>
     public AccountStepViewModel ViewModel { get; }
 
     private void OnBackClick(object sender, RoutedEventArgs e)

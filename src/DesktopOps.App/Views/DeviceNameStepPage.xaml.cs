@@ -4,10 +4,10 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>向导第 4 步：计算机名。</summary>
+/// <summary>向导第 5 步：计算机名。</summary>
 public sealed partial class DeviceNameStepPage : Page
 {
-    /// <summary>初始化第 4 步页面。</summary>
+    /// <summary>初始化第 5 步页面。</summary>
     public DeviceNameStepPage()
     {
         var services = ((App)Application.Current).Services;
@@ -15,7 +15,7 @@ public sealed partial class DeviceNameStepPage : Page
         InitializeComponent();
     }
 
-    /// <summary>第 4 步显示模型。</summary>
+    /// <summary>第 5 步显示模型。</summary>
     public DeviceNameStepViewModel ViewModel { get; }
 
     private void OnBackClick(object sender, RoutedEventArgs e)

@@ -4,10 +4,10 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>向导第 5 步：可选加入公司域。</summary>
+/// <summary>向导第 6 步：可选加入公司域。</summary>
 public sealed partial class DomainJoinStepPage : Page
 {
-    /// <summary>初始化第 5 步页面。</summary>
+    /// <summary>初始化第 6 步页面。</summary>
     public DomainJoinStepPage()
     {
         var services = ((App)Application.Current).Services;
@@ -18,7 +18,7 @@ public sealed partial class DomainJoinStepPage : Page
         InitializeComponent();
     }
 
-    /// <summary>第 5 步显示模型。</summary>
+    /// <summary>第 6 步显示模型。</summary>
     public DomainJoinStepViewModel ViewModel { get; }
 
     private void OnBackClick(object sender, RoutedEventArgs e)

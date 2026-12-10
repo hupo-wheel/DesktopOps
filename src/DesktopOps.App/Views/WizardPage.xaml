@@ -17,10 +17,10 @@
             <StackPanel Spacing="4">
                 <TextBlock
                     Style="{StaticResource TitleTextBlockStyle}"
-                    Text="镜像向导" />
+                    Text="部署向导" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="第 1–2 步获取并选择镜像；第 3–6 步配置账户、设备名、加域与网络；第 7 步生成并审阅 unattend.xml。来源地址由你提供，工具不内置任何下载站点。"
+                    Text="第 1–2 步获取并选择镜像；第 3 步选择本机安装与引导分区；第 4–7 步配置账户、设备名、加域与网络；第 8 步生成并审阅 unattend.xml 与部署计划。来源地址由你提供，工具不内置任何下载站点。"
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel
@@ -105,7 +105,7 @@
                     x:Name="StepLabel3"
                     VerticalAlignment="Center"
                     FontSize="12"
-                    Text="账户" />
+                    Text="目标与分区" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <Border
@@ -125,7 +125,7 @@
                     x:Name="StepLabel4"
                     VerticalAlignment="Center"
                     FontSize="12"
-                    Text="设备名" />
+                    Text="账户" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <Border
@@ -145,16 +145,7 @@
                     x:Name="StepLabel5"
                     VerticalAlignment="Center"
                     FontSize="12"
-                    Text="公司域" />
-                <Border
-                    Padding="6,1"
-                    VerticalAlignment="Center"
-                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                    CornerRadius="4">
-                    <TextBlock
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{StaticResource Common.OptionalBadge}" />
-                </Border>
+                    Text="设备名" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <Border
@@ -174,7 +165,7 @@
                     x:Name="StepLabel6"
                     VerticalAlignment="Center"
                     FontSize="12"
-                    Text="网络" />
+                    Text="公司域" />
                 <Border
                     Padding="6,1"
                     VerticalAlignment="Center"
@@ -201,6 +192,35 @@
                 </Border>
                 <TextBlock
                     x:Name="StepLabel7"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Text="网络" />
+                <Border
+                    Padding="6,1"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                    CornerRadius="4">
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{StaticResource Common.OptionalBadge}" />
+                </Border>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Border
+                    x:Name="StepDot8"
+                    Width="22"
+                    Height="22"
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="11">
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                        Text="8" />
+                </Border>
+                <TextBlock
+                    x:Name="StepLabel8"
                     VerticalAlignment="Center"
                     FontSize="12"
                     Text="生成与审阅" />

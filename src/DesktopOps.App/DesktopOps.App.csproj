@@ -32,6 +32,14 @@
              Link="manifests\debloat\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\manifests\p4c\**\*.yaml"
+             Link="manifests\p4c\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\templates\diskpart\**\*.tpl"
+             Link="templates\diskpart\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- WinAppSDK 2.7 的 dotnet publish 会漏掉应用自身的 XBF/PRI，缺失时未打包 WinUI 启动即崩溃。 -->

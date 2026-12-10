@@ -38,6 +38,6 @@ public sealed partial class ImageSelectionStepPage : Page
 
     private void OnNextClick(object sender, RoutedEventArgs e)
     {
-        Frame?.Navigate(typeof(AccountStepPage));
+        Frame?.Navigate(typeof(DeployTargetStepPage));
     }
 }

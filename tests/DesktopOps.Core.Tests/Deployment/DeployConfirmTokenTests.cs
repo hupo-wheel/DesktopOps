@@ -62,4 +62,35 @@ public sealed class DeployConfirmTokenTests
 
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
+
+    [Theory]
+    [InlineData("系统-盘 A!", "系统盘A")]
+    [InlineData("WIN 11", "WIN11")]
+    [InlineData("WIN.11_x", "WIN.11_x")]
+    public void Sanitize_Discriminator_Keeps_Selective_Characters(string input, string expected)
+    {
+        DeployConfirmTokens.SanitizeDiscriminator(input).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("!!!")]
+    public void Sanitize_Discriminator_Falls_Back_To_Windows(string? input)
+    {
+        DeployConfirmTokens.SanitizeDiscriminator(input).Should().Be("WINDOWS");
+    }
+
+    [Fact]
+    public void Sanitized_Label_With_Space_Builds_Valid_Token()
+    {
+        var token = DeployConfirmTokens.BuildRToken(
+            0,
+            3,
+            DeployConfirmTokens.SanitizeDiscriminator("WIN 11"),
+            100 * Gib);
+
+        token.Should().Be("DEPLOY-R-0-3-WIN11-100");
+    }
 }

@@ -5,12 +5,12 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>向导第 7 步：生成、审阅、导出与离线注册表注入。</summary>
+/// <summary>向导第 8 步：生成、审阅、导出与离线注册表注入。</summary>
 public sealed partial class ReviewExportPage : Page
 {
     private readonly StringResources _strings;
 
-    /// <summary>初始化第 7 步页面。</summary>
+    /// <summary>初始化第 8 步页面。</summary>
     public ReviewExportPage()
     {
         var services = ((App)Application.Current).Services;
@@ -27,7 +27,7 @@ public sealed partial class ReviewExportPage : Page
         Loaded += OnLoaded;
     }
 
-    /// <summary>第 7 步显示模型。</summary>
+    /// <summary>第 8 步显示模型。</summary>
     public ReviewExportViewModel ViewModel { get; }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

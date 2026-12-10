@@ -17,7 +17,7 @@
                         <SymbolIcon Symbol="Play" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="镜像向导" Tag="wizard">
+                <NavigationViewItem Content="部署向导" Tag="wizard">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Library" />
                     </NavigationViewItem.Icon>

@@ -17,7 +17,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.ViewModels;
 
-/// <summary>向导第 7 步：生成、审阅、导出与离线注册表注入。</summary>
+/// <summary>向导第 8 步：生成、审阅、导出与离线注册表注入。</summary>
 public sealed partial class ReviewExportViewModel : ObservableObject
 {
     private static readonly JsonSerializerOptions ReportJsonOptions = new() { WriteIndented = true };
@@ -53,7 +53,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     [ObservableProperty]
     public partial string HiveStatusMessage { get; set; }
 
-    /// <summary>创建第 7 步显示模型。</summary>
+    /// <summary>创建第 8 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     /// <param name="dnsPresets">DNS 预设清单。</param>

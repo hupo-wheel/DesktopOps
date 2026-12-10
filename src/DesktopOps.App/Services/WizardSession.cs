@@ -1,9 +1,10 @@
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Unattend;
+using DesktopOps.Infrastructure.Deployment;
 
 namespace DesktopOps.App.Services;
 
-/// <summary>镜像向导跨步骤共享状态；只保存在内存中，不写入磁盘。</summary>
+/// <summary>部署向导跨步骤共享状态；只保存在内存中，不写入磁盘。</summary>
 public sealed class WizardSession
 {
     /// <summary>已获取并校验的缓存镜像。</summary>
@@ -18,6 +19,9 @@ public sealed class WizardSession
     /// <summary>上一次生成（未遮蔽）的 unattend XML，用于节点级差异。</summary>
     public string? LastGeneratedXml { get; set; }
 
+    /// <summary>第 3 步（目标与分区）会话状态。</summary>
+    public DeployTargetState DeployTarget { get; } = new();
+
     /// <summary>清空向导状态。</summary>
     public void Reset()
     {
@@ -25,5 +29,51 @@ public sealed class WizardSession
         SelectedIndex = null;
         Configuration = new WizardConfiguration();
         LastGeneratedXml = null;
+        DeployTarget.Reset();
+    }
+}
+
+/// <summary>目标与分区步骤的会话状态（内存态，可跨页面导航恢复）。</summary>
+public sealed class DeployTargetState
+{
+    /// <summary>是否手工输入模式。</summary>
+    public bool ManualMode { get; set; }
+
+    /// <summary>最近一次本机探测快照。</summary>
+    public EspProbeSnapshot? Snapshot { get; set; }
+
+    /// <summary>目标磁盘序号。</summary>
+    public int? DiskNumber { get; set; }
+
+    /// <summary>Windows 安装分区号。</summary>
+    public int? WindowsPartitionNumber { get; set; }
+
+    /// <summary>ESP 磁盘序号。</summary>
+    public int? EspDiskNumber { get; set; }
+
+    /// <summary>ESP 分区号。</summary>
+    public int? EspPartitionNumber { get; set; }
+
+    /// <summary>手工模式的人工确认。</summary>
+    public bool ManualAcknowledged { get; set; }
+
+    /// <summary>当前选择是否通过预检。</summary>
+    public bool IsReady { get; set; }
+
+    /// <summary>供审阅页展示的选择摘要。</summary>
+    public string? Summary { get; set; }
+
+    /// <summary>清空状态。</summary>
+    public void Reset()
+    {
+        ManualMode = false;
+        Snapshot = null;
+        DiskNumber = null;
+        WindowsPartitionNumber = null;
+        EspDiskNumber = null;
+        EspPartitionNumber = null;
+        ManualAcknowledged = false;
+        IsReady = false;
+        Summary = null;
     }
 }

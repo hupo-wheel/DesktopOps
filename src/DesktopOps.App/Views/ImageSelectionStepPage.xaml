@@ -154,7 +154,7 @@
             <Button
                 Grid.Column="1"
                 Click="OnNextClick"
-                Content="下一步：账户配置"
+                Content="下一步：目标与分区"
                 Style="{StaticResource AccentButtonStyle}" />
             <StackPanel
                 Grid.Column="2"

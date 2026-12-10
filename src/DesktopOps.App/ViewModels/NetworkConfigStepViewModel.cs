@@ -37,7 +37,7 @@ public sealed record AdapterOption(string Description, string Mac)
     public string DisplayText => Description + " (" + Mac + ")";
 }
 
-/// <summary>向导第 6 步：可选静态 IP 与 DNS。</summary>
+/// <summary>向导第 7 步：可选静态 IP 与 DNS。</summary>
 public sealed partial class NetworkConfigStepViewModel : ObservableObject
 {
     private readonly StringResources _strings;
@@ -98,7 +98,7 @@ public sealed partial class NetworkConfigStepViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasDnsError))]
     public partial string DnsError { get; set; }
 
-    /// <summary>创建第 6 步显示模型。</summary>
+    /// <summary>创建第 7 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     /// <param name="settings">持久化设置。</param>

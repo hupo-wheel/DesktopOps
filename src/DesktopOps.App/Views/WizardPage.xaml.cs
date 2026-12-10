@@ -5,13 +5,14 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>镜像向导容器：按 7 个步骤导航，并显示模式切换与步骤条。</summary>
+/// <summary>部署向导容器：按 8 个步骤导航，并显示模式切换与步骤条。</summary>
 public sealed partial class WizardPage : Page
 {
     private static readonly Type[] StepPages =
     [
         typeof(ImageSourceStepPage),
         typeof(ImageSelectionStepPage),
+        typeof(DeployTargetStepPage),
         typeof(AccountStepPage),
         typeof(DeviceNameStepPage),
         typeof(DomainJoinStepPage),
@@ -67,8 +68,8 @@ public sealed partial class WizardPage : Page
             return;
         }
 
-        Border[] dots = [StepDot1, StepDot2, StepDot3, StepDot4, StepDot5, StepDot6, StepDot7];
-        TextBlock[] labels = [StepLabel1, StepLabel2, StepLabel3, StepLabel4, StepLabel5, StepLabel6, StepLabel7];
+        Border[] dots = [StepDot1, StepDot2, StepDot3, StepDot4, StepDot5, StepDot6, StepDot7, StepDot8];
+        TextBlock[] labels = [StepLabel1, StepLabel2, StepLabel3, StepLabel4, StepLabel5, StepLabel6, StepLabel7, StepLabel8];
         for (var i = 0; i < dots.Length; i++)
         {
             var opacity = i == index ? 1.0 : 0.35;

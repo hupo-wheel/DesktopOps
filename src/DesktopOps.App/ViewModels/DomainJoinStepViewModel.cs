@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml;
 
 namespace DesktopOps.App.ViewModels;
 
-/// <summary>向导第 5 步：可选加入公司域。</summary>
+/// <summary>向导第 6 步：可选加入公司域。</summary>
 public sealed partial class DomainJoinStepViewModel : ObservableObject
 {
     private readonly StringResources _strings;
@@ -48,7 +48,7 @@ public sealed partial class DomainJoinStepViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasCredentialError))]
     public partial string CredentialError { get; set; }
 
-    /// <summary>创建第 5 步显示模型。</summary>
+    /// <summary>创建第 6 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
     /// <param name="settings">持久化设置。</param>

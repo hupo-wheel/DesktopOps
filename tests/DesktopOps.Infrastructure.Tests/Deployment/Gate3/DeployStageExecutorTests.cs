@@ -33,6 +33,10 @@ public sealed class DeployStageExecutorTests
 
     private static StageExecutionOptions DryRunOptions() => new();
 
+    // 显式给不存在的介质根：避免宿主机真实介质（如 D:\sources）被自动探测后让 <MEDIA_ROOT> 占位渲染随环境漂移。
+    private static string NoMediaRoot()
+        => Path.Combine(Path.GetTempPath(), "desktopops-no-media-" + Guid.NewGuid().ToString("N"));
+
     private static StageExecutionOptions RealOptions() => new() { DryRun = false, AllowMutatingOperations = true };
 
     private static DeployStageRequest Request(
@@ -69,7 +73,7 @@ public sealed class DeployStageExecutorTests
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
 
         var report = await CreateExecutor(runner)
-            .RunAsync(Request(FindTemplatesRoot()), DryRunOptions());
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), DryRunOptions());
 
         report.Stage.Should().Be("deploy");
         report.DryRun.Should().BeTrue();
