@@ -36,24 +36,41 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="8">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="{x:Bind ViewModel.ImageSummary}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.AccountSummary}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.DeviceSummary}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.JoinSummary}" TextWrapping="Wrap" />
-                        <TextBlock Text="{x:Bind ViewModel.NetworkSummary}" TextWrapping="Wrap" />
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{StaticResource Review.UnattendCard}" />
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{x:Bind ViewModel.ImageSummary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.TargetSummary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.AccountSummary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.DeviceSummary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.JoinSummary}" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.NetworkSummary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Button
+                                Click="OnGenerateClick"
+                                Content="{StaticResource Review.Generate}"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <CheckBox
+                                Content="{StaticResource Review.ShowSecrets}"
+                                IsChecked="{x:Bind ViewModel.ShowSecrets, Mode=TwoWay}" />
+                        </StackPanel>
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{StaticResource Review.PreviewHeader}" />
+                        <TextBox
+                            Height="240"
+                            AcceptsReturn="True"
+                            FontFamily="Consolas"
+                            IsReadOnly="True"
+                            ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            Text="{x:Bind ViewModel.PreviewText, Mode=OneWay}"
+                            TextWrapping="NoWrap" />
                     </StackPanel>
                 </Border>
-
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button
-                        Click="OnGenerateClick"
-                        Content="{StaticResource Review.Generate}"
-                        Style="{StaticResource AccentButtonStyle}" />
-                    <CheckBox
-                        Content="{StaticResource Review.ShowSecrets}"
-                        IsChecked="{x:Bind ViewModel.ShowSecrets, Mode=TwoWay}" />
-                </StackPanel>
 
                 <Border
                     Padding="16"
@@ -62,6 +79,9 @@
                     BorderThickness="1"
                     CornerRadius="8">
                     <StackPanel Spacing="8">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{StaticResource Review.DeployPlanCard}" />
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
                             Text="{StaticResource Review.PlanHeader}" />
@@ -75,16 +95,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </StackPanel>
-                </Border>
-
-                <Border
-                    Padding="16"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8">
-                    <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
                             Text="{StaticResource Review.DiffHeader}" />
@@ -110,16 +120,17 @@
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
-                            Text="{StaticResource Review.PreviewHeader}" />
-                        <TextBox
-                            Height="280"
-                            AcceptsReturn="True"
-                            FontFamily="Consolas"
-                            IsReadOnly="True"
-                            ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                            ScrollViewer.VerticalScrollBarVisibility="Auto"
-                            Text="{x:Bind ViewModel.PreviewText, Mode=OneWay}"
-                            TextWrapping="NoWrap" />
+                            Text="{StaticResource Review.OptimizeCard}" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.OptimizationLines}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        Text="{Binding}"
+                                        TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Border>
 
@@ -179,13 +190,29 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button
                 Click="OnBackClick"
                 Content="{StaticResource Review.Back}" />
-            <Button
+            <StackPanel
                 Grid.Column="1"
                 HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Spacing="2">
+                <TextBlock
+                    HorizontalAlignment="Right"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.ExportDirectoryHint}"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    HorizontalAlignment="Right"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{StaticResource Review.ExportCenterHint}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+            <Button
+                Grid.Column="2"
                 Click="OnExportClick"
                 Content="{StaticResource Review.Export}"
                 Style="{StaticResource AccentButtonStyle}" />

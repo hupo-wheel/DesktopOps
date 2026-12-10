@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
         {
             "execution" => typeof(ExecutionPage),
             "wizard" => typeof(WizardPage),
+            "deploycenter" => typeof(DeployCenterPage),
             "logs" => typeof(LogsPage),
             _ => null
         };

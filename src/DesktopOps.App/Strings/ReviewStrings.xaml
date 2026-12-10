@@ -16,6 +16,7 @@
     <x:String x:Key="Review.Exported">已导出到 {Path}</x:String>
     <x:String x:Key="Review.ExportFailed">导出失败：{Message}</x:String>
     <x:String x:Key="Review.ExportHint">导出目录：{Path}</x:String>
+    <x:String x:Key="Review.ExportCenterHint">导出后可在导航“执行中心”查看配置包并打开目录。</x:String>
     <x:String x:Key="Review.AccountSummary">账户：{User}（{Group}）</x:String>
     <x:String x:Key="Review.DeviceSummary">计算机名：{Name}</x:String>
     <x:String x:Key="Review.JoinSummary">加域：{State}</x:String>
@@ -43,6 +44,15 @@
     <x:String x:Key="Review.HiveFailed">注入失败：{Message}</x:String>
     <x:String x:Key="Review.DebloatPlan">debloat：{Count} 条首登命令（AppX 清理 / 系统优化 / Defender 停用）</x:String>
     <x:String x:Key="Review.DebloatInvalid">debloat 清单无效：{Message}</x:String>
+    <x:String x:Key="Review.UnattendCard">unattend 配置</x:String>
+    <x:String x:Key="Review.DeployPlanCard">部署计划（本机安装流程）</x:String>
+    <x:String x:Key="Review.OptimizeCard">优化计划（首登执行）</x:String>
+    <x:String x:Key="Review.OptimizeNone">本次未启用优化阶段；导出包不包含 optimization 脚本。</x:String>
+    <x:String x:Key="Review.OptimizePhases">导出时生成 {Count} 个优化脚本（optimization\ 目录）：</x:String>
+    <x:String x:Key="Review.OptimizePhaseLine">阶段：{Id}（需重启：{Reboot}）</x:String>
+    <x:String x:Key="Review.RebootYes">是</x:String>
+    <x:String x:Key="Review.RebootNo">否</x:String>
+    <x:String x:Key="Review.TargetLine">目标与分区：{Summary}</x:String>
     <x:String x:Key="Review.Back">上一步：系统优化</x:String>
     <x:String x:Key="Review.DiffAdded">新增</x:String>
     <x:String x:Key="Review.DiffRemoved">删除</x:String>

@@ -34,6 +34,6 @@ public sealed record DesktopOpsPaths(
     /// <summary>设置文件路径。</summary>
     public string SettingsFilePath => Path.Combine(RootDirectory, "settings.json");
 
-    /// <summary>unattend 导出目录。</summary>
-    public string UnattendDirectory => Path.Combine(RootDirectory, "unattend");
+    /// <summary>配置包 staging 根目录；每个 {planId} 子目录为一个导出包。</summary>
+    public string DeployDirectory => Path.Combine(RootDirectory, "deploy");
 }

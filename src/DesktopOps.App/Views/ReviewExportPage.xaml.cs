@@ -22,7 +22,7 @@ public sealed partial class ReviewExportPage : Page
             services.RegistryManifests,
             services.OfflineRegistry,
             services.ProcessRunner,
-            services.Paths.UnattendDirectory);
+            services.Paths.DeployDirectory);
         InitializeComponent();
         Loaded += OnLoaded;
     }

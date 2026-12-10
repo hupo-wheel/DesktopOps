@@ -27,7 +27,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private readonly RegistryManifestStore _registryManifests;
     private readonly OfflineRegistryService _registryService;
     private readonly IProcessRunner _processRunner;
-    private readonly string _unattendDirectory;
+    private readonly string _deployDirectory;
     private XDocument? _lastDocument;
     private string? _lastFullXml;
     private DebloatManifestSet? _lastDebloatSet;
@@ -61,7 +61,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     /// <param name="registryManifests">注册表注入清单。</param>
     /// <param name="registryService">离线注入服务。</param>
     /// <param name="processRunner">进程执行器（用于收紧导出文件权限）。</param>
-    /// <param name="unattendDirectory">导出目录。</param>
+    /// <param name="deployDirectory">配置包 staging 根目录。</param>
     public ReviewExportViewModel(
         WizardSession session,
         StringResources strings,
@@ -69,7 +69,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         RegistryManifestStore registryManifests,
         OfflineRegistryService registryService,
         IProcessRunner processRunner,
-        string unattendDirectory)
+        string deployDirectory)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(strings);
@@ -77,14 +77,14 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(registryManifests);
         ArgumentNullException.ThrowIfNull(registryService);
         ArgumentNullException.ThrowIfNull(processRunner);
-        ArgumentException.ThrowIfNullOrWhiteSpace(unattendDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(deployDirectory);
         _session = session;
         _strings = strings;
         _dnsPresets = dnsPresets;
         _registryManifests = registryManifests;
         _registryService = registryService;
         _processRunner = processRunner;
-        _unattendDirectory = unattendDirectory;
+        _deployDirectory = deployDirectory;
 
         PreviewText = string.Empty;
         StatusMessage = string.Empty;
@@ -96,7 +96,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         HiveEnabledSummary = strings.Format(
             "Review.HiveEnabled",
             registryManifests.LoadAll().Count(item => item.Enabled));
-        ExportDirectoryHint = strings.Format("Review.ExportHint", unattendDirectory);
+        ExportDirectoryHint = strings.Format("Review.ExportHint", deployDirectory);
 
         var configuration = session.Configuration;
         var account = configuration.Account;
@@ -131,6 +131,11 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             session.AcquiredImage is null
                 ? strings.Get("Review.NotConfigured")
                 : session.AcquiredImage.FileName);
+        TargetSummary = strings.Format(
+            "Review.TargetLine",
+            string.IsNullOrWhiteSpace(session.DeployTarget.Summary)
+                ? strings.Get("Review.NotConfigured")
+                : session.DeployTarget.Summary);
     }
 
     /// <summary>节点级差异行。</summary>
@@ -138,6 +143,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     /// <summary>执行计划行。</summary>
     public ObservableCollection<string> PlanLines { get; } = [];
+
+    /// <summary>优化计划行（首登执行阶段）。</summary>
+    public ObservableCollection<string> OptimizationLines { get; } = [];
 
     /// <summary>状态栏是否打开。</summary>
     public bool IsStatusOpen => StatusMessage.Length > 0;
@@ -156,6 +164,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     /// <summary>镜像摘要。</summary>
     public string ImageSummary { get; }
+
+    /// <summary>目标与分区摘要。</summary>
+    public string TargetSummary { get; }
 
     /// <summary>注入清单路径摘要。</summary>
     public string ManifestSummary { get; }
@@ -227,10 +238,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 : _strings.Get(item.ResourceKey) + " - " + item.Detail);
         }
 
-        if (debloatCommands is { Count: > 0 })
-        {
-            PlanLines.Add(_strings.Format("Review.DebloatPlan", debloatCommands.Count));
-        }
+        BuildOptimizationLines(debloatCommands);
 
         StatusSeverity = InfoBarSeverity.Success;
         StatusMessage = _strings.Get("Review.StatusReady");
@@ -254,7 +262,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         try
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            var directory = Path.Combine(_unattendDirectory, stamp);
+            var directory = Path.Combine(_deployDirectory, stamp);
             Directory.CreateDirectory(directory);
             var xmlPath = Path.Combine(directory, "unattend.xml");
             await File.WriteAllTextAsync(xmlPath, _lastFullXml, new UTF8Encoding(false), CancellationToken.None)
@@ -434,6 +442,33 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         var commands = DebloatScriptBuilder.BuildFirstLogonCommands(effective);
         _lastDebloatSet = effective;
         return commands.Count > 0 ? commands : null;
+    }
+
+    private void BuildOptimizationLines(IReadOnlyList<FirstLogonCommandSpec>? debloatCommands)
+    {
+        OptimizationLines.Clear();
+        IReadOnlyList<DebloatPhaseScript> phases = _lastDebloatSet is null
+            ? []
+            : DebloatScriptBuilder.BuildPhases(_lastDebloatSet, dryRun: false);
+        if (phases.Count == 0)
+        {
+            OptimizationLines.Add(_strings.Get("Review.OptimizeNone"));
+            return;
+        }
+
+        if (debloatCommands is { Count: > 0 })
+        {
+            OptimizationLines.Add(_strings.Format("Review.DebloatPlan", debloatCommands.Count));
+        }
+
+        OptimizationLines.Add(_strings.Format("Review.OptimizePhases", phases.Count));
+        foreach (var phase in phases)
+        {
+            OptimizationLines.Add(_strings.Format(
+                "Review.OptimizePhaseLine",
+                phase.StepId,
+                _strings.Get(phase.RebootRequired ? "Review.RebootYes" : "Review.RebootNo")));
+        }
     }
 
     private string BuildPreview(XDocument document)

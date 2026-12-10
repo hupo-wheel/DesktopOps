@@ -22,6 +22,11 @@
                         <SymbolIcon Symbol="Library" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="执行中心" Tag="deploycenter">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Folder" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="日志" Tag="logs">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Document" />
