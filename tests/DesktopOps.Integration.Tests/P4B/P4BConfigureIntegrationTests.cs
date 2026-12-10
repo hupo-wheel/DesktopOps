@@ -356,6 +356,8 @@ public sealed class P4BConfigureIntegrationTests
         var locale = snapshot.GetProperty("locale");
         var power = snapshot.GetProperty("power");
         var shell = snapshot.GetProperty("shell");
+        // 审计脚本升级后 hkcuLayout 携带注册表类型信息（{Type,Data} 对象）；新旧形态都按原始值比较。
+        var hkcuLayout = shell.GetProperty("hkcuLayout");
         var services = snapshot.GetProperty("services").EnumerateArray()
             .Select(item => item.GetProperty("name").GetString() + "=" + item.GetProperty("start").GetString())
             .OrderBy(static text => text, StringComparer.Ordinal);
@@ -376,7 +378,9 @@ public sealed class P4BConfigureIntegrationTests
             ["locale.timezone"] = locale.GetProperty("timezone").GetString(),
             ["power.scheme"] = power.GetProperty("scheme").GetString(),
             ["shell.machineLayoutExists"] = shell.GetProperty("machineLayoutExists").GetRawText(),
-            ["shell.hkcuLayout"] = shell.GetProperty("hkcuLayout").GetString(),
+            ["shell.hkcuLayout"] = hkcuLayout.ValueKind == JsonValueKind.Object
+                ? hkcuLayout.GetProperty("Data").GetRawText()
+                : hkcuLayout.GetRawText(),
             ["services"] = string.Join(";", services),
             ["registryValues"] = string.Join(";", registry),
             ["drivers.count"] = snapshot.GetProperty("drivers").GetProperty("count").GetRawText(),

@@ -858,7 +858,14 @@ if (-not $dryRun) {
         $verified = $false
         return
     }
-    Compress-Archive -Path (Join-Path $cfg.sourceRoot '*') -DestinationPath $zipPath -Force -ErrorAction Stop
+    # 输出目录位于归档源内部时排除自身：防止把正在写入的 zip 与历史诊断包递归打包导致文件占用。
+    $items = @(Get-ChildItem -LiteralPath $cfg.sourceRoot -Force | Where-Object { $_.FullName -ne $cfg.outputDir })
+    if ($items.Count -eq 0) {
+        Add-Skip 'archive' 'source-empty'
+        $verified = $false
+        return
+    }
+    Compress-Archive -Path @($items | ForEach-Object { $_.FullName }) -DestinationPath $zipPath -Force -ErrorAction Stop
     $size = (Get-Item -LiteralPath $zipPath).Length
     $verified = ($size -gt 0)
     $details = [pscustomobject]@{ zip = $zipPath; sizeBytes = $size }
