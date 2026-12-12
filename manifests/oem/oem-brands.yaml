@@ -1,0 +1,182 @@
+# DesktopOps OEM 品牌厂商信息注入清单
+# 机制：首登时读取本机 SMBIOS（Win32_ComputerSystem.Manufacturer/Model、Win32_BaseBoard.Manufacturer），
+#       按 match 关键字顺序匹配（忽略大小写包含），命中后写入
+#       HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation（Manufacturer/Model/Support*）。
+# 位图：不内置任何厂商版权图片。用户可自备 assets/oem/<品牌id>/logo.bmp，
+#       导出时按 logo 字段内联注入 C:\Windows\System32\OemLogo.bmp（原文件备份为 Backupoemlogo.bmp）。
+# 数据来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8 静态分析（品牌表与支持网址）。
+schemaVersion: 1
+kind: 'oem.brands'
+metadata:
+  id: 'oem-brands'
+  displayName: '电脑品牌厂商信息注入'
+  description: '按本机 SMBIOS 厂商信息写入 OEMInformation；品牌位图由用户自备（assets/oem/<品牌id>/logo.bmp）'
+brands:
+  - id: 'alienware'
+    match: ['ALIENWARE']
+    manufacturer: '外星人（Alienware）'
+    supportUrl: 'https://alienware.dell-brand.com'
+  - id: 'vmware'
+    match: ['VMware']
+    manufacturer: 'VMware'
+  - id: 'virtualbox'
+    match: ['innotek', 'VirtualBox']
+    manufacturer: 'Oracle VirtualBox'
+    supportUrl: 'https://www.virtualbox.org'
+  - id: 'lenovo'
+    match: ['LENOVO']
+    manufacturer: '联想（Lenovo）'
+    supportUrl: 'https://www.lenovo.com.cn'
+  - id: 'thunderobot'
+    match: ['THUNDEROBOT', '雷神']
+    manufacturer: '雷神（Thunderobot）'
+    supportUrl: 'http://www.leishen.cn'
+  - id: 'hasee'
+    match: ['Hasee']
+    manufacturer: '神舟（Hasee）'
+    supportUrl: 'http://www.hasee.com'
+  - id: 'machenike'
+    match: ['MACHENIKE']
+    manufacturer: '机械师（Machenike）'
+    supportUrl: 'https://www.machenike.com'
+  - id: 'mechrevo'
+    match: ['MECHREVO']
+    manufacturer: '机械革命（MECHREVO）'
+    supportUrl: 'http://www.mechrevo.com'
+  - id: 'terransforce'
+    match: ['Terrans Force']
+    manufacturer: '未来人类（Terrans Force）'
+    supportUrl: 'http://www.terransforce.com'
+  - id: 'shinelon'
+    match: ['Shinelon']
+    manufacturer: '炫龙（Shinelon）'
+    supportUrl: 'http://www.shinelon.com'
+  - id: 'mbenben'
+    match: ['Mbenben']
+    manufacturer: '麦本本（Mbenben）'
+  - id: 'vulcan'
+    match: ['VULCAN']
+    manufacturer: '火影（VULCAN）'
+  - id: 'ipason'
+    match: ['IPASON']
+    manufacturer: '攀升（IPASON）'
+    supportUrl: 'http://www.ipason.com'
+  - id: 'wooking'
+    match: ['WOOKING']
+    manufacturer: '武极（WOOKING）'
+    supportUrl: 'http://www.wooking.com.cn'
+  - id: 'asus'
+    match: ['ASUS', 'ASUSTeK']
+    manufacturer: '华硕（ASUS）'
+    supportUrl: 'https://w3.asus.com.cn'
+  - id: 'asrock'
+    match: ['ASRock']
+    manufacturer: '华擎（ASRock）'
+    supportUrl: 'https://www.asrock.com'
+  - id: 'acer'
+    match: ['Acer']
+    manufacturer: '宏碁（Acer）'
+    supportUrl: 'https://www.acer.com.cn'
+  - id: 'hp'
+    match: ['Hewlett-Packard', 'HP']
+    manufacturer: '惠普（HP）'
+    supportUrl: 'https://www8.hp.com'
+  - id: 'dell'
+    match: ['Dell']
+    manufacturer: '戴尔（Dell）'
+    supportUrl: 'https://www.dell.com'
+  - id: 'msi'
+    match: ['Micro-Star', 'MSI']
+    manufacturer: '微星（MSI）'
+    supportUrl: 'https://cn.msi.com'
+  - id: 'gigabyte'
+    match: ['GIGABYTE']
+    manufacturer: '技嘉（GIGABYTE）'
+    supportUrl: 'https://www.gigabyte.cn'
+  - id: 'biostar'
+    match: ['BIOSTAR']
+    manufacturer: '映泰（BIOSTAR）'
+    supportUrl: 'http://www.biostar.com.cn'
+  - id: 'colorful'
+    match: ['Colorful', '七彩虹']
+    manufacturer: '七彩虹（Colorful）'
+    supportUrl: 'https://www.colorful.cn'
+  - id: 'galax'
+    match: ['GALAX']
+    manufacturer: '影驰（GALAX）'
+    supportUrl: 'http://www.szgalaxy.com'
+  - id: 'maxsun'
+    match: ['Maxsun']
+    manufacturer: '铭瑄（Maxsun）'
+    supportUrl: 'http://www.maxsun.com.cn'
+  - id: 'soyo'
+    match: ['SOYO']
+    manufacturer: '梅捷（SOYO）'
+    supportUrl: 'http://www.soyocn.net'
+  - id: 'onda'
+    match: ['ONDA']
+    manufacturer: '昂达（ONDA）'
+  - id: 'supox'
+    match: ['SUPoX']
+    manufacturer: '冠盟（SUPoX）'
+  - id: 'asl'
+    match: ['ASL']
+    manufacturer: '翔升（ASL）'
+    supportUrl: 'http://www.pcasl.com'
+  - id: 'huananzhi'
+    match: ['HUANANZHI']
+    manufacturer: '华南金牌（HUANANZHI）'
+    supportUrl: 'http://www.huananzhi.com'
+  - id: 'founder'
+    match: ['Founder', '方正']
+    manufacturer: '方正（Founder）'
+    supportUrl: 'http://www.founderpc.cn'
+  - id: 'tongfang'
+    match: ['TongFang', '清华同方']
+    manufacturer: '清华同方（TongFang）'
+    supportUrl: 'https://www.tongfangpc.com'
+  - id: 'haier'
+    match: ['Haier']
+    manufacturer: '海尔（Haier）'
+    supportUrl: 'https://www.haier.com/cn/consumer/computers/bjb'
+  - id: 'huawei'
+    match: ['HUAWEI']
+    manufacturer: '华为（HUAWEI）'
+    supportUrl: 'https://consumer.huawei.com'
+  - id: 'xiaomi'
+    match: ['Xiaomi', '小米']
+    manufacturer: '小米（Xiaomi）'
+    supportUrl: 'https://www.mi.com'
+  - id: 'samsung'
+    match: ['Samsung']
+    manufacturer: '三星（Samsung）'
+    supportUrl: 'https://www.samsung.com/cn/pc'
+  - id: 'lg'
+    match: ['LG Electronics']
+    manufacturer: 'LG'
+    supportUrl: 'https://www.lg.com/cn'
+  - id: 'sony'
+    match: ['Sony']
+    manufacturer: '索尼（Sony）'
+    supportUrl: 'https://www.sony.com.cn'
+  - id: 'toshiba'
+    match: ['TOSHIBA']
+    manufacturer: '东芝（TOSHIBA）'
+    supportUrl: 'http://www.toshiba.com.cn'
+  - id: 'razer'
+    match: ['Razer']
+    manufacturer: '雷蛇（Razer）'
+    supportUrl: 'http://cn.razerzone.com'
+  - id: 'foxconn'
+    match: ['Foxconn']
+    manufacturer: '富士康（Foxconn）'
+    supportUrl: 'http://www.foxconn.com.cn'
+  - id: 'intel'
+    match: ['Intel']
+    manufacturer: '英特尔（Intel）'
+  - id: 'surface'
+    match: ['Surface']
+    manufacturer: '微软（Microsoft Surface）'
+  - id: 'apple'
+    match: ['Apple']
+    manufacturer: '苹果（Apple）'

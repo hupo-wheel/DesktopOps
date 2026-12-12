@@ -53,11 +53,19 @@ public sealed class OptimizationState
     /// <summary>Dism++ 式系统优化清单选择；null 表示未做任何选择（不注入对应首登命令）。</summary>
     public OptimizeCatalogSelection? CatalogSelection { get; set; }
 
+    /// <summary>是否在首登时注入 OEM 品牌信息与徽标。</summary>
+    public bool OemEnabled { get; set; } = true;
+
+    /// <summary>是否在首登时注入流氓软件免疫占位项。</summary>
+    public bool ImmunityEnabled { get; set; } = true;
+
     /// <summary>清空状态。</summary>
     public void Reset()
     {
         Selection = null;
         CatalogSelection = null;
+        OemEnabled = true;
+        ImmunityEnabled = true;
     }
 }
 

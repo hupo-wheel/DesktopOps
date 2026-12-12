@@ -109,6 +109,8 @@ internal static class OptimizeCommands
     {
         Console.WriteLine("用法：");
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
-        Console.WriteLine("  optimize check --catalog <dismpp-catalog.yaml>");
+        Console.WriteLine("  optimize check --catalog <清单.yaml>");
+        Console.WriteLine("    示例：--catalog manifests/optimize/dismpp-catalog.yaml");
+        Console.WriteLine("          --catalog manifests/optimize/xiaoyuer-catalog.yaml");
     }
 }

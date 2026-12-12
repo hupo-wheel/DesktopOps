@@ -32,6 +32,14 @@ public static partial class OptimizeCatalogLoader
         "", "=", "<", "<=", ">", ">=", "<>"
     };
 
+    /// <summary>command 操作允许调用的可执行文件（仅工具名，由脚本构建器固定到 System32 路径）。</summary>
+    private static readonly HashSet<string> CommandAllowlist = new(StringComparer.Ordinal)
+    {
+        "powercfg", "bcdedit", "schtasks", "net", "dism", "netsh", "sc", "reg", "attrib", "icacls", "takeown"
+    };
+
+    private const int MaxCommandLength = 512;
+
     private const int MaxConditionDepth = 16;
 
     /// <summary>加载清单文件。</summary>
@@ -46,6 +54,53 @@ public static partial class OptimizeCatalogLoader
         }
 
         return Parse(File.ReadAllText(path), Path.GetFileName(path));
+    }
+
+    /// <summary>加载目录下全部 *.yaml 清单（按文件名排序），并校验分组/条目标识跨清单唯一。</summary>
+    /// <param name="directory">manifests/optimize 目录。</param>
+    /// <returns>已校验清单列表（至少一个）。</returns>
+    public static IReadOnlyList<OptimizeCatalog> LoadDirectory(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        if (!Directory.Exists(directory))
+        {
+            throw new OptimizeCatalogException(directory, "清单目录不存在。");
+        }
+
+        var files = Directory.GetFiles(directory, "*.yaml", SearchOption.TopDirectoryOnly);
+        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+        if (files.Length == 0)
+        {
+            throw new OptimizeCatalogException(directory, "清单目录中没有 *.yaml 文件。");
+        }
+
+        var catalogs = new List<OptimizeCatalog>(files.Length);
+        var groupIds = new HashSet<string>(StringComparer.Ordinal);
+        var itemIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var catalog = Load(file);
+            var label = Path.GetFileName(file);
+            foreach (var group in catalog.Groups)
+            {
+                if (!groupIds.Add(group.Id!))
+                {
+                    throw new OptimizeCatalogException(label, "分组 id 与其他清单重复：" + group.Id);
+                }
+
+                foreach (var item in group.Items)
+                {
+                    if (!itemIds.Add(item.Id!))
+                    {
+                        throw new OptimizeCatalogException(label, "条目 id 与其他清单重复：" + item.Id);
+                    }
+                }
+            }
+
+            catalogs.Add(catalog);
+        }
+
+        return catalogs;
     }
 
     /// <summary>解析并校验清单文本。</summary>
@@ -239,6 +294,23 @@ public static partial class OptimizeCatalogLoader
             case "wfpNetworkEvents":
                 Require(operation.Enabled.HasValue, file, operation.Kind + ".enabled 必须显式声明：" + owner);
                 break;
+            case "command":
+            {
+                Require(!string.IsNullOrWhiteSpace(operation.Command), file, "command.command 不能为空：" + owner);
+                RequireNoControlChars(operation.Command, file, "command.command：" + owner);
+                Require(
+                    operation.Command!.Length <= MaxCommandLength,
+                    file,
+                    "command.command 超长（上限 " + MaxCommandLength + " 字符）：" + owner);
+                var tokens = operation.Command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                Require(tokens.Length > 0, file, "command.command 不能为空：" + owner);
+                Require(
+                    CommandAllowlist.Contains(tokens[0].ToLowerInvariant()),
+                    file,
+                    "command 可执行文件不在允许清单：" + owner + "（" + tokens[0] + "）");
+                break;
+            }
+
             default:
                 throw new OptimizeCatalogException(file, $"未知操作类型：{operation.Kind}（{owner}）");
         }

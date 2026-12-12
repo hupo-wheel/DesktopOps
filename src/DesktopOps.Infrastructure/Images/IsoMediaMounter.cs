@@ -84,6 +84,7 @@ public sealed class IsoMediaMounter
     private readonly Func<string, string?> _describePe;
     private readonly Func<string, string?> _describeLegacy;
     private readonly Func<string, ImageOsInfo?> _readOsVersion;
+    private readonly Func<string, string?> _describeEuler;
 
     /// <summary>创建挂载器。</summary>
     /// <param name="processRunner">进程执行器。</param>
@@ -92,13 +93,15 @@ public sealed class IsoMediaMounter
     /// <param name="describePeImage">PE 启动盘探测委托（默认按 EasyU/FirPE 等真实布局识别，便于单测替换）。</param>
     /// <param name="describeLegacyImage">Windows 2000/XP/2003 旧版介质探测委托（默认检查 I386\TXTSETUP.SIF，便于单测替换）。</param>
     /// <param name="readOsVersion">安装映像 Windows 版本读取委托（默认解析 WIM/ESD 头部 XML，便于单测替换）。</param>
+    /// <param name="describeEulerImage">华为欧拉介质探测委托（默认解析 .treeinfo、卷标与 openEuler GPG 标记，便于单测替换）。</param>
     public IsoMediaMounter(
         IProcessRunner processRunner,
         Func<string, string?>? locateImage = null,
         Func<string, string?>? describeLinuxImage = null,
         Func<string, string?>? describePeImage = null,
         Func<string, string?>? describeLegacyImage = null,
-        Func<string, ImageOsInfo?>? readOsVersion = null)
+        Func<string, ImageOsInfo?>? readOsVersion = null,
+        Func<string, string?>? describeEulerImage = null)
     {
         ArgumentNullException.ThrowIfNull(processRunner);
         _processRunner = processRunner;
@@ -108,6 +111,7 @@ public sealed class IsoMediaMounter
         _describePe = describePeImage ?? PeIsoDetector.TryDescribe;
         _describeLegacy = describeLegacyImage ?? LegacySetupDetector.TryDescribe;
         _readOsVersion = readOsVersion ?? WimOsVersionReader.TryRead;
+        _describeEuler = describeEulerImage ?? EulerIsoDetector.TryDescribe;
     }
 
     /// <summary>挂载 ISO 并定位 sources\install.wim 或 sources\install.esd。</summary>
@@ -131,10 +135,18 @@ public sealed class IsoMediaMounter
         if (imagePath is null)
         {
             // 先探测再卸载：各类型线索依赖挂载中的目录结构与卷标。
-            var linux = _describeLinux(driveRoot);
-            var legacy = linux is null ? _describeLegacy(driveRoot) : null;
-            var pe = linux is null && legacy is null ? _describePe(driveRoot) : null;
+            var euler = _describeEuler(driveRoot);
+            var linux = euler is null ? _describeLinux(driveRoot) : null;
+            var legacy = euler is null && linux is null ? _describeLegacy(driveRoot) : null;
+            var pe = euler is null && linux is null && legacy is null ? _describePe(driveRoot) : null;
             await DismountOrIgnoreAsync(fullPath, CancellationToken.None).ConfigureAwait(false);
+            if (euler is not null)
+            {
+                throw new IsoMediaException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"检测到你选择的是华为欧拉系统安装镜像（{euler}）。本工具不支持 Linux，仅支持 Windows 安装镜像（sources\\install.wim 或 sources\\install.esd）。"));
+            }
+
             if (linux is not null)
             {
                 throw new IsoMediaException(string.Create(

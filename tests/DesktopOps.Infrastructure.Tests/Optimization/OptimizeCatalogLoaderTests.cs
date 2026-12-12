@@ -194,6 +194,57 @@ public sealed class OptimizeCatalogLoaderTests
             .Should().Contain(condition => condition.Compare == "N==");
     }
 
+    [Fact]
+    public void Command_Operation_Validates_Allowlist_And_Length()
+    {
+        var valid = Minimal.Replace(
+            "          - kind: 'regWrite'\n            hive: 'HKLM'\n            key: 'Software\\DesktopOpsTest'\n            name: 'Value'\n            type: 'REG_DWORD'\n            data: '1'",
+            "          - kind: 'command'\n            command: 'powercfg -h off'",
+            StringComparison.Ordinal);
+        OptimizeCatalogLoader.Parse(valid, "test.yaml")
+            .Groups[0].Items[0].Operations[0].Command.Should().Be("powercfg -h off");
+
+        ParseFails(
+            valid.Replace("powercfg -h off", "powershell -Command Remove-Item", StringComparison.Ordinal),
+            "不在允许清单");
+        ParseFails(
+            valid.Replace("powercfg -h off", "   ", StringComparison.Ordinal),
+            "command.command 不能为空");
+        ParseFails(
+            valid.Replace("powercfg -h off", "powercfg " + new string('x', 600), StringComparison.Ordinal),
+            "超长");
+    }
+
+    [Fact]
+    public void LoadDirectory_Loads_All_And_Rejects_Duplicates()
+    {
+        var dir = Directory.CreateTempSubdirectory("opt-manifests-");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(dir.FullName, "a.yaml"),
+                Minimal.Replace("id: 'test-catalog'", "id: 'cat-a'", StringComparison.Ordinal));
+            var catalogs = OptimizeCatalogLoader.LoadDirectory(dir.FullName);
+            catalogs.Should().ContainSingle();
+            catalogs[0].Metadata!.Id.Should().Be("cat-a");
+
+            File.WriteAllText(
+                Path.Combine(dir.FullName, "b.yaml"),
+                Minimal.Replace("id: 'test-catalog'", "id: 'cat-b'", StringComparison.Ordinal)
+                    .Replace("id: 'g01'", "id: 'b01'", StringComparison.Ordinal));
+            FluentActions.Invoking(() => OptimizeCatalogLoader.LoadDirectory(dir.FullName))
+                .Should().Throw<OptimizeCatalogException>().WithMessage("*条目 id 与其他清单重复*");
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+
+        FluentActions.Invoking(() => OptimizeCatalogLoader.LoadDirectory(
+                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))))
+            .Should().Throw<OptimizeCatalogException>().WithMessage("*清单目录不存在*");
+    }
+
     private static string FindCatalog()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

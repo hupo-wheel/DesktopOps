@@ -18,7 +18,7 @@
                 Text="第 8 步：系统优化（首登执行）" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="三阶段由 manifests\debloat 清单驱动；另含 Dism++ 式优化大板块（manifests\optimize，源自 Dism++ 开源数据）。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
+                Text="三阶段由 manifests\debloat 清单驱动；另含 Dism++ 式优化大板块（manifests\optimize，源自 Dism++ 开源数据）、电脑品牌厂商自动注入（manifests\oem）与流氓软件免疫（manifests\immunity）。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -228,6 +228,50 @@
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </Expander>
+                </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Visibility="{x:Bind ViewModel.OemPanelVisibility, Mode=OneWay}">
+                    <StackPanel Spacing="10">
+                        <ToggleSwitch
+                            Header="原创工具：电脑品牌厂商自动注入（OEMInformation）"
+                            IsOn="{x:Bind ViewModel.OemEnabled, Mode=TwoWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="首登时读取本机整机/主板厂商与型号（SMBIOS），匹配内置品牌清单后写入 OEMInformation 注册表；仅文字信息 + 可选用户自备位图（assets\oem\&lt;品牌&gt;\logo.bmp），不内置或下载任何厂商版权素材。"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.OemSummaryText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Visibility="{x:Bind ViewModel.ImmunityPanelVisibility, Mode=OneWay}">
+                    <StackPanel Spacing="10">
+                        <ToggleSwitch
+                            Header="原创工具：流氓软件免疫（占位阻断）"
+                            IsOn="{x:Bind ViewModel.ImmunityEnabled, Mode=TwoWay}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="首登时在常见流氓软件安装路径预先创建同名占位项（空目录/空文件，标记隐藏+系统），使安装器无法落地推广内容；不删除任何现有文件，用户主动安装时可选择其他安装路径。清单源自小鱼儿yr工具自带方案。"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.ImmunitySummaryText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
                 </Border>
 
                 <TextBlock

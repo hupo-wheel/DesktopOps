@@ -169,11 +169,22 @@ Opt-Log 'all done'
         OptimizeCatalog catalog,
         OptimizeCatalogSelection selection,
         string stepPrefix)
+        => BuildFirstLogonCommands([catalog], selection, stepPrefix);
+
+    /// <summary>生成首登命令（多清单合并；按命令行长度上限自动分批）；没有任何选择时返回空列表。</summary>
+    /// <param name="catalogs">已校验清单列表。</param>
+    /// <param name="selection">用户选择。</param>
+    /// <param name="stepPrefix">命令描述前缀（如 optimize）。</param>
+    /// <returns>首登命令列表。</returns>
+    public static IReadOnlyList<FirstLogonCommandSpec> BuildFirstLogonCommands(
+        IReadOnlyList<OptimizeCatalog> catalogs,
+        OptimizeCatalogSelection selection,
+        string stepPrefix)
     {
-        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentException.ThrowIfNullOrWhiteSpace(stepPrefix);
-        var blocks = ResolveBlocks(catalog, selection);
+        var blocks = ResolveBlocks(catalogs, selection);
         if (blocks.Count == 0)
         {
             return [];
@@ -202,14 +213,25 @@ Opt-Log 'all done'
         OptimizeCatalog catalog,
         OptimizeCatalogSelection selection,
         string tag)
+        => BuildScript([catalog], selection, tag);
+
+    /// <summary>生成单个不分批的脚本全文（多清单合并；供预览与测试）。</summary>
+    /// <param name="catalogs">已校验清单列表。</param>
+    /// <param name="selection">用户选择。</param>
+    /// <param name="tag">日志标签。</param>
+    /// <returns>PowerShell 脚本全文。</returns>
+    public static string BuildScript(
+        IReadOnlyList<OptimizeCatalog> catalogs,
+        OptimizeCatalogSelection selection,
+        string tag)
     {
-        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
         var builder = new StringBuilder();
         builder.Append(Prelude).Append('\n');
         builder.Append("# tag: ").Append(tag).Append('\n');
-        foreach (var block in ResolveBlocks(catalog, selection))
+        foreach (var block in ResolveBlocks(catalogs, selection))
         {
             builder.Append(RenderBlock(block)).Append('\n');
         }
@@ -219,13 +241,16 @@ Opt-Log 'all done'
     }
 
     private static List<(OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify)> ResolveBlocks(
-        OptimizeCatalog catalog,
+        IReadOnlyList<OptimizeCatalog> catalogs,
         OptimizeCatalogSelection selection)
     {
         var items = new Dictionary<string, OptimizeItem>(StringComparer.Ordinal);
-        foreach (var item in catalog.AllItems())
+        foreach (var catalog in catalogs)
         {
-            items[item.Id!] = item;
+            foreach (var item in catalog.AllItems())
+            {
+                items[item.Id!] = item;
+            }
         }
 
         foreach (var id in selection.EnabledItems)
@@ -250,6 +275,7 @@ Opt-Log 'all done'
         }
 
         var blocks = new List<(OptimizeItem, string?, List<OptimizeOperation>, bool)>();
+        foreach (var catalog in catalogs)
         foreach (var item in catalog.AllItems())
         {
             if (string.Equals(item.Kind, "checkbox", StringComparison.Ordinal)
@@ -387,6 +413,18 @@ Opt-Log 'all done'
                 yield return "& \"$env:SystemRoot\\System32\\netsh.exe\" wfp set options netevents="
                     + (operation.Enabled == true ? "on" : "off") + " | Out-Null";
                 break;
+
+            case "command":
+            {
+                var tokens = operation.Command!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var exe = "$env:SystemRoot\\System32\\" + tokens[0].ToLowerInvariant() + ".exe";
+                var arguments = tokens.Length > 1
+                    ? " " + string.Join(" ", tokens.Skip(1).Select(Ps))
+                    : string.Empty;
+                yield return "& \"" + exe + "\"" + arguments + " 2>&1 | Out-Null";
+                yield return "Opt-Log (" + Ps(operation.Command + " exit=") + " + $LASTEXITCODE)";
+                break;
+            }
 
             default:
                 throw new InvalidOperationException("未知操作类型：" + operation.Kind);

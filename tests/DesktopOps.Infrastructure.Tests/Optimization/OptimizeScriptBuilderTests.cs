@@ -261,6 +261,59 @@ public sealed class OptimizeScriptBuilderTests
         lastScript.Should().Contain("Opt-MaskValue");
     }
 
+    [Fact]
+    public void BuildScript_Renders_Command_Operation()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'cmd', displayName: '命令', description: '命令操作测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '关闭休眠'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'command'
+                        command: 'powercfg -h off'
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "cmd.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("& \"$env:SystemRoot\\System32\\powercfg.exe\" '-h' 'off' 2>&1 | Out-Null");
+        script.Should().Contain("Opt-Log ('powercfg -h off exit=' + $LASTEXITCODE)");
+    }
+
+    [Fact]
+    public void BuildScript_Merges_Multiple_Catalogs()
+    {
+        var second = Fixture.Replace("id: 'fixture'", "id: 'fixture2'", StringComparison.Ordinal)
+            .Replace("'g01'", "'h01'", StringComparison.Ordinal)
+            .Replace("'g01-i01'", "'h01-i01'", StringComparison.Ordinal)
+            .Replace("'g01-i02'", "'h01-i02'", StringComparison.Ordinal)
+            .Replace("'g01-i03'", "'h01-i03'", StringComparison.Ordinal)
+            .Replace("'g01-i04-o01'", "'h01-i04-o01'", StringComparison.Ordinal)
+            .Replace("'g01-i04-o02'", "'h01-i04-o02'", StringComparison.Ordinal)
+            .Replace("'g01-i04'", "'h01-i04'", StringComparison.Ordinal);
+        var catalogA = LoadFixture();
+        var catalogB = OptimizeCatalogLoader.Parse(second, "fixture2.yaml");
+        var selection = new OptimizeCatalogSelection { EnabledItems = ["g01-i01", "h01-i02"] };
+
+        var script = OptimizeScriptBuilder.BuildScript([catalogA, catalogB], selection, "unit");
+        script.Should().Contain("# g01-i01").And.Contain("# h01-i02");
+
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands([catalogA, catalogB], selection, "optimize");
+        commands.Should().ContainSingle();
+        var decoded = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[0].CommandLine[EncodedPrefix.Length..]));
+        decoded.Should().Contain("# g01-i01").And.Contain("# h01-i02");
+    }
+
     private static string FindCatalog()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

@@ -1,0 +1,230 @@
+# DesktopOps 流氓软件免疫清单（来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8 Config\MY.ini）
+# 机制：在下列“流氓软件计划占用的目录路径”创建只读隐藏占位项，使安装器无法创建同名目录，
+#       从而阻止静默安装/推广内容落地；不影响用户主动安装（可选择其他默认安装路径）。
+# 路径中的 %变量% 在目标系统首次登录时展开（%LOCALAPPDATA%Low 展开为 ...\AppData\LocalLow）。
+schemaVersion: 1
+kind: 'immunity.catalog'
+metadata:
+  id: 'xiaoyuer-immunity'
+  displayName: '流氓软件免疫'
+  description: '按小鱼儿yr工具自带方案（73 项）在流氓软件常用安装路径创建只读占位，阻断静默推广安装'
+entries:
+  - id: 'imm-01'
+    name: '2345安全卫士'
+    paths: ['%APPDATA%\2345SoftMgr']
+  - id: 'imm-02'
+    name: '2345浏览器'
+    paths: ['%LOCALAPPDATA%\2345Explorer', '%APPDATA%\Shield_2345Explorer']
+  - id: 'imm-03'
+    name: '2345影视大全'
+    paths: ['%APPDATA%\2345Soft\2345Movie']
+  - id: 'imm-04'
+    name: '2345游戏大厅'
+    paths: ['%APPDATA%\GameHall_2345']
+  - id: 'imm-05'
+    name: '2345看图和2345PDF阅读器'
+    paths: ['%APPDATA%\2345Pic']
+  - id: 'imm-06'
+    name: '2345好压'
+    paths: ['%APPDATA%\HaoZip']
+  - id: 'imm-07'
+    name: '2345桌面'
+    paths: ['%APPDATA%\2345Soft\2345Desktop']
+  - id: 'imm-08'
+    name: '2345王牌拼音输入法'
+    paths: ['%LOCALAPPDATA%Low\2345Pinyin']
+  - id: 'imm-09'
+    name: '快压'
+    paths: ['%APPDATA%\快压']
+  - id: 'imm-10'
+    name: '多顿看图'
+    paths: ['%APPDATA%\DDPhoto']
+  - id: 'imm-11'
+    name: '壁纸助手'
+    paths: ['%LOCALAPPDATA%\bzzhushou', '%APPDATA%\cert']
+  - id: 'imm-12'
+    name: '万象预览'
+    paths: ['%APPDATA%\SmartLook']
+  - id: 'imm-13'
+    name: '小黑记事本'
+    paths: ['%APPDATA%\Heinote']
+  - id: 'imm-14'
+    name: 'ABC看图'
+    paths: ['%APPDATA%\PhotoViewer']
+  - id: 'imm-15'
+    name: '轻捷PDF'
+    paths: ['%APPDATA%\QingJiePdf']
+  - id: 'imm-16'
+    name: '旋风PDF'
+    paths: ['%APPDATA%\WhirlwindPdf']
+  - id: 'imm-17'
+    name: '云上压缩'
+    paths: ['%LOCALAPPDATA%\ZipperCloud']
+  - id: 'imm-18'
+    name: '小象壁纸'
+    paths: ['%APPDATA%\CalfWallpaper']
+  - id: 'imm-19'
+    name: '光速搜索'
+    paths: ['%LOCALAPPDATA%\finder']
+  - id: 'imm-20'
+    name: '小鱼便签'
+    paths: ['%APPDATA%\xiaoyu']
+  - id: 'imm-21'
+    name: '健康小助手'
+    paths: ['%APPDATA%\QYDesktopRest']
+  - id: 'imm-22'
+    name: '桌面日历'
+    paths: ['%APPDATA%\DesktopCal']
+  - id: 'imm-23'
+    name: 'ScreenOCR'
+    paths: ['%APPDATA%\screenocr']
+  - id: 'imm-24'
+    name: 'Cloud压缩'
+    paths: ['%LOCALAPPDATA%\CloudZip']
+  - id: 'imm-25'
+    name: '稿定设计'
+    paths: ['%LOCALAPPDATA%\Programs\gaoding']
+  - id: 'imm-26'
+    name: '好图看看'
+    paths: ['%APPDATA%\HaoTuKanKan']
+  - id: 'imm-27'
+    name: '流氓下载器下载目录1'
+    paths: ['%LOCALAPPDATA%\Temp\gzss', '%LOCALAPPDATA%\Temp\gsxz', '%LOCALAPPDATA%\Temp\data']
+  - id: 'imm-28'
+    name: '蒲公英wifi'
+    paths: ['%APPDATA%\pgysvchost', '%APPDATA%\pguyingretensv']
+  - id: 'imm-29'
+    name: '花样直播'
+    paths: ['%APPDATA%\Tencent\HuaYang']
+  - id: 'imm-30'
+    name: '魔方美图'
+    paths: ['%LOCALAPPDATA%\Rubik Picture']
+  - id: 'imm-31'
+    name: '新记事本'
+    paths: ['%LOCALAPPDATA%\NewNotebook']
+  - id: 'imm-32'
+    name: '裁决战歌'
+    paths: ['%APPDATA%\cjzg', '%APPDATA%\LiteGameBox_cjzg']
+  - id: 'imm-33'
+    name: '云上PDF'
+    paths: ['%LOCALAPPDATA%\iPDF']
+  - id: 'imm-34'
+    name: '4399游戏'
+    paths: ['%LOCALAPPDATA%\4399']
+  - id: 'imm-35'
+    name: '搜狗浏览器'
+    paths: ['%LOCALAPPDATA%\SogouExplorer']
+  - id: 'imm-36'
+    name: '搜狗游戏大厅'
+    paths: ['%LOCALAPPDATA%\SogouGame']
+  - id: 'imm-37'
+    name: '热点新闻'
+    paths: ['%APPDATA%\HotNews']
+  - id: 'imm-38'
+    name: '小新记事本'
+    paths: ['%APPDATA%\xinnote']
+  - id: 'imm-39'
+    name: '畅连WiFi'
+    paths: ['%LOCALAPPDATA%\ChangLianWifi']
+  - id: 'imm-40'
+    name: 'Green压缩'
+    paths: ['%LOCALAPPDATA%\GreenZip']
+  - id: 'imm-41'
+    name: '桌面助手'
+    paths: ['%APPDATA%\Desktoplite']
+  - id: 'imm-42'
+    name: '小美尺码'
+    paths: ['%APPDATA%\SizeAssistant']
+  - id: 'imm-43'
+    name: '风行1'
+    paths: ['%APPDATA%\Avatder', '%APPDATA%\funspeed']
+  - id: 'imm-44'
+    name: '风行2'
+    paths: ['%APPDATA%\Funshion']
+  - id: 'imm-45'
+    name: '微酷PDF'
+    paths: ['%LOCALAPPDATA%\MicroCool']
+  - id: 'imm-46'
+    name: '百图秀'
+    paths: ['%APPDATA%\baitushow']
+  - id: 'imm-47'
+    name: '鲸彩壁纸'
+    paths: ['%APPDATA%\鲸彩壁纸']
+  - id: 'imm-48'
+    name: '万能看图王'
+    paths: ['%APPDATA%\wnpkaisvsfsu']
+  - id: 'imm-49'
+    name: 'miniwifi'
+    paths: ['%APPDATA%\miniwifi']
+  - id: 'imm-50'
+    name: '迷你新闻'
+    paths: ['%APPDATA%\faststart']
+  - id: 'imm-51'
+    name: '蘑菇壁纸'
+    paths: ['%APPDATA%\svapeswhet', '%APPDATA%\personalize']
+  - id: 'imm-52'
+    name: 'YY浏览器'
+    paths: ['%LOCALAPPDATA%\YYExplorer']
+  - id: 'imm-53'
+    name: '梦蓝记事本'
+    paths: ['%APPDATA%\TTnote', '%APPDATA%\kpatent5692']
+  - id: 'imm-54'
+    name: 'Ant压缩'
+    paths: ['%LOCALAPPDATA%\AntZip']
+  - id: 'imm-55'
+    name: 'LiuLiuNotepad'
+    paths: ['%APPDATA%\LiuLiuRes', '%APPDATA%\LiuLiuNotepad']
+  - id: 'imm-56'
+    name: '7654浏览器'
+    paths: ['%APPDATA%\7654Browser']
+  - id: 'imm-57'
+    name: '6789游戏盒子'
+    paths: ['%APPDATA%\6789GameBox']
+  - id: 'imm-58'
+    name: '值购'
+    paths: ['%APPDATA%\zguspdhandel']
+  - id: 'imm-59'
+    name: 'FastSearch'
+    paths: ['%APPDATA%\FastSearch']
+  - id: 'imm-60'
+    name: '雷神压缩'
+    paths: ['%APPDATA%\雷神压缩']
+  - id: 'imm-61'
+    name: '星速看图王'
+    paths: ['%APPDATA%\xsiginerscsvosa']
+  - id: 'imm-62'
+    name: '芝麻输入法'
+    paths: ['%APPDATA%\芝麻输入法']
+  - id: 'imm-63'
+    name: '桌面壁纸'
+    paths: ['%LOCALAPPDATA%\Bizhi']
+  - id: 'imm-64'
+    name: '闪压缩'
+    paths: ['%APPDATA%\ShiningZip']
+  - id: 'imm-65'
+    name: '大象PDF'
+    paths: ['%APPDATA%\elpstho']
+  - id: 'imm-66'
+    name: '金牌电脑管家'
+    paths: ['%APPDATA%\sysoptasst']
+  - id: 'imm-67'
+    name: 'TaoBook'
+    paths: ['%APPDATA%\TaoBook']
+  - id: 'imm-68'
+    name: 'ORC图文识别系统'
+    paths: ['%APPDATA%\TaxOcr']
+  - id: 'imm-69'
+    name: 'zipstonh'
+    paths: ['%APPDATA%\zipstonh']
+  - id: 'imm-70'
+    name: 'kzip'
+    paths: ['%APPDATA%\kzip']
+  - id: 'imm-71'
+    name: '奇客PDF'
+    paths: ['%APPDATA%\tx']
+  - id: 'imm-72'
+    name: '元气PDF'
+    paths: ['%LOCALAPPDATA%\kyqwppdf']
+  - id: 'imm-73'
+    name: '365速看图'
+    paths: ['%APPDATA%\365Data']

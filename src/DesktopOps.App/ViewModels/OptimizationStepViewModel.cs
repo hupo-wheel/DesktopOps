@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
+using DesktopOps.Infrastructure.Immunity;
 using DesktopOps.Infrastructure.Manifests.Debloat;
+using DesktopOps.Infrastructure.Oem;
 using DesktopOps.Infrastructure.Optimization;
 using Microsoft.UI.Xaml;
 
@@ -19,9 +21,12 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
     private readonly WizardSession _session;
     private readonly bool _isWin7Blocked;
     private DebloatManifestSet? _set;
-    private OptimizeCatalog? _catalog;
+    private List<OptimizeCatalog> _catalogs = [];
+    private OemBrandManifest? _oemManifest;
+    private ImmunityCatalog? _immunityCatalog;
     private bool _restoring;
     private bool _catalogRestoring;
+    private bool _oemRestoring;
 
     /// <summary>创建第 8 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -41,6 +46,12 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
         CatalogSearchText = string.Empty;
         CatalogSummaryText = string.Empty;
         CatalogHeaderText = string.Empty;
+        IsOemReady = false;
+        OemEnabled = false;
+        OemSummaryText = string.Empty;
+        IsImmunityReady = false;
+        ImmunityEnabled = false;
+        ImmunitySummaryText = string.Empty;
         Load();
     }
 
@@ -105,6 +116,40 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
     public Visibility CatalogPanelVisibility
         => IsCatalogReady ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>OEM 品牌清单是否加载成功。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OemPanelVisibility))]
+    public partial bool IsOemReady { get; set; }
+
+    /// <summary>OEM 品牌注入总开关；关闭时不注入任何首登命令。</summary>
+    [ObservableProperty]
+    public partial bool OemEnabled { get; set; }
+
+    /// <summary>OEM 注入选择汇总。</summary>
+    [ObservableProperty]
+    public partial string OemSummaryText { get; set; }
+
+    /// <summary>OEM 板块可见性（清单缺失或不可用时整卡隐藏）。</summary>
+    public Visibility OemPanelVisibility
+        => IsOemReady ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>流氓软件免疫清单是否加载成功。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ImmunityPanelVisibility))]
+    public partial bool IsImmunityReady { get; set; }
+
+    /// <summary>流氓软件免疫总开关；关闭时不注入任何首登命令。</summary>
+    [ObservableProperty]
+    public partial bool ImmunityEnabled { get; set; }
+
+    /// <summary>免疫选择汇总。</summary>
+    [ObservableProperty]
+    public partial string ImmunitySummaryText { get; set; }
+
+    /// <summary>免疫板块可见性（清单缺失或不可用时整卡隐藏）。</summary>
+    public Visibility ImmunityPanelVisibility
+        => IsImmunityReady ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>AppX 分组。</summary>
     public ObservableCollection<OptimizationGroupItem> AppxGroupItems { get; } = [];
 
@@ -129,6 +174,10 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
     partial void OnCatalogEnabledChanged(bool value) => SyncCatalogSelection();
 
     partial void OnCatalogSearchTextChanged(string value) => ApplyCatalogFilter();
+
+    partial void OnOemEnabledChanged(bool value) => SyncOemState();
+
+    partial void OnImmunityEnabledChanged(bool value) => SyncImmunityState();
 
     private void Load()
     {
@@ -156,12 +205,19 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
 
         if (!_isWin7Blocked)
         {
+            if (!LoadOem() || !LoadImmunity())
+            {
+                IsReady = false;
+                return;
+            }
+
             RestoreFromSession();
             RestoreCatalogFromSession();
         }
 
         _restoring = false;
         _catalogRestoring = false;
+        _oemRestoring = false;
         IsReady = true;
         SyncSelection();
         SyncCatalogSelection();
@@ -169,13 +225,13 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
 
     private bool LoadCatalog()
     {
-        var path = Path.Combine(
-            AppContext.BaseDirectory, "manifests", "optimize", "dismpp-catalog.yaml");
-        if (!File.Exists(path))
+        var directory = Path.Combine(AppContext.BaseDirectory, "manifests", "optimize");
+        if (!Directory.Exists(directory)
+            || Directory.GetFiles(directory, "*.yaml").Length == 0)
         {
             IsCatalogReady = false;
             ErrorMessage =
-                "未找到系统优化清单 manifests\\optimize\\dismpp-catalog.yaml；请重新部署应用或修复 manifests\\optimize。";
+                "未找到系统优化清单 manifests\\optimize\\*.yaml；请重新部署应用或修复 manifests\\optimize。";
             IsErrorOpen = true;
             CatalogSummaryText = "清单缺失时不生成任何首登命令。";
             return false;
@@ -183,14 +239,14 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
 
         try
         {
-            _catalog = OptimizeCatalogLoader.Load(path);
+            _catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
         }
         catch (OptimizeCatalogException exception)
         {
-            _catalog = null;
+            _catalogs = [];
             IsCatalogReady = false;
             IsReady = false;
-            ErrorMessage = "Dism++ 系统优化清单无效，已禁止继续：" + exception.Message;
+            ErrorMessage = "系统优化清单无效，已禁止继续：" + exception.Message;
             IsErrorOpen = true;
             CatalogSummaryText = "清单无效时不生成任何首登命令；请修复 manifests\\optimize 后重启应用。";
             return false;
@@ -199,6 +255,119 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
         BuildCatalogGroups();
         IsCatalogReady = true;
         return true;
+    }
+
+    private bool LoadOem()
+    {
+        IsOemReady = false;
+        _oemManifest = null;
+        var path = Path.Combine(AppContext.BaseDirectory, "manifests", "oem", "oem-brands.yaml");
+        if (!File.Exists(path))
+        {
+            return true;
+        }
+
+        try
+        {
+            _oemManifest = OemBrandLoader.Load(path);
+        }
+        catch (OemBrandException exception)
+        {
+            ErrorMessage = "OEM 品牌清单无效，已禁止继续：" + exception.Message;
+            IsErrorOpen = true;
+            OemSummaryText = "清单无效时不生成任何首登命令；请修复 manifests\\oem\\oem-brands.yaml 后重启应用。";
+            return false;
+        }
+
+        IsOemReady = true;
+        _oemRestoring = true;
+        OemEnabled = _session.Optimization.OemEnabled;
+        _oemRestoring = false;
+        UpdateOemSummary();
+        return true;
+    }
+
+    private bool LoadImmunity()
+    {
+        IsImmunityReady = false;
+        _immunityCatalog = null;
+        var path = Path.Combine(
+            AppContext.BaseDirectory,
+            "manifests",
+            "immunity",
+            "xiaoyuer-immunity.yaml");
+        if (!File.Exists(path))
+        {
+            return true;
+        }
+
+        try
+        {
+            _immunityCatalog = ImmunityCatalogLoader.Load(path);
+        }
+        catch (ImmunityCatalogException exception)
+        {
+            ErrorMessage = "流氓软件免疫清单无效，已禁止继续：" + exception.Message;
+            IsErrorOpen = true;
+            ImmunitySummaryText = "清单无效时不生成任何首登命令；请修复 manifests\\immunity 后重启应用。";
+            return false;
+        }
+
+        IsImmunityReady = true;
+        _oemRestoring = true;
+        ImmunityEnabled = _session.Optimization.ImmunityEnabled;
+        _oemRestoring = false;
+        UpdateImmunitySummary();
+        return true;
+    }
+
+    private void SyncOemState()
+    {
+        if (_oemRestoring || !IsOemReady)
+        {
+            return;
+        }
+
+        _session.Optimization.OemEnabled = OemEnabled;
+        UpdateOemSummary();
+    }
+
+    private void SyncImmunityState()
+    {
+        if (_oemRestoring || !IsImmunityReady)
+        {
+            return;
+        }
+
+        _session.Optimization.ImmunityEnabled = ImmunityEnabled;
+        UpdateImmunitySummary();
+    }
+
+    private void UpdateOemSummary()
+    {
+        if (_oemManifest is null)
+        {
+            OemSummaryText = string.Empty;
+            return;
+        }
+
+        var count = _oemManifest.Brands.Count;
+        OemSummaryText = OemEnabled
+            ? $"已启用：首登时按本机整机/主板厂商信息匹配内置 {count} 个品牌并写入 OEMInformation；支持用户自备位图 assets\\oem\\<品牌>\\logo.bmp（不下载任何厂商素材）。"
+            : "未启用：不写入任何 OEMInformation。";
+    }
+
+    private void UpdateImmunitySummary()
+    {
+        if (_immunityCatalog is null)
+        {
+            ImmunitySummaryText = string.Empty;
+            return;
+        }
+
+        ImmunitySummaryText = ImmunityEnabled
+            ? $"已启用：首登时对 {_immunityCatalog.Entries.Count} 个软件路径族、共 {_immunityCatalog.PathCount} 个占位路径创建隐藏+系统占位项，不删除任何现有文件。"
+            : "未启用：不创建任何占位项。";
     }
 
     private void BuildGroupItems()
@@ -258,27 +427,32 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
     {
         _catalogRestoring = true;
         var hidden = 0;
-        foreach (var group in _catalog!.Groups)
+        var sources = new List<string>(_catalogs.Count);
+        foreach (var catalog in _catalogs)
         {
-            var vm = new DismppGroupViewModel(
-                group.Id ?? string.Empty,
-                group.Name ?? group.Id ?? "未命名分组");
-            foreach (var item in group.Items)
+            sources.Add(catalog.Metadata?.DisplayName ?? catalog.Metadata?.Id ?? "未命名清单");
+            foreach (var group in catalog.Groups)
             {
-                // 按待安装镜像的系统版本静态过滤：同名但 OS 变体互斥的条目只保留适用的一条。
-                if (OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
-                    == OptimizeApplicability.DoesNotApply)
+                var vm = new DismppGroupViewModel(
+                    group.Id ?? string.Empty,
+                    group.Name ?? group.Id ?? "未命名分组");
+                foreach (var item in group.Items)
                 {
-                    vm.HiddenCount++;
-                    hidden++;
-                    continue;
+                    // 按待安装镜像的系统版本静态过滤：同名但 OS 变体互斥的条目只保留适用的一条。
+                    if (OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
+                        == OptimizeApplicability.DoesNotApply)
+                    {
+                        vm.HiddenCount++;
+                        hidden++;
+                        continue;
+                    }
+
+                    vm.AllItems.Add(CreateCatalogItem(item));
                 }
 
-                vm.AllItems.Add(CreateCatalogItem(item));
+                vm.ApplyFilter(string.Empty);
+                CatalogGroups.Add(vm);
             }
-
-            vm.ApplyFilter(string.Empty);
-            CatalogGroups.Add(vm);
         }
 
         _catalogRestoring = false;
@@ -290,7 +464,7 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
         var hiddenText = hidden > 0
             ? $"已按{imageText}隐藏 {hidden} 项不适用的优化项"
             : $"{imageText}；全部条目均可能适用";
-        CatalogHeaderText = $"{CatalogGroups.Count} 个分组 · {visible} 个条目 · {hiddenText} · 数据源自 Dism++（MIT License）";
+        CatalogHeaderText = $"{CatalogGroups.Count} 个分组 · {visible} 个条目 · {hiddenText} · 数据来源：{string.Join("、", sources)}";
     }
 
     private DismppItemViewModel CreateCatalogItem(OptimizeItem item)
@@ -418,13 +592,13 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
 
     private int CountCatalogOperations(OptimizeCatalogSelection selection)
     {
-        if (_catalog is null)
+        if (_catalogs.Count == 0)
         {
             return 0;
         }
 
         var count = 0;
-        foreach (var item in _catalog.AllItems())
+        foreach (var item in _catalogs.SelectMany(catalog => catalog.AllItems()))
         {
             var id = item.Id ?? string.Empty;
             if (string.Equals(item.Kind, "checkbox", StringComparison.Ordinal)

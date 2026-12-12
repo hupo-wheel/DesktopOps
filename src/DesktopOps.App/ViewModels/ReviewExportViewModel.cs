@@ -8,8 +8,10 @@ using DesktopOps.App.Services;
 using DesktopOps.Core.Registry;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Debloat;
+using DesktopOps.Infrastructure.Immunity;
 using DesktopOps.Infrastructure.Manifests;
 using DesktopOps.Infrastructure.Manifests.Debloat;
+using DesktopOps.Infrastructure.Oem;
 using DesktopOps.Infrastructure.Optimization;
 using DesktopOps.Infrastructure.Processes;
 using DesktopOps.Infrastructure.Registry;
@@ -32,9 +34,11 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private XDocument? _lastDocument;
     private string? _lastFullXml;
     private DebloatManifestSet? _lastDebloatSet;
-    private OptimizeCatalog? _lastCatalog;
+    private List<OptimizeCatalog> _lastCatalogs = [];
     private OptimizeCatalogSelection? _lastCatalogSelection;
     private IReadOnlyList<FirstLogonCommandSpec> _lastCatalogCommands = [];
+    private IReadOnlyList<FirstLogonCommandSpec> _lastOemCommands = [];
+    private IReadOnlyList<FirstLogonCommandSpec> _lastImmunityCommands = [];
 
     [ObservableProperty]
     public partial string PreviewText { get; set; }
@@ -206,12 +210,20 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         var servers = ResolveDnsServers();
         IReadOnlyList<FirstLogonCommandSpec>? debloatCommands;
         IReadOnlyList<FirstLogonCommandSpec> catalogCommands;
+        IReadOnlyList<FirstLogonCommandSpec> oemCommands;
+        IReadOnlyList<FirstLogonCommandSpec> immunityCommands;
         XDocument document;
         try
         {
             debloatCommands = BuildDebloatCommands();
             catalogCommands = BuildCatalogCommands();
-            var firstLogon = MergeFirstLogonCommands(debloatCommands, catalogCommands);
+            oemCommands = BuildOemCommands();
+            immunityCommands = BuildImmunityCommands();
+            var firstLogon = MergeFirstLogonCommands(
+                debloatCommands,
+                catalogCommands,
+                oemCommands,
+                immunityCommands);
             document = UnattendBuilder.Build(
                 new UnattendBuildInput(configuration, servers, firstLogon));
         }
@@ -225,6 +237,18 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         {
             StatusSeverity = InfoBarSeverity.Error;
             StatusMessage = _strings.Format("Review.OptimizeCatalogInvalid", exception.Message);
+            return false;
+        }
+        catch (OemBrandException exception)
+        {
+            StatusSeverity = InfoBarSeverity.Error;
+            StatusMessage = _strings.Format("Review.OemInvalid", exception.Message);
+            return false;
+        }
+        catch (ImmunityCatalogException exception)
+        {
+            StatusSeverity = InfoBarSeverity.Error;
+            StatusMessage = _strings.Format("Review.ImmunityInvalid", exception.Message);
             return false;
         }
         catch (InvalidOperationException exception)
@@ -256,7 +280,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 : _strings.Get(item.ResourceKey) + " - " + item.Detail);
         }
 
-        BuildOptimizationLines(debloatCommands, catalogCommands);
+        BuildOptimizationLines(debloatCommands, catalogCommands, oemCommands, immunityCommands);
 
         StatusSeverity = InfoBarSeverity.Success;
         StatusMessage = _strings.Get("Review.StatusReady");
@@ -326,15 +350,15 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                     CancellationToken.None).ConfigureAwait(true);
             }
 
-            if (_lastCatalog is not null
+            if (_lastCatalogs.Count > 0
                 && _lastCatalogSelection is { IsEmpty: false }
                 && _lastCatalogCommands.Count > 0)
             {
                 var optimizationDirectory = Path.Combine(directory, "optimization");
                 Directory.CreateDirectory(optimizationDirectory);
                 await File.WriteAllTextAsync(
-                    Path.Combine(optimizationDirectory, "dismpp.ps1"),
-                    OptimizeScriptBuilder.BuildScript(_lastCatalog, _lastCatalogSelection, "dismpp"),
+                    Path.Combine(optimizationDirectory, "optimize.ps1"),
+                    OptimizeScriptBuilder.BuildScript(_lastCatalogs, _lastCatalogSelection, "optimize"),
                     new UTF8Encoding(false),
                     CancellationToken.None).ConfigureAwait(true);
             }
@@ -524,7 +548,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     private IReadOnlyList<FirstLogonCommandSpec> BuildCatalogCommands()
     {
-        _lastCatalog = null;
+        _lastCatalogs = [];
         _lastCatalogSelection = null;
         _lastCatalogCommands = [];
         if (_session.ImageOs?.IsWin7 == true)
@@ -538,30 +562,78 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             return [];
         }
 
-        var path = Path.Combine(AppContext.BaseDirectory, "manifests", "optimize", "dismpp-catalog.yaml");
-        if (!File.Exists(path))
+        var directory = Path.Combine(AppContext.BaseDirectory, "manifests", "optimize");
+        if (!Directory.Exists(directory))
         {
             return [];
         }
 
-        var catalog = OptimizeCatalogLoader.Load(path);
-        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalog, selection, "dismpp");
-        _lastCatalog = catalog;
+        var catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalogs, selection, "optimize");
+        _lastCatalogs = catalogs;
         _lastCatalogSelection = selection;
         _lastCatalogCommands = commands;
         return commands;
     }
 
+    private IReadOnlyList<FirstLogonCommandSpec> BuildOemCommands()
+    {
+        _lastOemCommands = [];
+        if (_session.ImageOs?.IsWin7 == true || !_session.Optimization.OemEnabled)
+        {
+            return [];
+        }
+
+        var manifestPath = Path.Combine(AppContext.BaseDirectory, "manifests", "oem", "oem-brands.yaml");
+        if (!File.Exists(manifestPath))
+        {
+            return [];
+        }
+
+        var manifest = OemBrandLoader.Load(manifestPath);
+        var assetsDirectory = Path.Combine(AppContext.BaseDirectory, "assets", "oem");
+        var commands = OemScriptBuilder.BuildFirstLogonCommands(manifest, assetsDirectory, "oem");
+        _lastOemCommands = commands;
+        return commands;
+    }
+
+    private IReadOnlyList<FirstLogonCommandSpec> BuildImmunityCommands()
+    {
+        _lastImmunityCommands = [];
+        if (_session.ImageOs?.IsWin7 == true || !_session.Optimization.ImmunityEnabled)
+        {
+            return [];
+        }
+
+        var manifestPath = Path.Combine(
+            AppContext.BaseDirectory, "manifests", "immunity", "xiaoyuer-immunity.yaml");
+        if (!File.Exists(manifestPath))
+        {
+            return [];
+        }
+
+        var catalog = ImmunityCatalogLoader.Load(manifestPath);
+        var commands = ImmunityScriptBuilder.BuildFirstLogonCommands(catalog, "immunity");
+        _lastImmunityCommands = commands;
+        return commands;
+    }
+
     private static IReadOnlyList<FirstLogonCommandSpec>? MergeFirstLogonCommands(
         IReadOnlyList<FirstLogonCommandSpec>? debloatCommands,
-        IReadOnlyList<FirstLogonCommandSpec> catalogCommands)
+        IReadOnlyList<FirstLogonCommandSpec> catalogCommands,
+        IReadOnlyList<FirstLogonCommandSpec> oemCommands,
+        IReadOnlyList<FirstLogonCommandSpec> immunityCommands)
     {
-        if (catalogCommands.Count == 0)
+        if (catalogCommands.Count == 0 && oemCommands.Count == 0 && immunityCommands.Count == 0)
         {
             return debloatCommands;
         }
 
-        var merged = new List<FirstLogonCommandSpec>(catalogCommands);
+        var merged = new List<FirstLogonCommandSpec>(
+            catalogCommands.Count + oemCommands.Count + immunityCommands.Count);
+        merged.AddRange(oemCommands);
+        merged.AddRange(immunityCommands);
+        merged.AddRange(catalogCommands);
         if (debloatCommands is not null)
         {
             merged.AddRange(debloatCommands);
@@ -572,7 +644,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     private void BuildOptimizationLines(
         IReadOnlyList<FirstLogonCommandSpec>? debloatCommands,
-        IReadOnlyList<FirstLogonCommandSpec> catalogCommands)
+        IReadOnlyList<FirstLogonCommandSpec> catalogCommands,
+        IReadOnlyList<FirstLogonCommandSpec> oemCommands,
+        IReadOnlyList<FirstLogonCommandSpec> immunityCommands)
     {
         OptimizationLines.Clear();
         if (debloatCommands is { Count: > 0 })
@@ -587,6 +661,16 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 catalogSelection.EnabledItems.Count,
                 catalogSelection.ComboOptions.Count,
                 catalogCommands.Count));
+        }
+
+        if (oemCommands.Count > 0)
+        {
+            OptimizationLines.Add(_strings.Format("Review.OemPlan", oemCommands.Count));
+        }
+
+        if (immunityCommands.Count > 0)
+        {
+            OptimizationLines.Add(_strings.Format("Review.ImmunityPlan", immunityCommands.Count));
         }
 
         IReadOnlyList<DebloatPhaseScript> phases = _lastDebloatSet is null

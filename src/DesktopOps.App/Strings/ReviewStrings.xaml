@@ -46,6 +46,10 @@
     <x:String x:Key="Review.DebloatInvalid">debloat 清单无效：{Message}</x:String>
     <x:String x:Key="Review.DismppPlan">Dism++ 优化：{Items} 个复选项、{Combos} 个组合项（{Commands} 条首登命令）</x:String>
     <x:String x:Key="Review.OptimizeCatalogInvalid">系统优化清单无效：{Message}</x:String>
+    <x:String x:Key="Review.OemPlan">OEM 品牌注入：{Count} 条首登命令（SMBIOS 匹配 → OEMInformation，可含自备位图）</x:String>
+    <x:String x:Key="Review.OemInvalid">OEM 品牌清单无效：{Message}</x:String>
+    <x:String x:Key="Review.ImmunityPlan">流氓软件免疫：{Count} 条首登命令（在常用安装路径创建只读隐藏占位，不删除任何现有文件）</x:String>
+    <x:String x:Key="Review.ImmunityInvalid">流氓软件免疫清单无效：{Message}</x:String>
     <x:String x:Key="Review.UnattendCard">unattend 配置</x:String>
     <x:String x:Key="Review.DeployPlanCard">部署计划（本机安装流程）</x:String>
     <x:String x:Key="Review.OptimizeCard">优化计划（首登执行）</x:String>
