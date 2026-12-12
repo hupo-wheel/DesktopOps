@@ -978,7 +978,14 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 new[] { item.Warning is null ? null : "警告：" + item.Warning.Trim(),
                         item.Note is null ? null : "备注：" + item.Note.Trim() }
                     .Where(line => !string.IsNullOrEmpty(line)));
-            var badge = isCombo ? $"组合 {item.Options.Count} 选项" : $"{item.Operations.Count} 项操作";
+            var mapped = isCombo
+                ? gpoMap is not null
+                    && item.Options.Any(option => option.Operations.Count > 0
+                        && gpoMap.Resolve(option.Operations).AppliedEntries.Count > 0)
+                : gpoMap?.Resolve(item.Operations).AppliedEntries.Count > 0;
+            var badge = isCombo
+                ? mapped ? $"组合 {item.Options.Count} 选项 · 含组策略" : $"组合 {item.Options.Count} 选项"
+                : mapped ? $"{item.Operations.Count} 项操作 · 含组策略" : $"{item.Operations.Count} 项操作";
             var vm = new OptimizeItemViewModel(
                 item.Id ?? string.Empty,
                 item.Name ?? item.Id ?? "未命名条目",
@@ -1024,7 +1031,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         var lines = new List<string>
         {
             resolution is { AppliedEntries.Count: > 0 }
-                ? $"实际写入 {effective.Count} 项操作（由 {operations.Count} 项合并，其余改用组策略）"
+                ? $"实际写入 {effective.Count} 项操作（其中 {resolution.MappedPolicies.Count} 项旧注册表写法已改用组策略）"
                 : $"实际写入 {effective.Count} 项操作"
         };
         if (resolution is { AppliedEntries.Count: > 0 })

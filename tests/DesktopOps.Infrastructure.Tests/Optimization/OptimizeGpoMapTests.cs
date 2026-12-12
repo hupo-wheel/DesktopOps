@@ -169,7 +169,8 @@ public sealed class OptimizeGpoMapTests
         var catalogs = OptimizeCatalogLoader.LoadDirectory(Path.GetDirectoryName(Path.GetDirectoryName(path))!);
         var applied = new HashSet<string>(StringComparer.Ordinal);
         foreach (var operation in catalogs.SelectMany(catalog => catalog.AllItems())
-                     .SelectMany(item => item.Operations))
+                     .SelectMany(item => item.Operations
+                         .Concat(item.Options.SelectMany(option => option.Operations))))
         {
             var entry = map.FindEntry(operation);
             if (entry is not null)

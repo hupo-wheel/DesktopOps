@@ -3,8 +3,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="Optimize.Title">系统优化（首登执行）</x:String>
-    <x:String x:Key="Optimize.Description">按阶段选择首次登录时执行的清理与优化：AppX 清理、注册表与计划任务、Defender 停用、原创工具。勾选随向导保存；优化命令在首登时执行，失败不会阻止进入桌面。Windows 7 镜像不支持系统优化。</x:String>
-    <x:String x:Key="Optimize.ModeTip">信息密度：新手仅显示名称与影响范围；专家显示说明、注册表键名、服务名与执行细节。</x:String>
+    <x:String x:Key="Optimize.Description">按阶段选择首次登录时执行的清理与优化：AppX 清理、组策略与注册表、计划任务、Defender 停用、原创工具。存在组策略等价项的设置写入策略键，勾选错误可在 gpedit.msc 改回“未配置”还原；其余条目仍为注册表写入，专家明细给出对应还原命令。勾选随向导保存；优化命令在首登时执行，失败不会阻止进入桌面。Windows 7 镜像不支持系统优化。</x:String>
+    <x:String x:Key="Optimize.ModeTip">信息密度：新手仅显示名称与影响范围；专家显示说明、组策略/注册表键名、服务名、执行细节与还原方式。</x:String>
     <x:String x:Key="Optimize.SearchPlaceholder">搜索优化项（名称 / 键名 / 服务名）</x:String>
     <x:String x:Key="Optimize.Reset">恢复默认</x:String>
     <x:String x:Key="Optimize.Reset.Title">恢复默认选择？</x:String>
