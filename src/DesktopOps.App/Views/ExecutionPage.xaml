@@ -3,11 +3,16 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:DesktopOps.App.ViewModels">
-    <ScrollViewer Padding="32">
-        <StackPanel
-            MaxWidth="1000"
-            HorizontalAlignment="Center"
-            Spacing="20">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer Padding="32">
+            <StackPanel
+                MaxWidth="1000"
+                HorizontalAlignment="Center"
+                Spacing="20">
             <StackPanel Spacing="4">
                 <TextBlock
                     Style="{StaticResource TitleTextBlockStyle}"
@@ -99,6 +104,18 @@
                 Message="镜像与驱动清单、部署与回滚尚未接入；本阶段只做镜像来源、校验与索引选择。"
                 Severity="Informational"
                 Title="当前阶段边界" />
-        </StackPanel>
-    </ScrollViewer>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Button
+            Grid.Row="1"
+            Margin="0,0,32,24"
+            Padding="28,8"
+            HorizontalAlignment="Right"
+            AutomationProperties.AutomationId="StartDeployButton"
+            Click="OnStartDeployClick"
+            Content="开始部署"
+            IsEnabled="{x:Bind ViewModel.DeployReady, Mode=OneWay}"
+            Style="{StaticResource AccentButtonStyle}" />
+    </Grid>
 </Page>

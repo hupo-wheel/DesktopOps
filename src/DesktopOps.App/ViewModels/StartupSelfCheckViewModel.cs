@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DesktopOps.Core.Logging;
@@ -17,6 +18,7 @@ public sealed partial class StartupSelfCheckViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotRunning))]
     [NotifyPropertyChangedFor(nameof(ProgressVisibility))]
+    [NotifyPropertyChangedFor(nameof(DeployReady))]
     public partial bool IsRunning { get; set; }
 
     [ObservableProperty]
@@ -51,6 +53,9 @@ public sealed partial class StartupSelfCheckViewModel : ObservableObject
 
     /// <summary>进度环可见性。</summary>
     public Visibility ProgressVisibility => IsRunning ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>是否满足进入部署的条件（自检完成且无失败项）。</summary>
+    public bool DeployReady => !IsRunning && Items.All(item => item.Severity != SelfCheckSeverity.Fail);
 
     /// <summary>执行自检；并发调用会被忽略。</summary>
     /// <returns>执行任务。</returns>
@@ -113,6 +118,7 @@ public sealed partial class StartupSelfCheckViewModel : ObservableObject
         finally
         {
             IsRunning = false;
+            OnPropertyChanged(nameof(DeployReady));
         }
     }
 

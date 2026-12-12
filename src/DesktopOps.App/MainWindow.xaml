@@ -125,7 +125,13 @@
             <Frame
                 x:Name="ContentFrame"
                 Grid.Column="1"
-                IsNavigationStackEnabled="False" />
+                IsNavigationStackEnabled="False">
+                <Frame.ContentTransitions>
+                    <TransitionCollection>
+                        <NavigationThemeTransition />
+                    </TransitionCollection>
+                </Frame.ContentTransitions>
+            </Frame>
         </Grid>
     </Grid>
 </Window>

@@ -16,4 +16,9 @@ public sealed partial class ExecutionPage : Page
 
     /// <summary>启动自检显示模型。</summary>
     public StartupSelfCheckViewModel ViewModel { get; }
+
+    private void OnStartDeployClick(object sender, RoutedEventArgs e)
+    {
+        Frame.Navigate(typeof(WizardPage));
+    }
 }
