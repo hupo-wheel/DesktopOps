@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using DesktopOps.App.ViewModels;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -85,6 +86,13 @@ public sealed partial class OptimizeGroupCard : UserControl
         typeof(IEnumerable<OptimizeItemViewModel>),
         typeof(OptimizeGroupCard),
         new PropertyMetadata(null, OnItemsSourceChanged));
+
+    /// <summary>分类小节集合（非空时按分类分节展示，忽略条目集合的平铺）。</summary>
+    public static readonly DependencyProperty SectionsSourceProperty = DependencyProperty.Register(
+        nameof(SectionsSource),
+        typeof(IEnumerable<OptimizeCategorySectionViewModel>),
+        typeof(OptimizeGroupCard),
+        new PropertyMetadata(null, OnSectionsSourceChanged));
 
     /// <summary>可选标题模板覆盖。</summary>
     public static readonly DependencyProperty HeaderTemplateProperty = DependencyProperty.Register(
@@ -192,6 +200,15 @@ public sealed partial class OptimizeGroupCard : UserControl
         set => SetValue(ItemsSourceProperty, value);
     }
 
+    /// <summary>分类小节集合（非空时按分类分节展示）。</summary>
+    public IEnumerable<OptimizeCategorySectionViewModel>? SectionsSource
+    {
+        get => (IEnumerable<OptimizeCategorySectionViewModel>?)GetValue(SectionsSourceProperty);
+        set => SetValue(SectionsSourceProperty, value);
+    }
+
+    private bool HasSections => SectionsSource?.Any() == true;
+
     /// <summary>可选标题模板覆盖。</summary>
     public DataTemplate? HeaderTemplate
     {
@@ -252,9 +269,17 @@ public sealed partial class OptimizeGroupCard : UserControl
 
     private static void OnItemsSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is OptimizeGroupCard card && card._isLoaded && card.IsExpanded)
+        if (d is OptimizeGroupCard card && card._isLoaded && card.IsExpanded && !card.HasSections)
         {
             card.ItemsHost.ItemsSource = card.ItemsSource;
+        }
+    }
+
+    private static void OnSectionsSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is OptimizeGroupCard card && card._isLoaded && card.IsExpanded)
+        {
+            card.ApplyExpandedState(animate: false);
         }
     }
 
@@ -334,36 +359,64 @@ public sealed partial class OptimizeGroupCard : UserControl
     {
         ApplySeverity();
         UpdateChevron(animate);
+        var useSections = HasSections;
+        var host = useSections ? (FrameworkElement)SectionsHost : ItemsHost;
         if (IsExpanded)
         {
-            ItemsHost.Visibility = Visibility.Visible;
-            ItemsHost.ItemsSource = ItemsSource;
+            ApplyHostVisibility(useSections);
             if (animate)
             {
-                StartFade(1d, null);
+                StartFade(host, 1d, null);
             }
             else
             {
-                ItemsHost.Opacity = 1d;
+                host.Opacity = 1d;
             }
         }
         else if (animate)
         {
-            StartFade(0d, () =>
+            StartFade(host, 0d, () =>
             {
                 if (!IsExpanded)
                 {
-                    ItemsHost.ItemsSource = null;
-                    ItemsHost.Visibility = Visibility.Collapsed;
+                    ResetHosts();
                 }
             });
         }
         else
         {
-            ItemsHost.ItemsSource = null;
-            ItemsHost.Opacity = 0d;
-            ItemsHost.Visibility = Visibility.Collapsed;
+            ResetHosts();
         }
+    }
+
+    private void ApplyHostVisibility(bool useSections)
+    {
+        if (useSections)
+        {
+            SectionsHost.ItemsSource = SectionsSource;
+            SectionsHost.Visibility = Visibility.Visible;
+            ItemsHost.ItemsSource = null;
+            ItemsHost.Visibility = Visibility.Collapsed;
+            ItemsHost.Opacity = 0d;
+        }
+        else
+        {
+            ItemsHost.ItemsSource = ItemsSource;
+            ItemsHost.Visibility = Visibility.Visible;
+            SectionsHost.ItemsSource = null;
+            SectionsHost.Visibility = Visibility.Collapsed;
+            SectionsHost.Opacity = 0d;
+        }
+    }
+
+    private void ResetHosts()
+    {
+        ItemsHost.ItemsSource = null;
+        ItemsHost.Opacity = 0d;
+        ItemsHost.Visibility = Visibility.Collapsed;
+        SectionsHost.ItemsSource = null;
+        SectionsHost.Opacity = 0d;
+        SectionsHost.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateChevron(bool animate)
@@ -389,7 +442,7 @@ public sealed partial class OptimizeGroupCard : UserControl
         _chevronStoryboard.Begin();
     }
 
-    private void StartFade(double to, Action? onCompleted)
+    private void StartFade(FrameworkElement target, double to, Action? onCompleted)
     {
         var animation = new DoubleAnimation
         {
@@ -397,7 +450,7 @@ public sealed partial class OptimizeGroupCard : UserControl
             Duration = AnimationDuration,
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
-        Storyboard.SetTarget(animation, ItemsHost);
+        Storyboard.SetTarget(animation, target);
         Storyboard.SetTargetProperty(animation, "Opacity");
         _fadeStoryboard?.Stop();
         _fadeStoryboard = new Storyboard();

@@ -875,7 +875,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-1-22'
-        name: '全面禁止系统更新'
+        name: '禁止全部系统更新'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -1305,7 +1305,7 @@ groups:
             type: 'REG_SZ'
             data: 'C:\Users\DESKTO~1\AppData\Local\Temp\nettemp.inf'
       - id: 'xy-1-32'
-        name: '启动时禁止更新组策略'
+        name: '禁止启动时更新组策略'
         kind: 'checkbox'
         note: '源数据中 265 个操作因类型不支持已省略'
         operations:
@@ -7232,7 +7232,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000003'
       - id: 'xy-1-39'
-        name: '网络连接设置按流量计费'
+        name: '将网络连接设为按流量计费'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7590,7 +7590,7 @@ groups:
     name: '网络和IE及Edge相关优化'
     items:
       - id: 'xy-6-2'
-        name: 'IE自动激活新加载项'
+        name: '自动激活 IE 新加载项'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7606,7 +7606,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-3'
-        name: 'IE禁止加载项性能通知'
+        name: '禁止 IE 加载项性能通知'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7628,7 +7628,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-4'
-        name: 'IE禁止建议网站'
+        name: '禁止 IE 建议网站'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7656,7 +7656,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-6-5'
-        name: 'IE阻止首次运行向导'
+        name: '阻止 IE 首次运行向导'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7690,7 +7690,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-6'
-        name: 'IE阻止和删除网页快讯'
+        name: '阻止并删除 IE 网页快讯'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7734,7 +7734,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-6-9'
-        name: 'IE关闭自动更新'
+        name: '关闭 IE 自动更新'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7744,7 +7744,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-10'
-        name: 'IE隐藏笑脸反馈'
+        name: '隐藏 IE 笑脸反馈'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7754,7 +7754,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-11'
-        name: 'IE关闭多个选项卡不提示'
+        name: '关闭 IE 多选项卡关闭提示'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7764,7 +7764,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-6-12'
-        name: 'IE始终切换到新选项卡'
+        name: '始终切换到 IE 新选项卡'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7774,7 +7774,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-13'
-        name: 'IE启用表单自动完成功能'
+        name: '启用 IE 表单自动完成'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7784,7 +7784,7 @@ groups:
             type: 'REG_SZ'
             data: 'yes'
       - id: 'xy-6-14'
-        name: 'IE同时下载数提高到10'
+        name: '将 IE 同时下载数提高到 10'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7800,7 +7800,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x0000000A'
       - id: 'xy-6-15'
-        name: 'IE在新选项卡打开弹窗'
+        name: '在 IE 新选项卡中打开弹窗'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7826,7 +7826,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-6-17'
-        name: 'IE网页历史记录改为3天'
+        name: '将 IE 网页历史记录改为 3 天'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7978,7 +7978,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-6-30'
-        name: 'IE显示菜单栏'
+        name: '显示 IE 菜单栏'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7988,7 +7988,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-31'
-        name: 'IE显示收藏夹栏'
+        name: '显示 IE 收藏夹栏'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -7998,7 +7998,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-32'
-        name: 'IE显示状态栏'
+        name: '显示 IE 状态栏'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8008,7 +8008,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-6-33'
-        name: 'IE单独一行显示标签'
+        name: '在 IE 中单独一行显示标签'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8037,7 +8037,7 @@ groups:
     name: '系统自带各种软件相关优化'
     items:
       - id: 'xy-7-1'
-        name: '记事本自动换行'
+        name: '启用记事本自动换行'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8073,7 +8073,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-7-4'
-        name: 'WMP不显示首用对话框'
+        name: '关闭 WMP 首次使用对话框'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8255,7 +8255,7 @@ groups:
             type: 'REG_SZ'
             data: 'RSWOP.icm'
       - id: 'xy-7-12'
-        name: '记事本显示状态栏'
+        name: '启用记事本状态栏'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8571,7 +8571,7 @@ groups:
     name: '其他优化'
     items:
       - id: 'xy-8-1'
-        name: '电源高性能优化'
+        name: '启用高性能电源计划'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8623,7 +8623,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-8-2'
-        name: '禁止应用商店查找关联'
+        name: '禁止应用商店查找关联应用'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8639,7 +8639,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-8-3'
-        name: '禁止锁屏时聚焦推广'
+        name: '禁止锁屏聚焦推广'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8649,7 +8649,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-8-4'
-        name: '开机默认开启小键盘'
+        name: '登录时启用小键盘'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8671,7 +8671,7 @@ groups:
             type: 'REG_SZ'
             data: '80000002'
       - id: 'xy-8-5'
-        name: '回收站显示删前确认对话框'
+        name: '启用回收站删除确认对话框'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8681,7 +8681,7 @@ groups:
             type: 'REG_BINARY'
             data: '240000003820000000000000000000000000000001000000130000000000000062000000'
       - id: 'xy-8-6'
-        name: '禁止蓝屏时自动重启'
+        name: '禁止蓝屏自动重启'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8714,7 +8714,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-8-10'
-        name: '禁用按5次Shift粘连提示'
+        name: '禁用五次 Shift 粘滞键提示'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8724,7 +8724,7 @@ groups:
             type: 'REG_SZ'
             data: '506'
       - id: 'xy-8-11'
-        name: '不显示锁屏界面'
+        name: '关闭锁屏界面'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8740,7 +8740,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-8-12'
-        name: '不显示首次登陆动画'
+        name: '关闭首次登录动画'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8756,7 +8756,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000000'
       - id: 'xy-8-13'
-        name: '微软拼音默认为英文输入'
+        name: '设置微软拼音默认为英文输入'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8766,7 +8766,7 @@ groups:
             type: 'REG_DWORD'
             data: '0x00000001'
       - id: 'xy-8-15'
-        name: '升级WIN11绕过TPM2.0'
+        name: '绕过 TPM 2.0 检测升级 Windows 11'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
@@ -8824,7 +8824,7 @@ groups:
             service: 'Winmgmt'
             startType: 3
       - id: 'xy-8-17'
-        name: 'Office非正版横幅弹窗修复'
+        name: '关闭 Office 非正版横幅弹窗'
         kind: 'checkbox'
         warning: '目标值为 HKLM\SYSTEM\WPA 受保护区（默认值无名称）。首次写入成功后，该值会被系统许可保护锁定，再次执行会被拒绝（首登日志中该项记为失败）；若回读值与预期数据一致，说明修复已生效，可忽略该失败。'
         note: '恢复：删除 SYSTEM\WPA\8DEC0AF1-0341-4b93-85CD-72606C2DF94C-7P-25 键（需取得所有权）。'
@@ -8836,7 +8836,7 @@ groups:
             type: 'REG_BINARY'
             data: '8CD7B4E0ACFBE3C599743FE365DF07CE34E0A0F3DC65AD34A462D81D0882AF380FF692C4EF520845CF7C7769C8BAB9E432FC426ABA07451036F1BE47B2AF4FFC'
       - id: 'xy-8-20'
-        name: '禁用WIN键'
+        name: '禁用 Win 键'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'

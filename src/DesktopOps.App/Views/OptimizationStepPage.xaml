@@ -138,6 +138,7 @@
                                 ItemsSource="{x:Bind VisibleItems}"
                                 MatchText="{x:Bind MatchText, Mode=OneWay}"
                                 Opacity="{x:Bind SearchOpacity, Mode=OneWay}"
+                                SectionsSource="{x:Bind Sections}"
                                 Severity="{x:Bind Severity}"
                                 SubHeader="{x:Bind SubHeader}"
                                 Summary="{x:Bind SelectionText, Mode=OneWay}"

@@ -52,6 +52,12 @@
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind Impact}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind BeginnerImpactVisibility, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{x:Bind Description}"
                         TextWrapping="Wrap"
                         Visibility="{x:Bind DetailVisibility, Mode=OneWay}" />
@@ -76,6 +82,44 @@
                         Text="{x:Bind ImpactBadge}" />
                 </Border>
             </Grid>
+        </DataTemplate>
+
+        <!-- 分类小节：小节标题 + 计数 + 分隔线，下挂该分类的条目网格（阶段 2）。 -->
+        <DataTemplate x:Key="CategorySectionTemplate" x:DataType="vm:OptimizeCategorySectionViewModel">
+            <StackPanel
+                Margin="0,2,0,10"
+                Spacing="2"
+                Visibility="{x:Bind SectionVisibility, Mode=OneWay}">
+                <Grid Margin="8,0,8,3" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Style="{StaticResource OptimizeCategoryHeaderTextStyle}"
+                        Text="{x:Bind Header}"
+                        TextWrapping="Wrap" />
+                    <Rectangle
+                        Grid.Column="1"
+                        Height="1"
+                        VerticalAlignment="Center"
+                        Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                    <TextBlock
+                        Grid.Column="2"
+                        Style="{StaticResource OptimizeMetaTextStyle}"
+                        Text="{x:Bind Summary, Mode=OneWay}" />
+                </Grid>
+                <ItemsRepeater ItemTemplate="{StaticResource CheckItemTemplate}" ItemsSource="{x:Bind VisibleItems}">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout
+                            ItemsStretch="Fill"
+                            MinColumnSpacing="6"
+                            MinItemWidth="380"
+                            MinRowSpacing="2" />
+                    </ItemsRepeater.Layout>
+                </ItemsRepeater>
+            </StackPanel>
         </DataTemplate>
 
         <!-- 原创工具条目模板：右侧开关，整行可点击。 -->
@@ -107,6 +151,12 @@
                         Style="{StaticResource OptimizeItemNameTextStyle}"
                         Text="{x:Bind DisplayName}"
                         TextWrapping="Wrap" />
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind Impact}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind BeginnerImpactVisibility, Mode=OneWay}" />
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -262,6 +312,13 @@
                     Message="{x:Bind WarningText, Mode=OneWay}"
                     Severity="Warning"
                     Title="{StaticResource Optimize.WarningTitle}"
+                    Visibility="Collapsed" />
+
+                <ItemsControl
+                    x:Name="SectionsHost"
+                    Margin="10,0,10,8"
+                    ItemTemplate="{StaticResource CategorySectionTemplate}"
+                    Opacity="0"
                     Visibility="Collapsed" />
 
                 <ItemsRepeater

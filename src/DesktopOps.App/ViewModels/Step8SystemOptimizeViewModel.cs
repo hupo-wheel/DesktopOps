@@ -20,7 +20,7 @@ public enum OptimizePhase
     /// <summary>阶段 2：系统优化（注册表与计划任务）。</summary>
     System,
 
-    /// <summary>阶段 3：Defender 停用与安全策略。</summary>
+    /// <summary>阶段 3：安全与服务优化（含 Defender 停用）。</summary>
     Defender,
 
     /// <summary>阶段 4：原创工具（OEM 品牌注入、流氓软件免疫）。</summary>
@@ -103,6 +103,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     private OemBrandManifest? _oemManifest;
     private ImmunityCatalog? _immunityCatalog;
     private OptimizeGpoMap? _gpoMap;
+    private IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? _itemOverrides;
     private bool _suppressSync;
 
     /// <summary>创建第 8 步显示模型。</summary>
@@ -317,11 +318,13 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _catalogs.Clear();
             _catalogs.AddRange(OptimizeCatalogLoader.LoadDirectory(directory));
             _gpoMap = OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory);
+            _itemOverrides = LoadItemOverrides();
         }
         catch (OptimizeCatalogException exception)
         {
             _catalogs.Clear();
-            ErrorMessage = "系统优化清单或组策略映射无效，已禁止继续：" + exception.Message;
+            _itemOverrides = null;
+            ErrorMessage = "系统优化清单、组策略映射或条目显示覆盖无效，已禁止继续：" + exception.Message;
             IsErrorOpen = true;
             SummaryText = NoSelectionSummary;
             return false;
@@ -353,6 +356,29 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
         CatalogSourcesDetail = string.Join("\n", lines);
         return true;
+    }
+
+    private Dictionary<string, OptimizeItemOverrideEntry> LoadItemOverrides()
+    {
+        var map = OptimizeItemOverrideMap.LoadDefault(AppContext.BaseDirectory);
+        var known = _catalogs
+            .SelectMany(catalog => catalog.AllItems())
+            .Select(item => item.Id!)
+            .ToHashSet(StringComparer.Ordinal);
+        var result = new Dictionary<string, OptimizeItemOverrideEntry>(StringComparer.Ordinal);
+        foreach (var entry in map.Entries)
+        {
+            if (!known.Contains(entry.Id!))
+            {
+                throw new OptimizeCatalogException(
+                    "item-overrides.yaml",
+                    "覆盖条目 id 不在任何清单中：" + entry.Id);
+            }
+
+            result.Add(entry.Id!, entry);
+        }
+
+        return result;
     }
 
     private bool LoadOem()
@@ -408,7 +434,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     private void BuildGroups()
     {
         var legacy = new LegacyOptimizeConfig(_set!, _catalogs, _oemManifest, _immunityCatalog, _session.ImageOs);
-        foreach (var group in NormalizeToGroups(legacy, _gpoMap))
+        foreach (var group in NormalizeToGroups(legacy, _gpoMap, _itemOverrides))
         {
             group.SelectionChanged = OnGroupSelectionChanged;
             Groups.Add(group);
@@ -679,9 +705,11 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     /// <summary>把旧版五段配置归一为阶段分组。</summary>
     /// <param name="legacy">旧版配置。</param>
     /// <param name="gpoMap">组策略等价映射（用于专家模式展示实际写入目标）；null 表示按清单原样展示。</param>
+    /// <param name="itemOverrides">条目显示覆盖（动作式名称与分节）；null 表示按清单原样展示。</param>
     public static IReadOnlyList<OptimizeGroupViewModel> NormalizeToGroups(
         LegacyOptimizeConfig legacy,
-        OptimizeGpoMap? gpoMap = null)
+        OptimizeGpoMap? gpoMap = null,
+        IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? itemOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(legacy);
         var groups = new List<OptimizeGroupViewModel>(5)
@@ -697,19 +725,21 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             new(
                 OptimizePhase.System,
                 "阶段 2 · 系统优化（注册表与计划任务）",
-                "注册表策略与计划任务逐项读回验证；已符合目标状态的项自动跳过（幂等）。",
+                "按分类分节展示；注册表策略与计划任务逐项读回验证，已符合目标状态的项自动跳过（幂等）。",
                 OptimizeGroupSeverity.Normal,
                 string.Empty,
                 isExpanded: false,
-                useToggleTemplate: false),
+                useToggleTemplate: false,
+                groupByCategory: true),
             new(
                 OptimizePhase.Defender,
-                "阶段 3 · Defender 停用（策略级，需重启）",
-                "仅通过策略与服务启动类型停用，保留安全中心 UI；受篡改保护影响时脚本如实回报。",
+                "阶段 3 · 安全与服务优化（含 Defender 停用，需重启）",
+                "按分类分节展示；安全隐私与服务优化项逐项读回验证，受篡改保护影响时脚本如实回报。",
                 OptimizeGroupSeverity.Warning,
-                "需重启生效，受篡改保护影响的脚本可能无法执行。",
+                "需重启生效；受篡改保护影响的写入可能被拒绝或还原，脚本会如实回报。",
                 isExpanded: false,
-                useToggleTemplate: false)
+                useToggleTemplate: false,
+                groupByCategory: true)
         };
 
         AddDebloatAppxItems(groups[0], legacy.Debloat);
@@ -753,7 +783,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                         isExpanded: false,
                         useToggleTemplate: false)
                 };
-                AddCatalogGroupItems(target, catalog, catalogGroup, catalogName, legacy.ImageOs, gpoMap);
+                AddCatalogGroupItems(target, catalog, catalogGroup, catalogName, legacy.ImageOs, gpoMap, itemOverrides);
             }
         }
 
@@ -801,7 +831,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                     OptimizeItemSource.DebloatAppx,
                     package.Name,
                     isCombo: false,
-                    detail));
+                    detail,
+                    impact: "卸载后该应用不可用，新建账户也不再预装；需要时从 Microsoft Store 重新安装。"));
             }
         }
     }
@@ -844,7 +875,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
             group.AddItem(new OptimizeItemViewModel(
                 "optimize:" + groupName,
-                groupName,
+                "关闭" + groupName,
                 "注册表与计划任务",
                 $"注册表 {registryItems.Count} 项、计划任务 {taskItems.Count} 个；逐项读回验证后执行。",
                 badge,
@@ -852,17 +883,33 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 OptimizeItemSource.DebloatOptimize,
                 groupName,
                 isCombo: false,
-                string.Join("\n", detailLines)));
+                string.Join("\n", detailLines),
+                section: "基础优化（注册表与计划任务）",
+                impact: DebloatGroupImpact(groupName)));
         }
     }
 
+    private static readonly Dictionary<string, string> DebloatGroupImpacts = new(StringComparer.Ordinal)
+    {
+        ["搜索与联机内容"] = "关闭搜索面板的网页结果与联网搜索；本地文件搜索不受影响。",
+        ["游戏录制"] = "关闭 Game DVR 后台录制；Win+G 游戏栏录制不可用。",
+        ["小组件"] = "关闭任务栏小组件资讯流（Win11 生效）；Win10 无感。",
+        ["遥测与客户体验改进"] = "停用兼容性评估与体验计划等计划任务；不再上报使用数据，更新兼容性评估可能略延后。"
+    };
+
+    private static string DebloatGroupImpact(string groupName)
+        => DebloatGroupImpacts.TryGetValue(groupName, out var text)
+            ? text
+            : "执行后「" + groupName + "」相关的注册表与计划任务将被修改；可随时取消勾选并按专家明细恢复。";
+
     private static void AddDefenderItems(OptimizeGroupViewModel group, DebloatManifestSet set)
     {
+        const string Section = "Defender 停用";
         var defender = set.Optimizations.DefenderPolicy;
         var tamper = defender?.TamperProtection;
         group.AddItem(new OptimizeItemViewModel(
             "defender:" + DebloatCatalog.DefenderTamperGroup,
-            "篡改保护写入（TamperProtection）",
+            "关闭篡改保护",
             "Defender 策略",
             tamper?.Note ?? "尝试写入篡改保护相关注册表；受保护时脚本如实回报退出码。",
             tamper is null ? "未配置" : "策略 1 项",
@@ -870,10 +917,12 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             OptimizeItemSource.DebloatDefender,
             DebloatCatalog.DefenderTamperGroup,
             isCombo: false,
-            tamper is null ? string.Empty : $"reg {tamper.Hive}\\{tamper.Key}\\{tamper.Name} = {tamper.Value}"));
+            tamper is null ? string.Empty : $"reg {tamper.Hive}\\{tamper.Key}\\{tamper.Name} = {tamper.Value}",
+            section: Section,
+            impact: "Defender 的自我保护被关闭，后续停用策略更易写入；防护本身尚未改变，需配合其余两项，重启后生效。"));
         group.AddItem(new OptimizeItemViewModel(
             "defender:" + DebloatCatalog.DefenderPoliciesGroup,
-            "策略注册表（DisableAntiSpyware 等）",
+            "关闭 Defender 防护策略",
             "Defender 策略",
             "写入禁用 Defender 的策略注册表值；需要重启生效。",
             $"策略 {defender?.Policies.Count ?? 0} 项",
@@ -883,10 +932,12 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             isCombo: false,
             BuildPolicyDetail(
                 defender?.Policies ?? [],
-                $"策略 {defender?.Policies.Count ?? 0} 项")));
+                $"策略 {defender?.Policies.Count ?? 0} 项"),
+            section: Section,
+            impact: "Defender 防病毒与实时保护被策略停用；系统将处于无实时防护状态，改回策略可恢复（需重启）。"));
         group.AddItem(new OptimizeItemViewModel(
             "defender:" + DebloatCatalog.DefenderServicesGroup,
-            "服务禁用（WinDefend 等）",
+            "禁用 Defender 服务",
             "Defender 服务",
             "将相关服务启动类型改为禁用；需要重启生效。",
             $"服务 {defender?.Services.Count ?? 0} 个",
@@ -894,7 +945,9 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             OptimizeItemSource.DebloatDefender,
             DebloatCatalog.DefenderServicesGroup,
             isCombo: false,
-            BuildServiceDetail(defender?.Services ?? [])));
+            BuildServiceDetail(defender?.Services ?? []),
+            section: Section,
+            impact: "Defender 相关后台服务不再自动启动；实时防护随之停止，需重启生效、手动恢复启动类型。"));
     }
 
     private static void AddOemItem(OptimizeGroupViewModel group, OemBrandManifest? manifest)
@@ -915,7 +968,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             groupKey: null,
             isCombo: false,
             string.Join("\n", manifest.Brands.Take(8).Select(brand => "SMBIOS 匹配 → " + brand.Manufacturer))
-                + (manifest.Brands.Count > 8 ? $"\n…另 {manifest.Brands.Count - 8} 个品牌" : string.Empty)));
+                + (manifest.Brands.Count > 8 ? $"\n…另 {manifest.Brands.Count - 8} 个品牌" : string.Empty),
+            impact: "仅在“关于”页写入 OEM 品牌与支持信息；不改任何系统文件，取消勾选即不写入。"));
     }
 
     private static void AddImmunityItem(OptimizeGroupViewModel group, ImmunityCatalog? catalog)
@@ -936,7 +990,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             groupKey: null,
             isCombo: false,
             string.Join("\n", catalog.Entries.Take(8).Select(entry => "占位族：" + entry.Name))
-                + (catalog.Entries.Count > 8 ? $"\n…另 {catalog.Entries.Count - 8} 个占位族" : string.Empty)));
+                + (catalog.Entries.Count > 8 ? $"\n…另 {catalog.Entries.Count - 8} 个占位族" : string.Empty),
+            impact: "预建只读占位路径干扰捆绑推广落地；不删除现有文件，逐项删除占位即可还原。"));
     }
 
     private static string BuildPolicyDetail(List<DebloatRegistryItem> policies, string badge)
@@ -969,20 +1024,66 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         return string.Join("\n", lines);
     }
 
+    /// <summary>把清单显示名缩短为分类小节用的来源名（去括注、去“系统优化”等修饰）。</summary>
+    private static string ShortSourceName(string catalogName)
+    {
+        var name = catalogName.Trim();
+        var paren = name.IndexOfAny(['（', '(']);
+        if (paren > 0)
+        {
+            name = name[..paren].Trim();
+        }
+
+        var space = name.IndexOf(' ');
+        if (space > 0)
+        {
+            name = name[..space].Trim();
+        }
+
+        return name.EndsWith("系统优化", StringComparison.Ordinal) && name.Length > 4
+            ? name[..^4].Trim()
+            : name;
+    }
+
     private static void AddCatalogGroupItems(
         OptimizeGroupViewModel target,
         OptimizeCatalog catalog,
         OptimizeGroup catalogGroup,
         string catalogName,
         ImageOsInfo? imageOs,
-        OptimizeGpoMap? gpoMap)
+        OptimizeGpoMap? gpoMap,
+        IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? itemOverrides)
     {
+        var groupName = catalogGroup.Name ?? catalogGroup.Id ?? "未命名分组";
+        var defaultSection = ShortSourceName(catalogName) + " · " + groupName;
         foreach (var item in catalogGroup.Items)
         {
             if (OptimizeConditionEvaluator.Evaluate(item.Condition, imageOs)
                 == OptimizeApplicability.DoesNotApply)
             {
                 continue;
+            }
+
+            var displayName = item.Name ?? item.Id ?? "未命名条目";
+            var category = catalogName + " · " + groupName;
+            var section = defaultSection;
+            var impact = string.Empty;
+            if (item.Id is not null
+                && itemOverrides is not null
+                && itemOverrides.TryGetValue(item.Id, out var itemOverride))
+            {
+                if (!string.IsNullOrWhiteSpace(itemOverride.DisplayName))
+                {
+                    displayName = itemOverride.DisplayName;
+                }
+
+                if (!string.IsNullOrWhiteSpace(itemOverride.Section))
+                {
+                    section = ShortSourceName(catalogName) + " · " + itemOverride.Section;
+                    category = section;
+                }
+
+                impact = itemOverride.Impact ?? string.Empty;
             }
 
             var isCombo = string.Equals(item.Kind, "combo", StringComparison.Ordinal);
@@ -1001,8 +1102,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 : mapped ? $"{item.Operations.Count} 项操作 · 含组策略" : $"{item.Operations.Count} 项操作";
             var vm = new OptimizeItemViewModel(
                 item.Id ?? string.Empty,
-                item.Name ?? item.Id ?? "未命名条目",
-                catalogName + " · " + (catalogGroup.Name ?? catalogGroup.Id ?? "未命名分组"),
+                displayName,
+                category,
                 description,
                 badge,
                 isCombo ? item.Options.Count : item.Operations.Count,
@@ -1011,7 +1112,9 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 isCombo,
                 isCombo
                     ? "组合项：请在下拉框中选择目标状态；默认“不修改”。"
-                    : BuildOperationsDetail(item.Operations, gpoMap));
+                    : BuildOperationsDetail(item.Operations, gpoMap),
+                section: section,
+                impact: impact);
             if (isCombo)
             {
                 vm.Options.Add(new OptimizeItemOptionViewModel(
@@ -1168,7 +1271,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     };
 }
 
-/// <summary>按清单来源与分组语义把目录条目归入阶段；未知分组一律进入“其他”。</summary>
+/// <summary>按清单来源与分组语义把目录条目归入阶段；未知分组按名称归入防御或系统优化。</summary>
 internal static class OptimizePhaseClassifier
 {
     /// <summary>判定目录分组应归入的阶段。</summary>
@@ -1184,7 +1287,6 @@ internal static class OptimizePhaseClassifier
             return groupId switch
             {
                 "g03" or "g17" => OptimizePhase.Defender,
-                "g21" => OptimizePhase.Other,
                 _ => OptimizePhase.System
             };
         }
@@ -1198,13 +1300,9 @@ internal static class OptimizePhaseClassifier
 
         if (string.Equals(catalogId, "xiaoyuer-optimize", StringComparison.Ordinal))
         {
-            return groupId switch
-            {
-                "xy-g1" => OptimizePhase.Defender,
-                "xy-g7" => OptimizePhase.Appx,
-                "xy-g8" => OptimizePhase.Other,
-                _ => OptimizePhase.System
-            };
+            return groupId == "xy-g1"
+                ? OptimizePhase.Defender
+                : OptimizePhase.System;
         }
 
         var name = group.Name ?? string.Empty;
@@ -1213,19 +1311,12 @@ internal static class OptimizePhaseClassifier
             return OptimizePhase.Other;
         }
 
+        // 阶段 1 只收纳 debloat 清单的 AppX 包，目录分组一律归入系统优化或“其他”。
         if (name.Contains("Defender", StringComparison.OrdinalIgnoreCase)
             || name.Contains("安全", StringComparison.Ordinal)
             || name.Contains("服务", StringComparison.Ordinal))
         {
             return OptimizePhase.Defender;
-        }
-
-        if (name.Contains("AppX", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("应用", StringComparison.Ordinal)
-            || name.Contains("预装", StringComparison.Ordinal)
-            || name.Contains("软件", StringComparison.Ordinal))
-        {
-            return OptimizePhase.Appx;
         }
 
         return OptimizePhase.System;
@@ -1236,6 +1327,7 @@ internal static class OptimizePhaseClassifier
 public sealed partial class OptimizeGroupViewModel : ObservableObject
 {
     private readonly bool _useToggleTemplate;
+    private readonly bool _groupByCategory;
     private bool _updatingState;
     private bool _bulkUpdating;
 
@@ -1247,6 +1339,7 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
     /// <param name="warningText">展开时警示条文案（正常级别可为空）。</param>
     /// <param name="isExpanded">初始展开状态。</param>
     /// <param name="useToggleTemplate">子项使用右侧开关模板（原创工具）。</param>
+    /// <param name="groupByCategory">子项按来源分类分节展示（阶段 2）。</param>
     public OptimizeGroupViewModel(
         OptimizePhase phase,
         string header,
@@ -1254,7 +1347,8 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
         OptimizeGroupSeverity severity,
         string warningText,
         bool isExpanded,
-        bool useToggleTemplate)
+        bool useToggleTemplate,
+        bool groupByCategory = false)
     {
         Phase = phase;
         Header = header;
@@ -1263,6 +1357,7 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
         WarningText = warningText;
         IsExpanded = isExpanded;
         _useToggleTemplate = useToggleTemplate;
+        _groupByCategory = groupByCategory;
     }
 
     /// <summary>选择变化时通知宿主重算会话与汇总。</summary>
@@ -1291,6 +1386,9 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
 
     /// <summary>当前搜索条件下可见的条目。</summary>
     public ObservableCollection<OptimizeItemViewModel> VisibleItems { get; } = [];
+
+    /// <summary>按来源分类的条目小节（仅 groupByCategory 的分组使用）。</summary>
+    public ObservableCollection<OptimizeCategorySectionViewModel> Sections { get; } = [];
 
     /// <summary>折叠状态。</summary>
     [ObservableProperty]
@@ -1340,6 +1438,20 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
         item.SelectionChanged = OnItemSelectionChanged;
         Items.Add(item);
         VisibleItems.Add(item);
+        if (!_groupByCategory)
+        {
+            return;
+        }
+
+        var section = Sections.FirstOrDefault(existing =>
+            string.Equals(existing.Header, item.Section, StringComparison.Ordinal));
+        if (section is null)
+        {
+            section = new OptimizeCategorySectionViewModel(item.Section);
+            Sections.Add(section);
+        }
+
+        section.AddItem(item);
     }
 
     /// <summary>批量设置复选项（组合项保持不变）。</summary>
@@ -1378,6 +1490,10 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
             : $"已选 {selected}/{checkable.Count}"
                 + (activeCombos > 0 ? $" · 组合 {activeCombos}" : string.Empty);
         _updatingState = false;
+        foreach (var section in Sections)
+        {
+            section.RefreshState();
+        }
     }
 
     /// <summary>按搜索词过滤；无命中的分组降低透明度，命中的分组自动展开。</summary>
@@ -1391,6 +1507,11 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
             {
                 VisibleItems.Add(item);
             }
+        }
+
+        foreach (var section in Sections)
+        {
+            section.ApplyFilter(query);
         }
 
         MatchText = query.Length == 0 ? string.Empty : $"命中 {VisibleItems.Count} 项";
@@ -1432,6 +1553,8 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     /// <param name="groupKey">debloat 清单中的分组名（目录项为 null）。</param>
     /// <param name="isCombo">是否为组合框条目。</param>
     /// <param name="staticDetail">复选项的技术细节（专家模式显示）。</param>
+    /// <param name="section">所属分类小节标题（默认与来源分组相同）。</param>
+    /// <param name="impact">新手模式一句话解析（做什么、影响什么功能）；为空则不显示。</param>
     public OptimizeItemViewModel(
         string id,
         string displayName,
@@ -1442,7 +1565,9 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
         OptimizeItemSource source,
         string? groupKey,
         bool isCombo,
-        string staticDetail)
+        string staticDetail,
+        string? section = null,
+        string impact = "")
     {
         Id = id;
         DisplayName = displayName;
@@ -1454,6 +1579,8 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
         GroupKey = groupKey;
         IsCombo = isCombo;
         _staticDetail = staticDetail;
+        Section = section ?? category;
+        Impact = impact;
     }
 
     /// <summary>选择变化时通知所在分组。</summary>
@@ -1468,8 +1595,14 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     /// <summary>来源分组。</summary>
     public string Category { get; }
 
+    /// <summary>所属分类小节标题（分节展示时作为小节标题）。</summary>
+    public string Section { get; }
+
     /// <summary>说明或警告。</summary>
     public string Description { get; }
+
+    /// <summary>新手模式一句话解析（做什么、影响什么功能）。</summary>
+    public string Impact { get; }
 
     /// <summary>影响徽标文案。</summary>
     public string ImpactBadge { get; }
@@ -1501,6 +1634,8 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     /// <summary>专家模式：显示说明与技术细节。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DetailVisibility))]
+    [NotifyPropertyChangedFor(nameof(CategoryVisibility))]
+    [NotifyPropertyChangedFor(nameof(BeginnerImpactVisibility))]
     public partial bool IsExpertMode { get; set; }
 
     /// <summary>组合框选项（首项为“不修改”）。</summary>
@@ -1533,17 +1668,22 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     public Visibility CategoryVisibility
         => IsExpertMode && Category.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>新手解析可见性（新手模式且有解析文案）。</summary>
+    public Visibility BeginnerImpactVisibility
+        => !IsExpertMode && Impact.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>影响徽标可见性。</summary>
     public Visibility ImpactVisibility
         => ImpactCount > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>条目是否命中搜索词（名称 / 来源 / 说明 / 技术细节）。</summary>
+    /// <summary>条目是否命中搜索词（名称 / 来源 / 说明 / 解析 / 技术细节）。</summary>
     /// <param name="query">搜索词。</param>
     /// <returns>命中返回 true。</returns>
     public bool Matches(string query)
         => DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
             || Category.Contains(query, StringComparison.OrdinalIgnoreCase)
             || Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || Impact.Contains(query, StringComparison.OrdinalIgnoreCase)
             || TechnicalDetail.Contains(query, StringComparison.OrdinalIgnoreCase);
 
     partial void OnIsCheckedChanged(bool value) => SelectionChanged?.Invoke(this);
@@ -1574,4 +1714,75 @@ public sealed class OptimizeItemOptionViewModel
 
     /// <summary>选中后的技术细节。</summary>
     public string TechnicalDetail { get; }
+}
+
+/// <summary>阶段卡片内的分类小节：按来源分组把条目分节展示（阶段 2）。</summary>
+public sealed partial class OptimizeCategorySectionViewModel : ObservableObject
+{
+    private bool _hasVisibleItems = true;
+
+    /// <summary>创建分类小节。</summary>
+    /// <param name="header">小节标题（来源分类名）。</param>
+    public OptimizeCategorySectionViewModel(string header)
+    {
+        Header = header;
+    }
+
+    /// <summary>小节标题。</summary>
+    public string Header { get; }
+
+    /// <summary>小节内全部条目。</summary>
+    public List<OptimizeItemViewModel> Items { get; } = [];
+
+    /// <summary>当前搜索条件下可见的条目。</summary>
+    public ObservableCollection<OptimizeItemViewModel> VisibleItems { get; } = [];
+
+    /// <summary>小节计数文案（已选 x/y）。</summary>
+    [ObservableProperty]
+    public partial string Summary { get; set; } = "已选 0/0";
+
+    /// <summary>小节可见性（搜索无命中时整节隐藏）。</summary>
+    public Visibility SectionVisibility
+        => _hasVisibleItems ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>追加条目。</summary>
+    /// <param name="item">优化条目。</param>
+    internal void AddItem(OptimizeItemViewModel item)
+    {
+        Items.Add(item);
+        VisibleItems.Add(item);
+    }
+
+    /// <summary>按子项重算小节计数。</summary>
+    public void RefreshState()
+    {
+        var checkable = Items.Where(item => !item.IsCombo).ToList();
+        var selected = checkable.Count(item => item.IsChecked);
+        var combos = Items.Count(item => item.IsCombo && item.IsSelected);
+        Summary = checkable.Count == 0
+            ? $"组合 {combos}"
+            : $"已选 {selected}/{checkable.Count}"
+                + (combos > 0 ? $" · 组合 {combos}" : string.Empty);
+    }
+
+    /// <summary>按搜索词过滤小节内条目；无命中时整节隐藏。</summary>
+    /// <param name="query">搜索词（空串显示全部）。</param>
+    public void ApplyFilter(string query)
+    {
+        VisibleItems.Clear();
+        foreach (var item in Items)
+        {
+            if (query.Length == 0 || item.Matches(query))
+            {
+                VisibleItems.Add(item);
+            }
+        }
+
+        var hasVisible = query.Length == 0 || VisibleItems.Count > 0;
+        if (_hasVisibleItems != hasVisible)
+        {
+            _hasVisibleItems = hasVisible;
+            OnPropertyChanged(nameof(SectionVisibility));
+        }
+    }
 }

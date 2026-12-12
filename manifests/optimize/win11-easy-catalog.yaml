@@ -240,7 +240,7 @@ groups:
             type: 'REG_DWORD'
             data: '0'
       - id: 'we-4-02'
-        name: '任务栏对齐方式'
+        name: '设置任务栏对齐方式'
         kind: 'combo'
         notifyExplorer: true
         condition:
@@ -299,7 +299,7 @@ groups:
             type: 'REG_DWORD'
             data: '0'
       - id: 'we-4-05'
-        name: '自动隐藏任务栏'
+        name: '启用任务栏自动隐藏'
         kind: 'checkbox'
         notifyExplorer: true
         note: '写入 StuckRects3 二进制配置第 9 字节最低位；若首登时任务栏配置尚未生成则跳过（日志可见）。'
@@ -312,7 +312,7 @@ groups:
             bit: 0
             enabled: true
       - id: 'we-4-06'
-        name: '开始菜单“推荐”区域行数'
+        name: '设置开始菜单“推荐”区域行数'
         kind: 'combo'
         notifyExplorer: true
         condition:
@@ -372,7 +372,7 @@ groups:
             type: 'REG_DWORD'
             data: '1'
       - id: 'we-5-03'
-        name: '始终显示图标，从不显示缩略图'
+        name: '始终显示图标而不显示缩略图'
         kind: 'checkbox'
         notifyExplorer: true
         note: '可加快含大量媒体文件目录的响应速度。'
@@ -435,7 +435,7 @@ groups:
     name: '隐私与搜索'
     items:
       - id: 'we-6-01'
-        name: '搜索禁止云内容'
+        name: '禁止搜索云内容'
         kind: 'checkbox'
         note: '阻断开始菜单搜索中的 OneDrive / SharePoint / Outlook / 必应云内容。'
         operations:
@@ -446,7 +446,7 @@ groups:
             type: 'REG_DWORD'
             data: '0'
       - id: 'we-6-02'
-        name: '搜索禁止 Web 结果（当前用户）'
+        name: '禁止搜索显示 Web 结果（当前用户）'
         kind: 'checkbox'
         operations:
           - kind: 'regWrite'
