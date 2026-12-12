@@ -170,7 +170,7 @@ Opt-Log 'all done'
         OptimizeCatalog catalog,
         OptimizeCatalogSelection selection,
         string stepPrefix)
-        => BuildFirstLogonCommands([catalog], selection, stepPrefix);
+        => BuildFirstLogonCommands([catalog], selection, stepPrefix, null);
 
     /// <summary>生成首登命令（多清单合并；按命令行长度上限自动分批）；没有任何选择时返回空列表。</summary>
     /// <param name="catalogs">已校验清单列表。</param>
@@ -181,6 +181,19 @@ Opt-Log 'all done'
         IReadOnlyList<OptimizeCatalog> catalogs,
         OptimizeCatalogSelection selection,
         string stepPrefix)
+        => BuildFirstLogonCommands(catalogs, selection, stepPrefix, null);
+
+    /// <summary>生成首登命令（可应用组策略等价映射）；没有任何选择时返回空列表。</summary>
+    /// <param name="catalogs">已校验清单列表。</param>
+    /// <param name="selection">用户选择。</param>
+    /// <param name="stepPrefix">命令描述前缀（如 optimize）。</param>
+    /// <param name="gpoMap">组策略等价映射；null 表示保持清单原样。</param>
+    /// <returns>首登命令列表。</returns>
+    public static IReadOnlyList<FirstLogonCommandSpec> BuildFirstLogonCommands(
+        IReadOnlyList<OptimizeCatalog> catalogs,
+        OptimizeCatalogSelection selection,
+        string stepPrefix,
+        OptimizeGpoMap? gpoMap)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
@@ -191,7 +204,7 @@ Opt-Log 'all done'
             return [];
         }
 
-        var scripts = Chunk(blocks.Select(RenderBlock).ToList());
+        var scripts = Chunk(blocks.Select(block => RenderBlock(block, gpoMap)).ToList());
         var commands = new List<FirstLogonCommandSpec>(scripts.Count);
         for (var i = 0; i < scripts.Count; i++)
         {
@@ -214,7 +227,7 @@ Opt-Log 'all done'
         OptimizeCatalog catalog,
         OptimizeCatalogSelection selection,
         string tag)
-        => BuildScript([catalog], selection, tag);
+        => BuildScript([catalog], selection, tag, null);
 
     /// <summary>生成单个不分批的脚本全文（多清单合并；供预览与测试）。</summary>
     /// <param name="catalogs">已校验清单列表。</param>
@@ -225,6 +238,19 @@ Opt-Log 'all done'
         IReadOnlyList<OptimizeCatalog> catalogs,
         OptimizeCatalogSelection selection,
         string tag)
+        => BuildScript(catalogs, selection, tag, null);
+
+    /// <summary>生成单个不分批的脚本全文（可应用组策略等价映射；供预览与测试）。</summary>
+    /// <param name="catalogs">已校验清单列表。</param>
+    /// <param name="selection">用户选择。</param>
+    /// <param name="tag">日志标签。</param>
+    /// <param name="gpoMap">组策略等价映射；null 表示保持清单原样。</param>
+    /// <returns>PowerShell 脚本全文。</returns>
+    public static string BuildScript(
+        IReadOnlyList<OptimizeCatalog> catalogs,
+        OptimizeCatalogSelection selection,
+        string tag,
+        OptimizeGpoMap? gpoMap)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
@@ -234,7 +260,7 @@ Opt-Log 'all done'
         builder.Append("# tag: ").Append(tag).Append('\n');
         foreach (var block in ResolveBlocks(catalogs, selection))
         {
-            builder.Append(RenderBlock(block)).Append('\n');
+            builder.Append(RenderBlock(block, gpoMap)).Append('\n');
         }
 
         builder.Append(FinalFooter);
@@ -298,11 +324,22 @@ Opt-Log 'all done'
         return blocks;
     }
 
-    private static string RenderBlock((OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify) block)
+    private static string RenderBlock(
+        (OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify) block,
+        OptimizeGpoMap? gpoMap)
     {
+        var resolution = gpoMap?.Resolve(block.Operations);
+        var operations = resolution?.EffectiveOperations ?? block.Operations;
         var builder = new StringBuilder();
-        var id = block.OptionId is null ? block.Item.Id : block.Item.Id + "/" + block.OptionId;
+        var id = block.OptionId is null ? block.Item.Id! : block.Item.Id + "/" + block.OptionId;
         builder.Append("# ").Append(id).Append('\n');
+        if (resolution is { AppliedEntries.Count: > 0 })
+        {
+            builder.Append("# gpo: ")
+                .Append(string.Join(", ", resolution.AppliedEntries.Select(entry => entry.Id)))
+                .Append('\n');
+        }
+
         var guard = block.Item.Condition is null ? null : EmitCondition(block.Item.Condition);
         if (guard is not null)
         {
@@ -311,12 +348,19 @@ Opt-Log 'all done'
 
         var innerIndent = guard is null ? string.Empty : "  ";
         builder.Append(innerIndent).Append("try {\n");
-        foreach (var operation in block.Operations)
+        foreach (var operation in operations)
         {
             foreach (var line in RenderOperation(operation, id))
             {
                 builder.Append(innerIndent).Append("  ").Append(line).Append('\n');
             }
+        }
+
+        if (resolution is { AppliedEntries.Count: > 0 })
+        {
+            builder.Append(innerIndent).Append("  Opt-Log ")
+                .Append(Ps(id + " gpo=" + string.Join(",", resolution.AppliedEntries.Select(entry => entry.Id))))
+                .Append('\n');
         }
 
         builder.Append(innerIndent).Append("  Opt-Log ").Append(Ps(id + " applied")).Append('\n');

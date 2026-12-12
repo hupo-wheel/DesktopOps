@@ -37,7 +37,7 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\manifests\optimize\**\*.yaml"
-             Link="manifests\optimize\%(Filename)%(Extension)"
+             Link="manifests\optimize\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\manifests\oem\**\*.yaml"

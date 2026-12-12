@@ -358,7 +358,11 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 Directory.CreateDirectory(optimizationDirectory);
                 await File.WriteAllTextAsync(
                     Path.Combine(optimizationDirectory, "optimize.ps1"),
-                    OptimizeScriptBuilder.BuildScript(_lastCatalogs, _lastCatalogSelection, "optimize"),
+                    OptimizeScriptBuilder.BuildScript(
+                        _lastCatalogs,
+                        _lastCatalogSelection,
+                        "optimize",
+                        OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory)),
                     new UTF8Encoding(false),
                     CancellationToken.None).ConfigureAwait(true);
             }
@@ -569,7 +573,11 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         var catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
-        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalogs, selection, "optimize");
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
+            catalogs,
+            selection,
+            "optimize",
+            OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory));
         _lastCatalogs = catalogs;
         _lastCatalogSelection = selection;
         _lastCatalogCommands = commands;

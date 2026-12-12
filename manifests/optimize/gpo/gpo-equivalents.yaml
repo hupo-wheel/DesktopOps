@@ -1,0 +1,96 @@
+# 组策略等价映射（手工维护，非生成物）。
+# 用途：首登执行优化时，把清单里的旧式注册表写法替换为等价的组策略写入，
+# 用户勾选错误后可直接在 gpedit.msc 中改回“未配置”完成还原。
+# 每条策略键与中文显示名均已对照本机 C:\Windows\PolicyDefinitions 及 zh-CN 语言文件核实；
+# 仅收录与清单旧写法语义一致、且由 ADMX 模板托管的设置，其余条目保持原注册表写法。
+schemaVersion: 1
+kind: 'optimize.gpo-equivalents'
+entries:
+  - id: 'gpo:gamedvr-capture'
+    description: '游戏录制：AppCaptureEnabled=0 → 策略 AllowGameDVR=0'
+    gpedit: '计算机配置 → 管理模板 → 所有设置 → 搜索“启用或禁用 Windows 游戏录制和广播”，设为“未配置”'
+    policyNote: '机器级策略，对所有用户生效'
+    mode: 'replace'
+    match:
+      hive: 'HKCU'
+      key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR'
+      name: 'AppCaptureEnabled'
+      type: 'REG_DWORD'
+      data: '0'
+    policy:
+      hive: 'HKLM'
+      key: 'Software\Policies\Microsoft\Windows\GameDVR'
+      name: 'AllowGameDVR'
+      type: 'REG_DWORD'
+      data: '0'
+
+  - id: 'gpo:gamedvr-store'
+    description: '游戏录制：GameDVR_Enabled=0 → 策略 AllowGameDVR=0'
+    gpedit: '计算机配置 → 管理模板 → 所有设置 → 搜索“启用或禁用 Windows 游戏录制和广播”，设为“未配置”'
+    policyNote: '机器级策略，对所有用户生效'
+    mode: 'replace'
+    match:
+      hive: 'HKCU'
+      key: 'System\GameConfigStore'
+      name: 'GameDVR_Enabled'
+      type: 'REG_DWORD'
+      data: '0'
+    policy:
+      hive: 'HKLM'
+      key: 'Software\Policies\Microsoft\Windows\GameDVR'
+      name: 'AllowGameDVR'
+      type: 'REG_DWORD'
+      data: '0'
+
+  - id: 'gpo:smartscreen-legacy'
+    description: 'SmartScreen：旧 Explorer 值 off → 策略 EnableSmartScreen=0'
+    gpedit: '计算机配置 → 管理模板 → 所有设置 → 搜索“配置 Windows Defender SmartScreen”，设为“未配置”'
+    mode: 'replace'
+    match:
+      hive: 'HKLM'
+      key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer'
+      name: 'SmartScreenEnabled'
+      type: 'REG_SZ'
+      data: 'off'
+    policy:
+      hive: 'HKLM'
+      key: 'Software\Policies\Microsoft\Windows\System'
+      name: 'EnableSmartScreen'
+      type: 'REG_DWORD'
+      data: '0'
+
+  - id: 'gpo:advertising-id'
+    description: '广告 ID：AdvertisingInfo\Enabled=0 → 策略 DisabledByGroupPolicy=1'
+    gpedit: '计算机配置 → 管理模板 → 所有设置 → 搜索“关闭播发 ID”，设为“未配置”'
+    policyNote: '机器级策略，对所有用户生效'
+    mode: 'replace'
+    match:
+      hive: 'HKCU'
+      key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\AdvertisingInfo'
+      name: 'Enabled'
+      type: 'REG_DWORD'
+      data: '0'
+    policy:
+      hive: 'HKLM'
+      key: 'Software\Policies\Microsoft\Windows\AdvertisingInfo'
+      name: 'DisabledByGroupPolicy'
+      type: 'REG_DWORD'
+      data: '1'
+
+  - id: 'gpo:widgets'
+    description: '小组件按钮：TaskbarDa=0 → 策略 AllowNewsAndInterests=0'
+    gpedit: '计算机配置 → 管理模板 → 所有设置 → 搜索“允许小组件”，设为“未配置”'
+    policyNote: '机器级策略，对所有用户生效'
+    mode: 'replace'
+    match:
+      hive: 'HKCU'
+      key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+      name: 'TaskbarDa'
+      type: 'REG_DWORD'
+      data: '0'
+    policy:
+      hive: 'HKLM'
+      key: 'SOFTWARE\Policies\Microsoft\Dsh'
+      name: 'AllowNewsAndInterests'
+      type: 'REG_DWORD'
+      data: '0'

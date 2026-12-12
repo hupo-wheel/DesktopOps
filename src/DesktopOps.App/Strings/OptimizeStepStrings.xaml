@@ -1,0 +1,22 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <x:String x:Key="Optimize.Title">系统优化（首登执行）</x:String>
+    <x:String x:Key="Optimize.Description">按阶段选择首次登录时执行的清理与优化：AppX 清理、注册表与计划任务、Defender 停用、原创工具。勾选随向导保存；优化命令在首登时执行，失败不会阻止进入桌面。Windows 7 镜像不支持系统优化。</x:String>
+    <x:String x:Key="Optimize.ModeTip">信息密度：新手仅显示名称与影响范围；专家显示说明、注册表键名、服务名与执行细节。</x:String>
+    <x:String x:Key="Optimize.SearchPlaceholder">搜索优化项（名称 / 键名 / 服务名）</x:String>
+    <x:String x:Key="Optimize.Reset">恢复默认</x:String>
+    <x:String x:Key="Optimize.Reset.Title">恢复默认选择？</x:String>
+    <x:String x:Key="Optimize.Reset.Content">阶段 1~3 将全部勾选，优化目录条目恢复“不修改”，原创工具两项重新开启。当前选择会被覆盖。</x:String>
+    <x:String x:Key="Optimize.Reset.Primary">恢复默认</x:String>
+    <x:String x:Key="Optimize.Reset.Close">取消</x:String>
+    <x:String x:Key="Optimize.SourceTitle">数据来源与署名</x:String>
+    <x:String x:Key="Optimize.SourceTooltip">查看优化清单的来源与条目统计</x:String>
+    <x:String x:Key="Optimize.WarningTitle">高风险操作</x:String>
+    <x:String x:Key="Optimize.ErrorTitle">无法加载系统优化清单</x:String>
+    <x:String x:Key="Optimize.Win7Title">Windows 7 不支持系统优化</x:String>
+    <x:String x:Key="Optimize.Back">上一步：网络配置</x:String>
+    <x:String x:Key="Optimize.Next">下一步：生成与审阅</x:String>
+    <x:String x:Key="Optimize.Hint">勾选立即保存，可随时返回修改；执行前的确认与回滚说明在第 9 步。</x:String>
+</ResourceDictionary>

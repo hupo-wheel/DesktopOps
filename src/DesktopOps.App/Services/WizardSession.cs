@@ -1,3 +1,4 @@
+using DesktopOps.App.ViewModels;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
@@ -31,6 +32,9 @@ public sealed class WizardSession
     /// <summary>第 8 步（系统优化）会话状态。</summary>
     public OptimizationState Optimization { get; } = new();
 
+    /// <summary>第 8 步显示模型缓存；镜像变化时由页面重建。</summary>
+    public Step8SystemOptimizeViewModel? OptimizationStepViewModel { get; set; }
+
     /// <summary>清空向导状态。</summary>
     public void Reset()
     {
@@ -41,6 +45,7 @@ public sealed class WizardSession
         LastGeneratedXml = null;
         DeployTarget.Reset();
         Optimization.Reset();
+        OptimizationStepViewModel = null;
     }
 }
 
