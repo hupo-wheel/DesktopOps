@@ -560,7 +560,7 @@ public sealed partial class OptimizationStepViewModel : ObservableObject
         if (!CatalogEnabled)
         {
             _session.Optimization.CatalogSelection = null;
-            CatalogSummaryText = "Dism++ 优化未启用：不注入任何相关首登命令。";
+            CatalogSummaryText = "清单优化未启用：不注入任何相关首登命令。";
             return;
         }
 

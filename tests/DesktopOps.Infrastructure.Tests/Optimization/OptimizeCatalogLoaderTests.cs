@@ -245,6 +245,86 @@ public sealed class OptimizeCatalogLoaderTests
             .Should().Throw<OptimizeCatalogException>().WithMessage("*清单目录不存在*");
     }
 
+    [Fact]
+    public void Command_Operation_Supports_Double_Quoted_Arguments()
+    {
+        const string yaml = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'cmd2', displayName: '命令', description: '引号参数测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: 'UCPD'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'command'
+                        command: 'schtasks /change /disable /tn "\Microsoft\Windows\AppxDeploymentClient\UCPD velocity"'
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(yaml, "test.yaml");
+        var command = catalog.Groups[0].Items[0].Operations[0].Command!;
+
+        OptimizeCatalogLoader.SplitCommand(command).Should().Equal(
+            "schtasks",
+            "/change",
+            "/disable",
+            "/tn",
+            @"\Microsoft\Windows\AppxDeploymentClient\UCPD velocity");
+        ParseFails(
+            yaml.Replace("UCPD velocity\"'", "UCPD velocity'", StringComparison.Ordinal),
+            "双引号必须成对");
+    }
+
+    [Fact]
+    public void RegBitSet_Operation_Validates_Fields()
+    {
+        const string yaml = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'bit', displayName: '位写', description: '二进制位测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '自动隐藏任务栏'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regBitSet'
+                        hive: 'HKCU'
+                        key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+                        name: 'Settings'
+                        byteIndex: 8
+                        bit: 0
+                        enabled: true
+            """;
+        var operation = OptimizeCatalogLoader.Parse(yaml, "test.yaml")
+            .Groups[0].Items[0].Operations[0];
+        operation.ByteIndex.Should().Be(8);
+        operation.Bit.Should().Be(0);
+        operation.Enabled.Should().BeTrue();
+
+        ParseFails(yaml.Replace("bit: 0", "bit: 8", StringComparison.Ordinal), "regBitSet.bit");
+        ParseFails(yaml.Replace("byteIndex: 8", "byteIndex: -1", StringComparison.Ordinal), "regBitSet.byteIndex");
+        ParseFails(yaml.Replace("enabled: true", string.Empty, StringComparison.Ordinal), "regBitSet.enabled");
+    }
+
+    [Fact]
+    public void Real_Manifests_Include_Win11Easy_Catalog()
+    {
+        var directory = Path.GetDirectoryName(FindCatalog())!;
+        var catalogs = OptimizeCatalogLoader.LoadDirectory(directory);
+
+        var easy = catalogs.Single(catalog => catalog.Metadata!.Id == "win11-easy-optimize");
+        easy.Groups.Should().HaveCount(8);
+        easy.AllItems().Should().HaveCount(27);
+        easy.AllItems().Should().OnlyContain(item => item.Id!.StartsWith("we-", StringComparison.Ordinal));
+        easy.AllItems().SelectMany(item => item.Operations.Concat(item.Options.SelectMany(option => option.Operations)))
+            .Should().Contain(operation => operation.Kind == "regBitSet");
+    }
+
     private static string FindCatalog()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

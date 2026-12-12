@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
@@ -302,14 +303,30 @@ public static partial class OptimizeCatalogLoader
                     operation.Command!.Length <= MaxCommandLength,
                     file,
                     "command.command 超长（上限 " + MaxCommandLength + " 字符）：" + owner);
-                var tokens = operation.Command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                Require(tokens.Length > 0, file, "command.command 不能为空：" + owner);
+                Require(
+                    operation.Command.Count(static c => c == '"') % 2 == 0,
+                    file,
+                    "command.command 中的双引号必须成对：" + owner);
+                var tokens = SplitCommand(operation.Command);
+                Require(tokens.Count > 0, file, "command.command 不能为空：" + owner);
                 Require(
                     CommandAllowlist.Contains(tokens[0].ToLowerInvariant()),
                     file,
                     "command 可执行文件不在允许清单：" + owner + "（" + tokens[0] + "）");
                 break;
             }
+
+            case "regBitSet":
+                ValidateRegistryTarget(operation.Hive, operation.Key, file, owner);
+                Require(!string.IsNullOrEmpty(operation.Name), file, "regBitSet.name 不能为空：" + owner);
+                RequireNoControlChars(operation.Name!, file, "regBitSet.name：" + owner);
+                Require(
+                    operation.ByteIndex is >= 0 and <= 4096,
+                    file,
+                    "regBitSet.byteIndex 必须在 0-4096 之间：" + owner);
+                Require(operation.Bit is >= 0 and <= 7, file, "regBitSet.bit 必须在 0-7 之间：" + owner);
+                Require(operation.Enabled.HasValue, file, "regBitSet.enabled 必须显式声明：" + owner);
+                break;
 
             default:
                 throw new OptimizeCatalogException(file, $"未知操作类型：{operation.Kind}（{owner}）");
@@ -463,6 +480,44 @@ public static partial class OptimizeCatalogLoader
 
     private static bool IsId(string? value)
         => value is not null && IdRegex().IsMatch(value);
+
+    /// <summary>按空白拆分命令行；双引号内的空白不拆分，引号本身不进入 token。</summary>
+    /// <param name="command">完整命令行。</param>
+    /// <returns>拆分后的 token 列表。</returns>
+    internal static IReadOnlyList<string> SplitCommand(string command)
+    {
+        var tokens = new List<string>();
+        var current = new StringBuilder();
+        var inQuotes = false;
+        foreach (var ch in command)
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(ch) && !inQuotes)
+            {
+                if (current.Length > 0)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                }
+
+                continue;
+            }
+
+            current.Append(ch);
+        }
+
+        if (current.Length > 0)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        return tokens;
+    }
 
     private static bool IsServiceName(string? value)
         => value is not null && ServiceNameRegex().IsMatch(value);

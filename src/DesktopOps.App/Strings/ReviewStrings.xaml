@@ -44,7 +44,7 @@
     <x:String x:Key="Review.HiveFailed">注入失败：{Message}</x:String>
     <x:String x:Key="Review.DebloatPlan">debloat：{Count} 条首登命令（AppX 清理 / 系统优化 / Defender 停用）</x:String>
     <x:String x:Key="Review.DebloatInvalid">debloat 清单无效：{Message}</x:String>
-    <x:String x:Key="Review.DismppPlan">Dism++ 优化：{Items} 个复选项、{Combos} 个组合项（{Commands} 条首登命令）</x:String>
+    <x:String x:Key="Review.DismppPlan">清单优化：{Items} 个复选项、{Combos} 个组合项（{Commands} 条首登命令）</x:String>
     <x:String x:Key="Review.OptimizeCatalogInvalid">系统优化清单无效：{Message}</x:String>
     <x:String x:Key="Review.OemPlan">OEM 品牌注入：{Count} 条首登命令（SMBIOS 匹配 → OEMInformation，可含自备位图）</x:String>
     <x:String x:Key="Review.OemInvalid">OEM 品牌清单无效：{Message}</x:String>

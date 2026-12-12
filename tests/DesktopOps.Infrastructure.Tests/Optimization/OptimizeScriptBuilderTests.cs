@@ -108,6 +108,9 @@ public sealed class OptimizeScriptBuilderTests
 
         script.Should().Contain("(Test-OptOs '>=' '10.0')");
         script.Should().Contain("Opt-MaskValue ([long]$k.GetValue('V', 0)) '100000' '|'");
+        // 负数 DWORD（最高位为 1）先压回 uint32 范围，避免 Convert 溢出。
+        script.Should().Contain("$u = [uint32]($cur -band 4294967295L)");
+        script.Should().Contain("[uint32]($bits -band 4294967295L)");
         script.Should().Contain("Test-OptReg 'HKLM' 'SOFTWARE\\Microsoft\\Internet Explorer' 'svcVersion' 'REG_SZ' '9.' 'N==' $false");
         script.Should().Contain("Test-OptReg 'HKCR' 'Test\\Shell' 'Attributes' 'REG_DWORD' '100000' '&' $false");
         script.Should().Contain("$optNotify = $true");
@@ -287,6 +290,122 @@ public sealed class OptimizeScriptBuilderTests
 
         script.Should().Contain("& \"$env:SystemRoot\\System32\\powercfg.exe\" '-h' 'off' 2>&1 | Out-Null");
         script.Should().Contain("Opt-Log ('powercfg -h off exit=' + $LASTEXITCODE)");
+    }
+
+    [Fact]
+    public void BuildScript_Keeps_Quoted_Command_Argument_As_Single_Token()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'cmd2', displayName: '命令', description: '引号参数测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: 'UCPD'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'command'
+                        command: 'schtasks /change /disable /tn "\Microsoft\Windows\AppxDeploymentClient\UCPD velocity"'
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "cmd.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain(
+            "& \"$env:SystemRoot\\System32\\schtasks.exe\" '/change' '/disable' '/tn' "
+            + "'\\Microsoft\\Windows\\AppxDeploymentClient\\UCPD velocity' 2>&1 | Out-Null");
+    }
+
+    [Fact]
+    public void BuildScript_Renders_RegBitSet_Operation()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'bit', displayName: '位写', description: '二进制位测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '自动隐藏任务栏'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regBitSet'
+                        hive: 'HKCU'
+                        key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+                        name: 'Settings'
+                        byteIndex: 8
+                        bit: 0
+                        enabled: true
+                  - id: 'g01-i02'
+                    name: '取消自动隐藏任务栏'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regBitSet'
+                        hive: 'HKCU'
+                        key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+                        name: 'Settings'
+                        byteIndex: 8
+                        bit: 0
+                        enabled: false
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "bit.yaml");
+
+        var enabled = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+        enabled.Should().Contain("'HKCU' 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StuckRects3'");
+        enabled.Should().Contain("$bin[8] = [byte]($bin[8] -bor (1 -shl 0))");
+        enabled.Should().Contain("[Microsoft.Win32.RegistryValueKind]::Binary");
+        enabled.Should().Contain("g01-i01 skipped (regBitSet value missing)");
+        enabled.Should().Contain("g01-i01 skipped (regBitSet value too short)");
+
+        var disabled = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i02"] },
+            "unit");
+        disabled.Should().Contain("$bin[8] = [byte]($bin[8] -band (-bnot (1 -shl 0)))");
+    }
+
+    [Fact]
+    public void Win11Easy_Catalog_All_Selected_Produces_Valid_Commands()
+    {
+        var directory = Path.GetDirectoryName(FindCatalog())!;
+        var easy = OptimizeCatalogLoader.LoadDirectory(directory)
+            .Single(catalog => catalog.Metadata!.Id == "win11-easy-optimize");
+        var selection = new OptimizeCatalogSelection();
+        foreach (var item in easy.AllItems())
+        {
+            if (string.Equals(item.Kind, "checkbox", StringComparison.Ordinal))
+            {
+                selection.EnabledItems.Add(item.Id!);
+            }
+            else
+            {
+                selection.ComboOptions[item.Id!] = item.Options[0].Id!;
+            }
+        }
+
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(easy, selection, "easy");
+
+        commands.Should().NotBeEmpty();
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.StartsWith(EncodedPrefix, StringComparison.Ordinal)
+            && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
+        var lastScript = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[^1].CommandLine[EncodedPrefix.Length..]));
+        lastScript.Should().Contain("all done");
+        var allScripts = string.Concat(commands.Select(command =>
+            Encoding.Unicode.GetString(Convert.FromBase64String(command.CommandLine[EncodedPrefix.Length..]))));
+        allScripts.Should().Contain("UCPD velocity");
+        allScripts.Should().Contain("StuckRects3");
     }
 
     [Fact]

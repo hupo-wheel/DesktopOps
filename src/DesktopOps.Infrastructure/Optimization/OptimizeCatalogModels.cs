@@ -113,7 +113,7 @@ public sealed class OptimizeOption
 /// <summary>单条优化操作。</summary>
 public sealed class OptimizeOperation
 {
-    /// <summary>操作类型：regWrite / regDelete / regMove / serviceStart / hibernate / wfpNetworkEvents / command。</summary>
+    /// <summary>操作类型：regWrite / regDelete / regMove / regBitSet / serviceStart / hibernate / wfpNetworkEvents / command。</summary>
     public string? Kind { get; set; }
 
     /// <summary>注册表根（HKLM / HKCU / HKU / HKCR）。</summary>
@@ -155,8 +155,14 @@ public sealed class OptimizeOperation
     /// <summary>hibernate / wfpNetworkEvents 的开关目标。</summary>
     public bool? Enabled { get; set; }
 
-    /// <summary>command 的完整命令行（首词必须为允许清单中的可执行文件名，参数以空格分隔、不支持含空格参数）。</summary>
+    /// <summary>command 的完整命令行（首词必须为允许清单中的可执行文件名；含空格的参数用双引号包裹）。</summary>
     public string? Command { get; set; }
+
+    /// <summary>regBitSet 的目标字节下标（REG_BINARY 值内，从 0 开始）。</summary>
+    public int? ByteIndex { get; set; }
+
+    /// <summary>regBitSet 的目标位下标（0-7，0 为最低位）。</summary>
+    public int? Bit { get; set; }
 }
 
 /// <summary>结构化适用条件（布尔树）。</summary>

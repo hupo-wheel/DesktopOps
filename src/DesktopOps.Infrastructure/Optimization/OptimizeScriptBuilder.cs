@@ -14,7 +14,7 @@ public static class OptimizeScriptBuilder
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
     private static readonly string Prelude = """
-# DesktopOps system optimization (catalog: manifests/optimize, data from Dism++ / MIT License)
+# DesktopOps system optimization (catalog: manifests/optimize; sources: Dism++ MIT data, 小鱼儿yr walkthrough, Windows11轻松设置 port)
 $ErrorActionPreference = 'Continue'
 $optLogDir = 'C:\ProgramData\DesktopOps\optimize'
 New-Item -ItemType Directory -Force -Path $optLogDir | Out-Null
@@ -99,8 +99,9 @@ function Opt-Num([string]$s) {
 }
 function Opt-MaskValue([long]$cur, [string]$mask, [string]$op) {
   $m = [long][Convert]::ToUInt32($mask, 16)
-  $bits = if ($op -eq '|') { $cur -bor $m } else { $cur -band $m }
-  [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$bits), 0)
+  $u = [uint32]($cur -band 4294967295L)
+  $bits = if ($op -eq '|') { $u -bor $m } else { $u -band $m }
+  [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]($bits -band 4294967295L)), 0)
 }
 function Test-OptReg($h, $k, $n, $t, $d, $c, $x86) {
   try {
@@ -312,7 +313,7 @@ Opt-Log 'all done'
         builder.Append(innerIndent).Append("try {\n");
         foreach (var operation in block.Operations)
         {
-            foreach (var line in RenderOperation(operation))
+            foreach (var line in RenderOperation(operation, id))
             {
                 builder.Append(innerIndent).Append("  ").Append(line).Append('\n');
             }
@@ -337,7 +338,7 @@ Opt-Log 'all done'
         return builder.ToString();
     }
 
-    private static IEnumerable<string> RenderOperation(OptimizeOperation operation)
+    private static IEnumerable<string> RenderOperation(OptimizeOperation operation, string itemId)
     {
         switch (operation.Kind)
         {
@@ -416,13 +417,32 @@ Opt-Log 'all done'
 
             case "command":
             {
-                var tokens = operation.Command!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var tokens = OptimizeCatalogLoader.SplitCommand(operation.Command!);
                 var exe = "$env:SystemRoot\\System32\\" + tokens[0].ToLowerInvariant() + ".exe";
-                var arguments = tokens.Length > 1
+                var arguments = tokens.Count > 1
                     ? " " + string.Join(" ", tokens.Skip(1).Select(Ps))
                     : string.Empty;
                 yield return "& \"" + exe + "\"" + arguments + " 2>&1 | Out-Null";
                 yield return "Opt-Log (" + Ps(operation.Command + " exit=") + " + $LASTEXITCODE)";
+                break;
+            }
+
+            case "regBitSet":
+            {
+                var x86 = operation.X86View ? "$true" : "$false";
+                var index = operation.ByteIndex!.Value.ToString(CultureInfo.InvariantCulture);
+                var set = operation.Enabled == true;
+                var mutation = set
+                    ? "$bin[" + index + "] = [byte]($bin[" + index + "] -bor (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + "))"
+                    : "$bin[" + index + "] = [byte]($bin[" + index + "] -band (-bnot (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + ")))";
+                yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
+                yield return "if ($null -ne $k) { if (($k.GetValueNames() -contains " + Ps(operation.Name!)
+                    + ")) { $bin = [byte[]]$k.GetValue(" + Ps(operation.Name!) + "); if ($bin.Length -gt " + index
+                    + ") { " + mutation + "; $k.SetValue(" + Ps(operation.Name!)
+                    + ", $bin, [Microsoft.Win32.RegistryValueKind]::Binary) } else { Opt-Log "
+                    + Ps(itemId + " skipped (regBitSet value too short)") + " } } else { Opt-Log "
+                    + Ps(itemId + " skipped (regBitSet value missing)") + " }; $k.Close() } else { Opt-Log "
+                    + Ps(itemId + " skipped (regBitSet key missing)") + " }";
                 break;
             }
 

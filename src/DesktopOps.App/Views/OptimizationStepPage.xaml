@@ -18,7 +18,7 @@
                 Text="第 8 步：系统优化（首登执行）" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="三阶段由 manifests\debloat 清单驱动；另含 Dism++ 式优化大板块（manifests\optimize，源自 Dism++ 开源数据）、电脑品牌厂商自动注入（manifests\oem）与流氓软件免疫（manifests\immunity）。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
+                Text="三阶段由 manifests\debloat 清单驱动；系统优化目录由 manifests\optimize 多来源清单合并（Dism++ 开源数据、小鱼儿yr 走查清单、Windows11轻松设置移植）；另有电脑品牌厂商自动注入（manifests\oem）与流氓软件免疫（manifests\immunity）。所选内容将写入 unattend FirstLogonCommands，在系统首次登录时自动执行；此处不做任何即时修改。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -48,75 +48,82 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
                     CornerRadius="12">
-                    <StackPanel Spacing="10">
-                        <ToggleSwitch
-                            Header="阶段 1：AppX 应用清理"
-                            IsOn="{x:Bind ViewModel.AppxEnabled, Mode=TwoWay}" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="框架包、资源包、不可移除包与 protected 名单始终保护；未安装的包自动跳过。"
-                            TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.AppxGroupItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
-                                    <CheckBox
-                                        Content="{x:Bind Display}"
-                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="系统优化（三阶段，清单驱动）" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="来源：manifests\debloat。三个阶段可分别开关。"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
 
-                <Border
-                    Padding="16"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12">
-                    <StackPanel Spacing="10">
-                        <ToggleSwitch
-                            Header="阶段 2：系统优化（注册表与计划任务）"
-                            IsOn="{x:Bind ViewModel.OptimizeEnabled, Mode=TwoWay}" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="注册表策略与计划任务禁用均逐项读回验证；已符合目标状态的项自动跳过（幂等）。"
-                            TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.OptimizeGroupItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
-                                    <CheckBox
-                                        Content="{x:Bind Display}"
-                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
+                        <StackPanel Spacing="10">
+                            <ToggleSwitch
+                                Header="阶段 1：AppX 应用清理"
+                                IsOn="{x:Bind ViewModel.AppxEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="框架包、资源包、不可移除包与 protected 名单始终保护；未安装的包自动跳过。"
+                                TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.AppxGroupItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                        <CheckBox
+                                            Content="{x:Bind Display}"
+                                            IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
 
-                <Border
-                    Padding="16"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12">
-                    <StackPanel Spacing="10">
-                        <ToggleSwitch
-                            Header="阶段 3：Defender 停用（策略级，需重启）"
-                            IsOn="{x:Bind ViewModel.DefenderEnabled, Mode=TwoWay}" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="仅通过组策略/注册表与服务启动类型停用，不做文件级删除，保留安全中心 UI。受篡改保护影响写入可能被拒绝或还原，执行脚本会如实回报结果。"
-                            TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.DefenderGroupItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
-                                    <CheckBox
-                                        Content="{x:Bind Display}"
-                                        IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <Rectangle
+                            Height="1"
+                            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel Spacing="10">
+                            <ToggleSwitch
+                                Header="阶段 2：系统优化（注册表与计划任务）"
+                                IsOn="{x:Bind ViewModel.OptimizeEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="注册表策略与计划任务禁用均逐项读回验证；已符合目标状态的项自动跳过（幂等）。"
+                                TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.OptimizeGroupItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                        <CheckBox
+                                            Content="{x:Bind Display}"
+                                            IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
+                        <Rectangle
+                            Height="1"
+                            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel Spacing="10">
+                            <ToggleSwitch
+                                Header="阶段 3：Defender 停用（策略级，需重启）"
+                                IsOn="{x:Bind ViewModel.DefenderEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="仅通过组策略/注册表与服务启动类型停用，不做文件级删除，保留安全中心 UI。受篡改保护影响写入可能被拒绝或还原，执行脚本会如实回报结果。"
+                                TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.DefenderGroupItems}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="viewModels:OptimizationGroupItem">
+                                        <CheckBox
+                                            Content="{x:Bind Display}"
+                                            IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -132,7 +139,7 @@
                             <StackPanel Spacing="2">
                                 <TextBlock
                                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                                    Text="Dism++ 系统优化（大板块）" />
+                                    Text="系统优化目录（Dism++ / 小鱼儿yr / Windows11轻松设置）" />
                                 <TextBlock
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Style="{StaticResource CaptionTextBlockStyle}"
@@ -141,11 +148,11 @@
                         </Expander.Header>
                         <StackPanel Spacing="10">
                             <ToggleSwitch
-                                Header="启用 Dism++ 系统优化"
+                                Header="启用清单优化"
                                 IsOn="{x:Bind ViewModel.CatalogEnabled, Mode=TwoWay}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="清单源自 Dism++ 开源数据（Chuyu-Team/Dism-Multi-language，MIT License），已转换为 DesktopOps 声明式优化清单。每条首登时先按适用条件判断再执行；未勾选任何条目不会注入命令。"
+                                Text="三份来源清单已按分组合并呈现：Dism++ 开源数据（MIT License）、小鱼儿yr工具走查清单、Windows11轻松设置 V1.14 移植项（不含软件下载与交互工具）。每条首登时先按适用条件判断再执行；未勾选任何条目不会注入命令。"
                                 TextWrapping="Wrap" />
                             <StackPanel Spacing="8">
                                 <Grid ColumnSpacing="8">
@@ -235,42 +242,54 @@
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="12"
-                    Visibility="{x:Bind ViewModel.OemPanelVisibility, Mode=OneWay}">
-                    <StackPanel Spacing="10">
-                        <ToggleSwitch
-                            Header="原创工具：电脑品牌厂商自动注入（OEMInformation）"
-                            IsOn="{x:Bind ViewModel.OemEnabled, Mode=TwoWay}" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="首登时读取本机整机/主板厂商与型号（SMBIOS），匹配内置品牌清单后写入 OEMInformation 注册表；仅文字信息 + 可选用户自备位图（assets\oem\&lt;品牌&gt;\logo.bmp），不内置或下载任何厂商版权素材。"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="{x:Bind ViewModel.OemSummaryText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
+                    CornerRadius="12">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="2">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="原创工具（OEM 注入 / 流氓软件免疫）" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="两项均不内置或下载任何厂商版权素材，不删除任何现有文件。"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
 
-                <Border
-                    Padding="16"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1"
-                    CornerRadius="12"
-                    Visibility="{x:Bind ViewModel.ImmunityPanelVisibility, Mode=OneWay}">
-                    <StackPanel Spacing="10">
-                        <ToggleSwitch
-                            Header="原创工具：流氓软件免疫（占位阻断）"
-                            IsOn="{x:Bind ViewModel.ImmunityEnabled, Mode=TwoWay}" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="首登时在常见流氓软件安装路径预先创建同名占位项（空目录/空文件，标记隐藏+系统），使安装器无法落地推广内容；不删除任何现有文件，用户主动安装时可选择其他安装路径。清单源自小鱼儿yr工具自带方案。"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="{x:Bind ViewModel.ImmunitySummaryText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
+                        <StackPanel
+                            Spacing="10"
+                            Visibility="{x:Bind ViewModel.OemPanelVisibility, Mode=OneWay}">
+                            <ToggleSwitch
+                                Header="电脑品牌厂商自动注入（OEMInformation）"
+                                IsOn="{x:Bind ViewModel.OemEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="首登时读取本机整机/主板厂商与型号（SMBIOS），匹配内置品牌清单后写入 OEMInformation 注册表；仅文字信息 + 可选用户自备位图（assets\oem\&lt;品牌&gt;\logo.bmp）。"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.OemSummaryText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <Rectangle
+                            Height="1"
+                            Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <StackPanel
+                            Spacing="10"
+                            Visibility="{x:Bind ViewModel.ImmunityPanelVisibility, Mode=OneWay}">
+                            <ToggleSwitch
+                                Header="流氓软件免疫（占位阻断）"
+                                IsOn="{x:Bind ViewModel.ImmunityEnabled, Mode=TwoWay}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="首登时在常见流氓软件安装路径预先创建同名占位项（空目录/空文件，标记隐藏+系统），使安装器无法落地推广内容；用户主动安装时可选择其他安装路径。清单源自小鱼儿yr工具自带方案。"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind ViewModel.ImmunitySummaryText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

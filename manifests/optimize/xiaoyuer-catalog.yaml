@@ -1001,6 +1001,8 @@ groups:
       - id: 'xy-1-23'
         name: '禁用Windows Defender'
         kind: 'checkbox'
+        warning: 'Windows Defender 篡改保护开启时，WdBoot/WdFilter/WdNisDrv/WdNisSvc 等驱动服务的启动类型写入会被拒绝（首登日志中该项记为失败）；如需停用请先在安全中心关闭篡改保护。'
+        note: '恢复：将上述驱动服务 Start 改回原值（默认 WdBoot=0、WdFilter=0、WdNisDrv=3、WdNisSvc=3），并删除 WOW6432Node 与原生 Policies\Microsoft\Windows Defender 下的对应策略值。'
         operations:
           - kind: 'regDelete'
             hive: 'HKLM'
@@ -8824,6 +8826,8 @@ groups:
       - id: 'xy-8-17'
         name: 'Office非正版横幅弹窗修复'
         kind: 'checkbox'
+        warning: '目标值为 HKLM\SYSTEM\WPA 受保护区（默认值无名称）。首次写入成功后，该值会被系统许可保护锁定，再次执行会被拒绝（首登日志中该项记为失败）；若回读值与预期数据一致，说明修复已生效，可忽略该失败。'
+        note: '恢复：删除 SYSTEM\WPA\8DEC0AF1-0341-4b93-85CD-72606C2DF94C-7P-25 键（需取得所有权）。'
         operations:
           - kind: 'regWrite'
             hive: 'HKLM'
