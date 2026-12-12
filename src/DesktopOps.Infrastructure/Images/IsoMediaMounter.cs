@@ -85,6 +85,8 @@ public sealed class IsoMediaMounter
     private readonly Func<string, string?> _describeLegacy;
     private readonly Func<string, ImageOsInfo?> _readOsVersion;
     private readonly Func<string, string?> _describeEuler;
+    private readonly Func<string, string?> _describeDeepin;
+    private readonly Func<string, string?> _describeTencentOs;
 
     /// <summary>创建挂载器。</summary>
     /// <param name="processRunner">进程执行器。</param>
@@ -94,6 +96,8 @@ public sealed class IsoMediaMounter
     /// <param name="describeLegacyImage">Windows 2000/XP/2003 旧版介质探测委托（默认检查 I386\TXTSETUP.SIF，便于单测替换）。</param>
     /// <param name="readOsVersion">安装映像 Windows 版本读取委托（默认解析 WIM/ESD 头部 XML，便于单测替换）。</param>
     /// <param name="describeEulerImage">华为欧拉介质探测委托（默认解析 .treeinfo、卷标与 openEuler GPG 标记，便于单测替换）。</param>
+    /// <param name="describeDeepinImage">深度操作系统介质探测委托（默认解析 .disk/info、DEEPIN_B 标记与卷标，便于单测替换）。</param>
+    /// <param name="describeTencentOsImage">腾讯 TencentOS 介质探测委托（默认解析 .treeinfo 与卷标，便于单测替换）。</param>
     public IsoMediaMounter(
         IProcessRunner processRunner,
         Func<string, string?>? locateImage = null,
@@ -101,7 +105,9 @@ public sealed class IsoMediaMounter
         Func<string, string?>? describePeImage = null,
         Func<string, string?>? describeLegacyImage = null,
         Func<string, ImageOsInfo?>? readOsVersion = null,
-        Func<string, string?>? describeEulerImage = null)
+        Func<string, string?>? describeEulerImage = null,
+        Func<string, string?>? describeDeepinImage = null,
+        Func<string, string?>? describeTencentOsImage = null)
     {
         ArgumentNullException.ThrowIfNull(processRunner);
         _processRunner = processRunner;
@@ -112,6 +118,8 @@ public sealed class IsoMediaMounter
         _describeLegacy = describeLegacyImage ?? LegacySetupDetector.TryDescribe;
         _readOsVersion = readOsVersion ?? WimOsVersionReader.TryRead;
         _describeEuler = describeEulerImage ?? EulerIsoDetector.TryDescribe;
+        _describeDeepin = describeDeepinImage ?? DeepinIsoDetector.TryDescribe;
+        _describeTencentOs = describeTencentOsImage ?? TencentOsIsoDetector.TryDescribe;
     }
 
     /// <summary>挂载 ISO 并定位 sources\install.wim 或 sources\install.esd。</summary>
@@ -136,15 +144,37 @@ public sealed class IsoMediaMounter
         {
             // 先探测再卸载：各类型线索依赖挂载中的目录结构与卷标。
             var euler = _describeEuler(driveRoot);
-            var linux = euler is null ? _describeLinux(driveRoot) : null;
-            var legacy = euler is null && linux is null ? _describeLegacy(driveRoot) : null;
-            var pe = euler is null && linux is null && legacy is null ? _describePe(driveRoot) : null;
+            var deepin = euler is null ? _describeDeepin(driveRoot) : null;
+            var tencentOs = euler is null && deepin is null ? _describeTencentOs(driveRoot) : null;
+            var linux = euler is null && deepin is null && tencentOs is null
+                ? _describeLinux(driveRoot)
+                : null;
+            var legacy = euler is null && deepin is null && tencentOs is null && linux is null
+                ? _describeLegacy(driveRoot)
+                : null;
+            var pe = euler is null && deepin is null && tencentOs is null && linux is null && legacy is null
+                ? _describePe(driveRoot)
+                : null;
             await DismountOrIgnoreAsync(fullPath, CancellationToken.None).ConfigureAwait(false);
             if (euler is not null)
             {
                 throw new IsoMediaException(string.Create(
                     CultureInfo.InvariantCulture,
                     $"检测到你选择的是华为欧拉系统安装镜像（{euler}）。本工具不支持 Linux，仅支持 Windows 安装镜像（sources\\install.wim 或 sources\\install.esd）。"));
+            }
+
+            if (deepin is not null)
+            {
+                throw new IsoMediaException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"检测到你选择的是深度操作系统（Deepin）安装镜像（{deepin}）。本工具不支持 Linux，仅支持 Windows 安装镜像（sources\\install.wim 或 sources\\install.esd）。"));
+            }
+
+            if (tencentOs is not null)
+            {
+                throw new IsoMediaException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"检测到你选择的是腾讯 TencentOS 安装镜像（{tencentOs}）。本工具不支持 Linux，仅支持 Windows 安装镜像（sources\\install.wim 或 sources\\install.esd）。"));
             }
 
             if (linux is not null)

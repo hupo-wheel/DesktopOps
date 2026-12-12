@@ -184,6 +184,60 @@ public sealed class IsoMediaMounterTests : IDisposable
     }
 
     [Fact]
+    public async Task Locate_Failure_On_Deepin_Iso_Reports_Distribution()
+    {
+        var requests = new List<ProcessRequest>();
+        var runner = Runner();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                return requests.Count == 1
+                    ? new ProcessResult(0, "DESKTOPOPS_ISO=F\r\n", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            });
+
+        var act = () => new IsoMediaMounter(
+            runner.Object,
+            _ => null,
+            _ => "Linux（isolinux 引导）",
+            describeDeepinImage: _ => "Deepin \"Apricot\"（amd64，2024-06-20 快照）")
+            .MountAndLocateAsync(_isoPath);
+
+        await act.Should().ThrowAsync<IsoMediaException>()
+            .WithMessage("*深度操作系统*Deepin \"Apricot\"（amd64，2024-06-20 快照）*不支持*");
+        requests.Should().HaveCount(2);
+        DecodeScript(requests[1]).Should().Contain("Dismount-DiskImage");
+    }
+
+    [Fact]
+    public async Task Locate_Failure_On_TencentOs_Iso_Reports_Distribution()
+    {
+        var requests = new List<ProcessRequest>();
+        var runner = Runner();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                return requests.Count == 1
+                    ? new ProcessResult(0, "DESKTOPOPS_ISO=F\r\n", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            });
+
+        var act = () => new IsoMediaMounter(
+            runner.Object,
+            _ => null,
+            _ => "TencentOS-Server-3-3-x86_64",
+            describeTencentOsImage: _ => "TencentOS Server 3.3（x86_64）")
+            .MountAndLocateAsync(_isoPath);
+
+        await act.Should().ThrowAsync<IsoMediaException>()
+            .WithMessage("*腾讯 TencentOS*TencentOS Server 3.3（x86_64）*不支持*");
+        requests.Should().HaveCount(2);
+        DecodeScript(requests[1]).Should().Contain("Dismount-DiskImage");
+    }
+
+    [Fact]
     public async Task Locate_Failure_On_Pe_Iso_Asks_To_Reselect()
     {
         var requests = new List<ProcessRequest>();

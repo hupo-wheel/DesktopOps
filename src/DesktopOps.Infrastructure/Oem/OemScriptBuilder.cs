@@ -184,7 +184,7 @@ public static class OemScriptBuilder
         return builder.ToString();
     }
 
-    private static string BuildRulesJson(IReadOnlyList<OemBrand> brands)
+    private static string BuildRulesJson(List<OemBrand> brands)
     {
         var builder = new StringBuilder();
         builder.Append('[');
@@ -208,7 +208,7 @@ public static class OemScriptBuilder
         return builder.ToString();
     }
 
-    private static string BuildInfoJson(IReadOnlyList<OemBrand> brands)
+    private static string BuildInfoJson(List<OemBrand> brands)
     {
         var builder = new StringBuilder();
         builder.Append('{');
