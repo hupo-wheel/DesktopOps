@@ -10,14 +10,14 @@ public sealed class DebloatSelectionTests
 
     private static DebloatSelection Selection(
         bool appx = false,
-        string[]? appxGroups = null,
+        string[]? appxPackages = null,
         bool optimize = false,
         string[]? optimizeGroups = null,
         bool defender = false,
         string[]? defenderGroups = null)
         => new(
             appx,
-            appxGroups ?? [],
+            appxPackages ?? [],
             optimize,
             optimizeGroups ?? [],
             defender,
@@ -42,23 +42,32 @@ public sealed class DebloatSelectionTests
     }
 
     [Fact]
-    public void Appx_Group_Filter_Keeps_Only_Selected_Removals()
+    public void Appx_Package_Filter_Keeps_Only_Selected_Removals()
     {
         var filtered = DebloatCatalog.Apply(
             LoadSet(),
-            Selection(appx: true, appxGroups: ["Xbox 与游戏"]));
+            Selection(appx: true, appxPackages: ["Microsoft.BingSearch", "Microsoft.ZuneVideo"]));
 
         var targets = filtered.AppxSelection.Packages
             .Where(package => package.Remove == true)
             .Select(package => package.Name)
             .ToArray();
-        targets.Should().HaveCount(7);
-        targets.Should().OnlyContain(name =>
-            name!.StartsWith("Microsoft.Xbox", StringComparison.Ordinal)
-            || name == "Microsoft.MicrosoftSolitaireCollection");
+        targets.Should().Equal("Microsoft.BingSearch", "Microsoft.ZuneVideo");
         filtered.Optimizations.RegistryValues.Should().BeEmpty();
         filtered.Optimizations.ScheduledTasks.Should().BeEmpty();
         filtered.Optimizations.DefenderPolicy.Should().BeNull();
+    }
+
+    [Fact]
+    public void Every_Removable_Appx_Has_Display_Name_And_Group()
+    {
+        var removals = DebloatCatalog.AppxRemovals(LoadSet());
+
+        removals.Should().HaveCount(32);
+        removals.Should().OnlyContain(package =>
+            !string.IsNullOrWhiteSpace(package.DisplayName) && !string.IsNullOrWhiteSpace(package.Group));
+        removals.Select(package => package.DisplayName)
+            .Should().OnlyHaveUniqueItems("显示名重复会让逐应用勾选产生歧义");
     }
 
     [Fact]
@@ -107,7 +116,7 @@ public sealed class DebloatSelectionTests
             set,
             new DebloatSelection(
                 true,
-                DebloatCatalog.AppxGroups(set),
+                DebloatCatalog.AppxRemovalNames(set),
                 true,
                 DebloatCatalog.OptimizeGroups(set),
                 true,

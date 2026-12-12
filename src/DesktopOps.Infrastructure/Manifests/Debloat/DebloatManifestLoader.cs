@@ -116,6 +116,7 @@ public static partial class DebloatManifestLoader
                 removeCount++;
                 Require(!protectedNames.Contains(package.Name!), file, "包同时出现在 protected 与 remove:true 中：" + package.Name);
                 Require(!string.IsNullOrWhiteSpace(package.Group), file, "remove:true 的包必须声明 group：" + package.Name);
+                Require(!string.IsNullOrWhiteSpace(package.DisplayName), file, "remove:true 的包必须声明 displayName：" + package.Name);
             }
         }
 

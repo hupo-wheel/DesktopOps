@@ -179,13 +179,30 @@ public sealed class DebloatManifestLoaderTests
             path,
             File.ReadAllText(path).Replace(
                 "  - name: Microsoft.BingWeather" + Environment.NewLine +
+                "    displayName: 天气" + Environment.NewLine +
                 "    remove: true" + Environment.NewLine +
                 "    group: 资讯与广告",
                 "  - name: Microsoft.BingWeather" + Environment.NewLine +
+                "    displayName: 天气" + Environment.NewLine +
                 "    remove: true"));
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
         act.Should().Throw<DebloatManifestException>().WithMessage("*group*");
+    }
+
+    [Fact]
+    public void Load_RemovePackageWithoutDisplayName_Throws()
+    {
+        using var workspace = CopyManifests();
+        var path = Path.Combine(workspace.Root, "appx-selection.yaml");
+        File.WriteAllText(
+            path,
+            File.ReadAllText(path).Replace(
+                "    displayName: 天气" + Environment.NewLine,
+                string.Empty));
+        var act = () => DebloatManifestLoader.Load(workspace.Root);
+
+        act.Should().Throw<DebloatManifestException>().WithMessage("*displayName*");
     }
 
     [Fact]

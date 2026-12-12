@@ -1,41 +1,41 @@
 namespace DesktopOps.Infrastructure.Manifests.Debloat;
 
-/// <summary>三个阶段的用户选择：阶段开关 + 阶段内分组。</summary>
+/// <summary>三个阶段的用户选择：阶段开关 + 阶段内条目。</summary>
 /// <param name="AppxEnabled">是否执行 AppX 清理。</param>
-/// <param name="AppxGroups">选中的 AppX 分组。</param>
+/// <param name="AppxPackages">选中的 AppX 包名（逐应用选择）。</param>
 /// <param name="OptimizeEnabled">是否执行系统优化（注册表与计划任务）。</param>
 /// <param name="OptimizeGroups">选中的优化分组。</param>
 /// <param name="DefenderEnabled">是否执行 Defender 停用。</param>
 /// <param name="DefenderGroups">选中的 Defender 子分组（tamperProtection/policies/services）。</param>
 public sealed record DebloatSelection(
     bool AppxEnabled,
-    IReadOnlyList<string> AppxGroups,
+    IReadOnlyList<string> AppxPackages,
     bool OptimizeEnabled,
     IReadOnlyList<string> OptimizeGroups,
     bool DefenderEnabled,
     IReadOnlyList<string> DefenderGroups)
 {
-    /// <summary>判断 AppX 分组是否被选中。</summary>
-    /// <param name="group">分组名。</param>
+    /// <summary>判断 AppX 包是否被选中。</summary>
+    /// <param name="packageName">包名。</param>
     /// <returns>是否选中。</returns>
-    public bool IsAppxGroupSelected(string? group)
-        => AppxEnabled && ContainsGroup(AppxGroups, group);
+    public bool IsAppxPackageSelected(string? packageName)
+        => AppxEnabled && ContainsValue(AppxPackages, packageName);
 
     /// <summary>判断优化分组是否被选中。</summary>
     /// <param name="group">分组名。</param>
     /// <returns>是否选中。</returns>
     public bool IsOptimizeGroupSelected(string? group)
-        => OptimizeEnabled && ContainsGroup(OptimizeGroups, group);
+        => OptimizeEnabled && ContainsValue(OptimizeGroups, group);
 
     /// <summary>判断 Defender 子分组是否被选中。</summary>
     /// <param name="group">子分组名。</param>
     /// <returns>是否选中。</returns>
     public bool IsDefenderGroupSelected(string group)
-        => DefenderEnabled && ContainsGroup(DefenderGroups, group);
+        => DefenderEnabled && ContainsValue(DefenderGroups, group);
 
-    private static bool ContainsGroup(IReadOnlyList<string> groups, string? group)
-        => !string.IsNullOrWhiteSpace(group)
-            && groups.Contains(group, StringComparer.OrdinalIgnoreCase);
+    private static bool ContainsValue(IReadOnlyList<string> values, string? value)
+        => !string.IsNullOrWhiteSpace(value)
+            && values.Contains(value, StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>清单分组目录与选择过滤；过滤结果仅供脚本构建使用，不回写清单文件。</summary>
@@ -65,6 +65,23 @@ public static class DebloatCatalog
             .Select(static package => package.Group));
     }
 
+    /// <summary>枚举可移除的 AppX 包（remove:true，按清单出现顺序）。</summary>
+    /// <param name="set">清单集合。</param>
+    /// <returns>可移除的包列表。</returns>
+    public static IReadOnlyList<AppxPackageSelection> AppxRemovals(DebloatManifestSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        return set.AppxSelection.Packages
+            .Where(static package => package.Remove == true)
+            .ToList();
+    }
+
+    /// <summary>枚举可移除的 AppX 包名（按清单出现顺序）。</summary>
+    /// <param name="set">清单集合。</param>
+    /// <returns>包名列表。</returns>
+    public static IReadOnlyList<string> AppxRemovalNames(DebloatManifestSet set)
+        => AppxRemovals(set).Select(static package => package.Name!).ToList();
+
     /// <summary>枚举系统优化分组（注册表 + 计划任务，按清单出现顺序）。</summary>
     /// <param name="set">清单集合。</param>
     /// <returns>分组名列表。</returns>
@@ -93,7 +110,7 @@ public static class DebloatCatalog
             Protected = set.AppxSelection.Protected,
             Packages = selection.AppxEnabled
                 ? set.AppxSelection.Packages
-                    .Where(package => selection.IsAppxGroupSelected(package.Group))
+                    .Where(package => selection.IsAppxPackageSelected(package.Name))
                     .ToList()
                 : []
         };

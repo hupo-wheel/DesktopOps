@@ -27,14 +27,17 @@ protected:
   - Microsoft.Paint
 packages:
   - name: Microsoft.549981C3F5F10
+    displayName: Cortana（小娜）
     remove: true
     group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.BingSearch
+    displayName: Bing 搜索
     remove: true
     group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.BingWeather
+    displayName: 天气
     remove: true
     group: 资讯与广告
     note: confirmed-remove
@@ -42,10 +45,12 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.GetHelp
+    displayName: 获取帮助
     remove: true
     group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.Getstarted
+    displayName: 使用技巧（提示）
     remove: true
     group: 资讯与广告
     note: confirmed-remove
@@ -56,6 +61,7 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.Microsoft3DViewer
+    displayName: 3D 查看器
     remove: true
     group: 影音与媒体
     note: confirmed-remove
@@ -63,34 +69,42 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.MicrosoftOfficeHub
+    displayName: Microsoft 365（Office）
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.MicrosoftSolitaireCollection
+    displayName: 微软纸牌
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.MicrosoftStickyNotes
+    displayName: 便笺
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.MixedReality.Portal
+    displayName: 混合现实门户
     remove: true
     group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.MSPaint
+    displayName: Paint 3D（画图 3D）
     remove: true
     group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.Office.OneNote
+    displayName: OneNote
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.OutlookForWindows
+    displayName: 新版 Outlook
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.People
+    displayName: 人脉（联系人）
     remove: true
     group: 办公与通讯
     note: confirmed-remove
@@ -98,6 +112,7 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.SkypeApp
+    displayName: Skype
     remove: true
     group: 办公与通讯
     note: confirmed-remove
@@ -108,6 +123,7 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.Wallet
+    displayName: 钱包
     remove: true
     group: 系统与工具
     note: confirmed-remove
@@ -118,6 +134,7 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.Windows.DevHome
+    displayName: Dev Home（开发者主页）
     remove: true
     group: 系统与工具
     note: confirmed-remove
@@ -125,6 +142,7 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.WindowsAlarms
+    displayName: 闹钟和时钟
     remove: true
     group: 系统与工具
     note: confirmed-remove
@@ -132,22 +150,27 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.WindowsCamera
+    displayName: 相机
     remove: true
     group: 影音与媒体
     note: confirmed-remove
   - name: microsoft.windowscommunicationsapps
+    displayName: 邮件和日历
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.WindowsFeedbackHub
+    displayName: 反馈中心
     remove: true
     group: 资讯与广告
     note: confirmed-remove
   - name: Microsoft.WindowsMaps
+    displayName: 地图
     remove: true
     group: 系统与工具
     note: confirmed-remove
   - name: Microsoft.WindowsSoundRecorder
+    displayName: 录音机
     remove: true
     group: 影音与媒体
     note: confirmed-remove
@@ -155,38 +178,47 @@ packages:
     remove: false
     note: keep
   - name: Microsoft.Xbox.TCUI
+    displayName: Xbox TCUI（界面组件）
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxApp
+    displayName: Xbox 控制台小帮手
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxGameOverlay
+    displayName: Xbox 游戏浮窗
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxGamingOverlay
+    displayName: Xbox Game Bar（游戏栏）
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxIdentityProvider
+    displayName: Xbox 身份提供程序
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.XboxSpeechToTextOverlay
+    displayName: Xbox 语音转文字浮窗
     remove: true
     group: Xbox 与游戏
     note: confirmed-remove
   - name: Microsoft.YourPhone
+    displayName: 手机连接
     remove: true
     group: 办公与通讯
     note: confirmed-remove
   - name: Microsoft.ZuneMusic
+    displayName: Media Player（媒体播放器）
     remove: true
     group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.ZuneVideo
+    displayName: 电影和电视
     remove: true
     group: 影音与媒体
     note: confirmed-remove

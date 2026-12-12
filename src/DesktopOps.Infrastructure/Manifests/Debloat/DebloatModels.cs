@@ -91,10 +91,13 @@ public sealed class AppxPackageSelection
     /// <summary>包名称（PackageName）。</summary>
     public string? Name { get; set; }
 
+    /// <summary>中文显示名（remove:true 时必填，界面逐应用展示）。</summary>
+    public string? DisplayName { get; set; }
+
     /// <summary>是否卸载。</summary>
     public bool? Remove { get; set; }
 
-    /// <summary>分组（界面多选单位；remove:true 时必填）。</summary>
+    /// <summary>分组（界面归类；remove:true 时必填）。</summary>
     public string? Group { get; set; }
 
     /// <summary>备注。</summary>

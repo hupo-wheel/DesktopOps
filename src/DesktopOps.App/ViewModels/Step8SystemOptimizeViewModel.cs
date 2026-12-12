@@ -439,7 +439,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                     case OptimizeItemSource.DebloatAppx:
                         item.IsChecked = selection is null
                             || (selection.AppxEnabled
-                                && selection.AppxGroups.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
+                                && selection.AppxPackages.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
                         break;
                     case OptimizeItemSource.DebloatOptimize:
                         item.IsChecked = selection is null
@@ -689,7 +689,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             new(
                 OptimizePhase.Appx,
                 "阶段 1 · AppX 应用清理",
-                "框架包、资源包与 protected 名单始终保护；未安装的包自动跳过。",
+                "逐应用勾选，取消勾选即保留；框架包、资源包与 protected 名单始终保护，未安装的包自动跳过。",
                 OptimizeGroupSeverity.Normal,
                 string.Empty,
                 isExpanded: true,
@@ -769,27 +769,40 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     {
         foreach (var groupName in DebloatCatalog.AppxGroups(set))
         {
-            var packages = set.AppxSelection.Packages
-                .Where(package => package.Remove == true
-                    && string.Equals(package.Group, groupName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            var detail = string.Join("\n", packages.Take(10).Select(package => "appx: " + package.Name));
-            if (packages.Count > 10)
+            foreach (var package in set.AppxSelection.Packages)
             {
-                detail += $"\n…另 {packages.Count - 10} 个包（共 {packages.Count} 个，完整清单见 debloat 清单）";
-            }
+                if (package.Remove != true
+                    || !string.Equals(package.Group, groupName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
 
-            group.AddItem(new OptimizeItemViewModel(
-                "appx:" + groupName,
-                groupName,
-                "AppX 预装应用",
-                $"移除该分组内的 {packages.Count} 个预装应用；框架包与 protected 名单始终保护。",
-                $"移除 {packages.Count} 项",
-                packages.Count,
-                OptimizeItemSource.DebloatAppx,
-                groupName,
-                isCombo: false,
-                detail));
+                var displayName = string.IsNullOrWhiteSpace(package.DisplayName)
+                    ? package.Name
+                    : package.DisplayName;
+                var detail = string.Join(
+                    "\n",
+                    new[]
+                    {
+                        "程序包：" + package.Name,
+                        "分组：" + groupName,
+                        package.Note is null ? null : "备注：" + package.Note.Trim(),
+                        "移除方式：卸载当前用户与所有用户的已安装包，并移除系统预配（Remove-AppxPackage -AllUsers / Remove-AppxProvisionedPackage）。",
+                        "保护：protected 名单、框架包、资源包与 NonRemovable 包始终不触碰；未安装且无预配时自动跳过。",
+                        "还原：AppX 卸载不可撤销，需要时从 Microsoft Store 重新安装。"
+                    }.Where(line => !string.IsNullOrEmpty(line)));
+                group.AddItem(new OptimizeItemViewModel(
+                    "appx:" + package.Name,
+                    displayName!,
+                    "AppX · " + groupName,
+                    "清单 confirmed-remove 的预装应用；取消勾选即保留。",
+                    "移除",
+                    1,
+                    OptimizeItemSource.DebloatAppx,
+                    package.Name,
+                    isCombo: false,
+                    detail));
+            }
         }
     }
 
