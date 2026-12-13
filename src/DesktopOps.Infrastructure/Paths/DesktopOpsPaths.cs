@@ -42,4 +42,7 @@ public sealed record DesktopOpsPaths(
 
     /// <summary>PE 构建计划/报告工件目录；每个 {planId} 子目录含 plan.json 与 report.json。</summary>
     public string PeBuildsDirectory => Path.Combine(RootDirectory, "pe-builds");
+
+    /// <summary>PE 引导注册计划/报告/状态目录（state.json 位于此根目录）。</summary>
+    public string PeBootDirectory => Path.Combine(RootDirectory, "pe-boot");
 }

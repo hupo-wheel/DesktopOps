@@ -85,6 +85,9 @@ internal static class Program
         Console.WriteLine("  image cache clean --iso-sha256 <64hex> | --all --yes");
         Console.WriteLine("  deploy --plan    --target <host> --iso <file> [--esp <disk>:<part>] [--index <n>] [--mode R]");
         Console.WriteLine("  pe build         --source <PE.iso> --output <dir> [--payload <dir>] [--manifest-root <dir>] [--allow-mutations]");
+        Console.WriteLine("  pe boot register --wim <WIM> [--sdi <BOOT.SDI>] [--staging <dir>] [--description <text>] [--allow-mutations] [--force]");
+        Console.WriteLine("  pe boot status");
+        Console.WriteLine("  pe boot unregister [--allow-mutations]");
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize check   --catalog <dismpp-catalog.yaml>");
         Console.WriteLine();
