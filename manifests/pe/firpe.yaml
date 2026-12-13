@@ -1,0 +1,32 @@
+schemaVersion: 1
+kind: pe.source
+
+metadata:
+  id: firpe
+  displayName: FirPE
+  requiresApproval: true
+  adaptedVersions:
+    - "2.1.1"
+
+# 结构指纹：只认结构不认版本号；卷标 + 必备文件 + WIM 体积下限。
+# 适配新版 FirPE 出现差异时，优先调整本清单而不是代码。
+source:
+  volumeLabelPattern: "(?i)^FIRPE"
+  requiredFiles:
+    - BOOT/11PEX64.WIM
+    - BOOT/BOOT.SDI
+    - BOOT/BCD
+  wim:
+    path: BOOT/11PEX64.WIM
+    minBytes: 536870912
+    index: 1
+  extract:
+    - BOOT/11PEX64.WIM
+    - BOOT/BOOT.SDI
+
+# 注入：FirPE 的 pecmd.ini 内置 5 阶段钩子（%WinDir%\hooks\<stage>.cmd），
+# onBootFinished 是最后阶段（晚于默认共享口令设置），最适合接管。
+injection:
+  hookStage: onBootFinished
+  hookAsset: assets/onBootFinished.cmd
+  payloadTargetDir: "Program Files/DesktopOps"

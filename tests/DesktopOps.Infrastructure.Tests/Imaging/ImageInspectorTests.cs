@@ -121,5 +121,20 @@ public sealed class ImageInspectorTests
             DismExecutionOptions options,
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+
+        public Task<DismOperationResult> MountImageAsync(
+            string wimPath,
+            int imageIndex,
+            string mountDirectory,
+            DismExecutionOptions options,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task<DismOperationResult> UnmountImageAsync(
+            string mountDirectory,
+            bool commit,
+            DismExecutionOptions options,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
     }
 }

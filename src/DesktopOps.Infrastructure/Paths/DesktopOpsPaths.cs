@@ -39,4 +39,7 @@ public sealed record DesktopOpsPaths(
 
     /// <summary>部署计划（dry-run）工件目录；每个 {planId}.json 为一个计划。</summary>
     public string DeployPlansDirectory => Path.Combine(RootDirectory, "deploy-plans");
+
+    /// <summary>PE 构建计划/报告工件目录；每个 {planId} 子目录含 plan.json 与 report.json。</summary>
+    public string PeBuildsDirectory => Path.Combine(RootDirectory, "pe-builds");
 }

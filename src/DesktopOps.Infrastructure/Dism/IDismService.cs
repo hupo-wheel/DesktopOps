@@ -39,4 +39,30 @@ public interface IDismService
         string packagePath,
         DismExecutionOptions options,
         CancellationToken cancellationToken = default);
+
+    /// <summary>读写挂载 WIM 镜像到空目录。</summary>
+    /// <param name="wimPath">WIM 文件路径（必须是副本，禁止直接挂载源介质文件）。</param>
+    /// <param name="imageIndex">镜像索引（≥ 1）。</param>
+    /// <param name="mountDirectory">挂载目录（必须存在且为空）。</param>
+    /// <param name="options">执行策略；默认 dry-run，变更需显式授权。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>操作结果；未执行时包含计划命令。</returns>
+    Task<DismOperationResult> MountImageAsync(
+        string wimPath,
+        int imageIndex,
+        string mountDirectory,
+        DismExecutionOptions options,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>卸载已挂载的 WIM 镜像（Commit 写回或 Discard 丢弃）。</summary>
+    /// <param name="mountDirectory">挂载目录。</param>
+    /// <param name="commit">true 提交变更；false 丢弃。</param>
+    /// <param name="options">执行策略；默认 dry-run，变更需显式授权。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>操作结果；未执行时包含计划命令。</returns>
+    Task<DismOperationResult> UnmountImageAsync(
+        string mountDirectory,
+        bool commit,
+        DismExecutionOptions options,
+        CancellationToken cancellationToken = default);
 }

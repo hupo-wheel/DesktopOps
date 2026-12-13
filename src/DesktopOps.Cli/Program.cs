@@ -31,6 +31,7 @@ internal static class Program
                 "remote" => await RemoteCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "image" => await ImageCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "deploy" => await DeployCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "pe" => await PeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "optimize" => await OptimizeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "help" or "--help" or "-h" => PrintUsage(),
                 _ => UnknownCommand(args[0])
@@ -83,6 +84,7 @@ internal static class Program
         Console.WriteLine("  image cache list [--cache-root <dir>]");
         Console.WriteLine("  image cache clean --iso-sha256 <64hex> | --all --yes");
         Console.WriteLine("  deploy --plan    --target <host> --iso <file> [--esp <disk>:<part>] [--index <n>] [--mode R]");
+        Console.WriteLine("  pe build         --source <PE.iso> --output <dir> [--payload <dir>] [--manifest-root <dir>] [--allow-mutations]");
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize check   --catalog <dismpp-catalog.yaml>");
         Console.WriteLine();

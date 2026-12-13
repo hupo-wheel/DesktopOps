@@ -150,6 +150,52 @@ public sealed class DismService : IDismService
         return ExecuteMutationAsync("Add-Package", arguments, options, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<DismOperationResult> MountImageAsync(
+        string wimPath,
+        int imageIndex,
+        string mountDirectory,
+        DismExecutionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        var fullPath = RequireExistingFile(wimPath, nameof(wimPath));
+        if (imageIndex < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(imageIndex), "镜像索引必须大于 0。");
+        }
+
+        var mountFullPath = Path.GetFullPath(mountDirectory);
+        var arguments = new List<string>
+        {
+            "/English",
+            "/Mount-Image",
+            $"/ImageFile:{fullPath}",
+            $"/Index:{imageIndex}",
+            $"/MountDir:{mountFullPath}"
+        };
+
+        return ExecuteMutationAsync("Mount-Image", arguments, options, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<DismOperationResult> UnmountImageAsync(
+        string mountDirectory,
+        bool commit,
+        DismExecutionOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        var mountFullPath = RequireExistingDirectory(mountDirectory, nameof(mountDirectory));
+        var arguments = new List<string>
+        {
+            "/English",
+            "/Unmount-Image",
+            $"/MountDir:{mountFullPath}",
+            commit ? "/Commit" : "/Discard"
+        };
+
+        return ExecuteMutationAsync("Unmount-Image", arguments, options, cancellationToken);
+    }
+
     private async Task<DismOperationResult> ExecuteMutationAsync(
         string operation,
         IReadOnlyList<string> arguments,

@@ -23,3 +23,8 @@ tests/TestSettings.local.json
 
 # 运行期状态（默认位于 %ProgramData%，防止误放仓库根时入库）
 state/
+
+# 厂商版权镜像与 PE 定制产物（用户自备，禁止入库）
+*.iso
+*.wim
+*.esd
