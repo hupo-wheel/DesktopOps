@@ -1,6 +1,7 @@
 using DesktopOps.App.Services;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
+using DesktopOps.Infrastructure.Fonts;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -17,12 +18,14 @@ public partial class App : Application
     private Window? _window;
     private ResourceDictionary? _gnomeTheme;
     private ResourceDictionary? _materialTheme;
+    private readonly BundledFontProvisionResult? _fontProvisioning;
 
     /// <summary>
-    /// 初始化应用实例并加载全局 XAML 资源。
+    /// 初始化应用实例：先供给随包界面字体，再加载全局 XAML 资源。
     /// </summary>
     public App()
     {
+        _fontProvisioning = UiFontBootstrap.ProvisionOnStartup();
         InitializeComponent();
     }
 
@@ -85,6 +88,21 @@ public partial class App : Application
                     ["cacheRoot"] = Services.Paths.CacheRoot
                 }),
             CancellationToken.None);
+
+        if (_fontProvisioning is { Changed: true } provisioning)
+        {
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    LogLevel.Information,
+                    "app.fonts.provisioned",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["bundled"] = provisioning.BundledCount,
+                        ["copied"] = provisioning.CopiedCount,
+                        ["registered"] = provisioning.RegisteredCount
+                    }),
+                CancellationToken.None);
+        }
 
         await Services.StartupSelfCheck.RunAsync();
     }

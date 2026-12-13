@@ -56,6 +56,11 @@
              Link="templates\diskpart\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- 界面字体随应用分发，启动时按当前用户注册，避免目标机未安装字体导致主题字体全部回落。 -->
+    <Content Include="Assets\Fonts\*.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
   <!-- WinAppSDK 2.7 的 dotnet publish 会漏掉应用自身的 XBF/PRI，缺失时未打包 WinUI 启动即崩溃。 -->
