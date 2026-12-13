@@ -36,4 +36,7 @@ public sealed record DesktopOpsPaths(
 
     /// <summary>配置包 staging 根目录；每个 {planId} 子目录为一个导出包。</summary>
     public string DeployDirectory => Path.Combine(RootDirectory, "deploy");
+
+    /// <summary>部署计划（dry-run）工件目录；每个 {planId}.json 为一个计划。</summary>
+    public string DeployPlansDirectory => Path.Combine(RootDirectory, "deploy-plans");
 }

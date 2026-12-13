@@ -1,0 +1,21 @@
+schemaVersion: 1
+kind: p4c.drivers
+metadata:
+  id: drivers
+  displayName: 部署驱动注入清单
+  description: 用户自备离线驱动目录与补丁包；默认全部禁用；工具不内置、不下载任何厂商驱动
+  requiresApproval: true
+directories:
+  - id: sample-usb3
+    enabled: false
+    path: 'D:\DesktopOps-Drivers\usb3'
+    note: 示例：解压到含 .inf 的目录层，DISM 将递归安装
+  - id: sample-nvme
+    enabled: false
+    path: 'D:\DesktopOps-Drivers\nvme'
+    note: 示例：NVMe/AHCI 驱动目录
+packages:
+  - id: sample-win7-nvme-package
+    enabled: false
+    path: 'D:\DesktopOps-Drivers\packages\KB2990941.msu'
+    note: 示例：Windows 7 NVMe 支持补丁包（.msu/.cab）

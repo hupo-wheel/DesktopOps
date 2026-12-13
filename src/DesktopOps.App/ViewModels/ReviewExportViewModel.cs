@@ -8,9 +8,11 @@ using DesktopOps.App.Services;
 using DesktopOps.Core.Registry;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Debloat;
+using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Immunity;
 using DesktopOps.Infrastructure.Manifests;
 using DesktopOps.Infrastructure.Manifests.Debloat;
+using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Oem;
 using DesktopOps.Infrastructure.Optimization;
 using DesktopOps.Infrastructure.Processes;
@@ -30,6 +32,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private readonly RegistryManifestStore _registryManifests;
     private readonly OfflineRegistryService _registryService;
     private readonly IProcessRunner _processRunner;
+    private readonly DeployPlanService _deployPlans;
     private readonly string _deployDirectory;
     private XDocument? _lastDocument;
     private string? _lastFullXml;
@@ -39,6 +42,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private IReadOnlyList<FirstLogonCommandSpec> _lastCatalogCommands = [];
     private IReadOnlyList<FirstLogonCommandSpec> _lastOemCommands = [];
     private IReadOnlyList<FirstLogonCommandSpec> _lastImmunityCommands = [];
+    private DeployPlanArtifact? _lastDeployPlan;
 
     [ObservableProperty]
     public partial string PreviewText { get; set; }
@@ -66,6 +70,22 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     [ObservableProperty]
     public partial string FinalConfirmStatus { get; set; }
 
+    /// <summary>部署计划（dry-run）状态文案。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDeployPlanStatusOpen))]
+    public partial string DeployPlanStatus { get; set; }
+
+    /// <summary>部署计划状态栏级别。</summary>
+    [ObservableProperty]
+    public partial InfoBarSeverity DeployPlanSeverity { get; set; }
+
+    /// <summary>部署计划工件路径。</summary>
+    [ObservableProperty]
+    public partial string DeployPlanPath { get; set; }
+
+    /// <summary>最近一次生成的部署计划（仅供本页展示）。</summary>
+    public DeployPlanArtifact? LastDeployPlan => _lastDeployPlan;
+
     /// <summary>创建第 9 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="strings">资源文案。</param>
@@ -73,6 +93,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     /// <param name="registryManifests">注册表注入清单。</param>
     /// <param name="registryService">离线注入服务。</param>
     /// <param name="processRunner">进程执行器（用于收紧导出文件权限）。</param>
+    /// <param name="deployPlans">部署计划（dry-run）服务。</param>
     /// <param name="deployDirectory">配置包 staging 根目录。</param>
     public ReviewExportViewModel(
         WizardSession session,
@@ -81,6 +102,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         RegistryManifestStore registryManifests,
         OfflineRegistryService registryService,
         IProcessRunner processRunner,
+        DeployPlanService deployPlans,
         string deployDirectory)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -89,6 +111,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(registryManifests);
         ArgumentNullException.ThrowIfNull(registryService);
         ArgumentNullException.ThrowIfNull(processRunner);
+        ArgumentNullException.ThrowIfNull(deployPlans);
         ArgumentException.ThrowIfNullOrWhiteSpace(deployDirectory);
         _session = session;
         _strings = strings;
@@ -96,6 +119,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         _registryManifests = registryManifests;
         _registryService = registryService;
         _processRunner = processRunner;
+        _deployPlans = deployPlans;
         _deployDirectory = deployDirectory;
 
         PreviewText = string.Empty;
@@ -105,6 +129,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         HiveScriptText = string.Empty;
         HiveStatusMessage = string.Empty;
         FinalConfirmStatus = string.Empty;
+        DeployPlanStatus = string.Empty;
+        DeployPlanSeverity = InfoBarSeverity.Informational;
+        DeployPlanPath = string.Empty;
         ManifestSummary = strings.Format("Review.HiveManifest", registryManifests.ManifestDirectory);
         HiveEnabledSummary = strings.Format(
             "Review.HiveEnabled",
@@ -160,8 +187,14 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     /// <summary>优化计划行（首登执行阶段）。</summary>
     public ObservableCollection<string> OptimizationLines { get; } = [];
 
+    /// <summary>部署计划（dry-run）步骤行。</summary>
+    public ObservableCollection<string> DeployPlanLines { get; } = [];
+
     /// <summary>状态栏是否打开。</summary>
     public bool IsStatusOpen => StatusMessage.Length > 0;
+
+    /// <summary>部署计划状态栏是否打开。</summary>
+    public bool IsDeployPlanStatusOpen => DeployPlanStatus.Length > 0;
 
     /// <summary>账户摘要。</summary>
     public string AccountSummary { get; }
@@ -416,9 +449,73 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         return items;
     }
 
-    /// <summary>记录用户已通过最终确认；执行引擎尚未接入，本方法只反馈状态。</summary>
-    public void ReportFinalConfirmed()
-        => FinalConfirmStatus = _strings.Get("Review.FinalConfirmedPending");
+    /// <summary>生成部署计划（dry-run）：零写盘，只输出执行链预演与工件。</summary>
+    /// <returns>是否生成成功且无阻断。</returns>
+    public async Task<bool> GenerateDeployPlanAsync()
+    {
+        DeployPlanLines.Clear();
+        _lastDeployPlan = null;
+        DeployPlanPath = string.Empty;
+        DeployPlanSeverity = InfoBarSeverity.Informational;
+        DeployPlanStatus = _strings.Get("Review.DeployChainRunning");
+        try
+        {
+            var result = await _deployPlans.GenerateAsync(CancellationToken.None).ConfigureAwait(true);
+            _lastDeployPlan = result.Artifact;
+            foreach (var step in result.Artifact.Steps)
+            {
+                DeployPlanLines.Add("[" + step.Outcome + "] " + step.StepId + " " + step.Title);
+                DeployPlanLines.Add("    " + step.CommandLine);
+                if (!string.IsNullOrWhiteSpace(step.Message))
+                {
+                    DeployPlanLines.Add("    " + step.Message);
+                }
+            }
+
+            if (result.Artifact.Blocked)
+            {
+                foreach (var reason in result.Artifact.BlockedReasons)
+                {
+                    DeployPlanLines.Add("阻断：" + reason);
+                }
+
+                DeployPlanSeverity = InfoBarSeverity.Warning;
+                DeployPlanStatus = _strings.Format(
+                    "Review.DeployChainBlocked",
+                    result.Artifact.BlockedReasons.Count);
+            }
+            else
+            {
+                DeployPlanSeverity = InfoBarSeverity.Success;
+                DeployPlanStatus = _strings.Get("Review.DeployChainReady");
+            }
+
+            DeployPlanPath = _strings.Format("Review.DeployChainPath", result.ArtifactPath);
+            return !result.Artifact.Blocked;
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException
+                or P4CManifestException
+                or ArgumentException
+                or IOException
+                or UnauthorizedAccessException)
+        {
+            DeployPlanSeverity = InfoBarSeverity.Error;
+            DeployPlanStatus = _strings.Format("Review.DeployChainFailed", exception.Message);
+            return false;
+        }
+    }
+
+    /// <summary>记录用户已通过最终确认，并生成部署计划（dry-run）。</summary>
+    /// <returns>是否生成成功且无阻断。</returns>
+    public async Task<bool> ReportFinalConfirmedAsync()
+    {
+        FinalConfirmStatus = _strings.Get("Review.FinalConfirmedPlanRunning");
+        var ready = await GenerateDeployPlanAsync().ConfigureAwait(true);
+        FinalConfirmStatus = _strings.Get(
+            ready ? "Review.FinalConfirmedPlan" : "Review.FinalConfirmedPlanBlocked");
+        return ready;
+    }
 
     /// <summary>生成注入脚本（干跑，不写入）。</summary>
     /// <returns>脚本文本；不可用时为空。</returns>

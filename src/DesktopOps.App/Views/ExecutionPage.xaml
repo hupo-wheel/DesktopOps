@@ -101,7 +101,7 @@
             <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"
-                Message="镜像与驱动清单、部署与回滚尚未接入；本阶段只做镜像来源、校验与索引选择。"
+                Message="部署计划（dry-run）已接入：向导第 9 步与执行中心可查看执行链预演与阻断项；真实执行与回滚需 WinPE 环境与确认串守门，尚未开放。"
                 Severity="Informational"
                 Title="当前阶段边界" />
             </StackPanel>

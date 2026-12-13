@@ -120,6 +120,47 @@
                     <StackPanel Spacing="8">
                         <TextBlock
                             Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{StaticResource Review.DeployChainCard}" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{StaticResource Review.DeployChainHint}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            Click="OnGenerateDeployPlanClick"
+                            Content="{StaticResource Review.DeployChainGenerate}" />
+                        <InfoBar CornerRadius="12"
+                            IsClosable="False"
+                            IsOpen="{x:Bind ViewModel.IsDeployPlanStatusOpen, Mode=OneWay}"
+                            Message="{x:Bind ViewModel.DeployPlanStatus, Mode=OneWay}"
+                            Severity="{x:Bind ViewModel.DeployPlanSeverity, Mode=OneWay}" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.DeployPlanLines}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock
+                                        Margin="0,1,0,0"
+                                        FontFamily="Consolas"
+                                        FontSize="12"
+                                        Text="{Binding}"
+                                        TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.DeployPlanPath, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <Border
+                    Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
                             Text="{StaticResource Review.OptimizeCard}" />
                         <ItemsControl ItemsSource="{x:Bind ViewModel.OptimizationLines}">
                             <ItemsControl.ItemTemplate>

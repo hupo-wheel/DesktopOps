@@ -63,6 +63,7 @@ public sealed class AppServices : IDisposable
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
         Wizard = new WizardSession();
+        DeployPlans = new DeployPlanService(Wizard, Paths, ProcessRunner, Logger);
     }
 
     /// <summary>UI 线程调度队列。</summary>
@@ -121,6 +122,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>向导共享状态；不持久化源地址或凭据。</summary>
     public WizardSession Wizard { get; }
+
+    /// <summary>部署计划（dry-run）服务。</summary>
+    public DeployPlanService DeployPlans { get; }
 
     /// <summary>释放文件日志与 HTTP 客户端。</summary>
     public void Dispose()

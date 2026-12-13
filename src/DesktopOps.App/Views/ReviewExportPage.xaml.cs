@@ -24,6 +24,7 @@ public sealed partial class ReviewExportPage : Page
             services.RegistryManifests,
             services.OfflineRegistry,
             services.ProcessRunner,
+            services.DeployPlans,
             services.Paths.DeployDirectory);
         InitializeComponent();
         Loaded += OnLoaded;
@@ -76,6 +77,11 @@ public sealed partial class ReviewExportPage : Page
         {
             await ViewModel.ExecuteHiveAsync();
         }
+    }
+
+    private async void OnGenerateDeployPlanClick(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.GenerateDeployPlanAsync();
     }
 
     private async void OnFinalConfirmClick(object sender, RoutedEventArgs e)
@@ -149,7 +155,7 @@ public sealed partial class ReviewExportPage : Page
 
         if (result == ContentDialogResult.Primary)
         {
-            ViewModel.ReportFinalConfirmed();
+            await ViewModel.ReportFinalConfirmedAsync();
         }
     }
 }

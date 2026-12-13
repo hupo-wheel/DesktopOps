@@ -1,13 +1,13 @@
-<ResourceDictionary
+﻿<ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="DeployCenter.Title">执行中心</x:String>
-    <x:String x:Key="DeployCenter.Description">查看本机导出的部署配置包，按阶段指引制作安装介质；本页只读，不修改系统。</x:String>
+    <x:String x:Key="DeployCenter.Description">查看本机导出的配置包与部署计划（dry-run），按阶段指引制作安装介质；本页只读，不修改系统。</x:String>
     <x:String x:Key="DeployCenter.DirectoryHint">配置包目录：{Path}</x:String>
     <x:String x:Key="DeployCenter.Refresh">刷新</x:String>
     <x:String x:Key="DeployCenter.Empty">尚无配置包；请先在“部署向导”第 9 步生成并导出。</x:String>
-    <x:String x:Key="DeployCenter.Scanned">共 {Count} 个配置包，最新在前。</x:String>
+    <x:String x:Key="DeployCenter.Scanned">共 {Packages} 个配置包、{Plans} 个部署计划，最新在前。</x:String>
     <x:String x:Key="DeployCenter.LoadFailed">读取配置包目录失败：{Message}</x:String>
     <x:String x:Key="DeployCenter.Open">打开目录</x:String>
     <x:String x:Key="DeployCenter.OpenFailed">无法打开目录：{Message}</x:String>
@@ -20,7 +20,17 @@
     <x:String x:Key="DeployCenter.Guide2">2. 将 unattend.xml 放入安装介质的 sources\$OEM$\$$\System32\Sysprep\ 目录，Windows 安装程序会在 specialize 与首次登录阶段自动读取。</x:String>
     <x:String x:Key="DeployCenter.Guide3">3. 如需离线注册表注入，先在向导第 9 步生成干跑脚本并确认后执行（执行前自动备份配置单元）。</x:String>
     <x:String x:Key="DeployCenter.Guide4">4. 系统首次登录后自动执行 optimization 阶段脚本；需重启的项在 optimization-plan.json 中标注。</x:String>
+    <x:String x:Key="DeployCenter.PlansHeader">部署计划（dry-run，零写盘）</x:String>
+    <x:String x:Key="DeployCenter.PlansDirectoryHint">计划目录：{Path}</x:String>
+    <x:String x:Key="DeployCenter.PlansEmpty">尚无部署计划；请先在“部署向导”第 9 步生成部署计划。</x:String>
+    <x:String x:Key="DeployCenter.PlanOpenDir">打开计划目录</x:String>
+    <x:String x:Key="DeployCenter.PlanDetail">查看详情</x:String>
+    <x:String x:Key="DeployCenter.PlanStatusReady">就绪（dry-run，零写盘）</x:String>
+    <x:String x:Key="DeployCenter.PlanStatusBlocked">存在阻断（{Count} 项）</x:String>
+    <x:String x:Key="DeployCenter.PlanTarget">目标：磁盘 {Disk} / 分区 {Partition}；容量 {Gb} GB；ESP：{Esp}</x:String>
+    <x:String x:Key="DeployCenter.PlanSteps">执行链步骤：{Count} 个</x:String>
+    <x:String x:Key="DeployCenter.Close">关闭</x:String>
     <x:String x:Key="DeployCenter.BoundaryTitle">当前阶段边界</x:String>
-    <x:String x:Key="DeployCenter.Boundary">本页只读展示配置包并提供打开目录；破坏性执行（格式化、安装、注入编排）尚未接入，后续阶段将以显式二次确认方式提供。</x:String>
+    <x:String x:Key="DeployCenter.Boundary">本页展示配置包与部署计划（dry-run），并提供打开目录与步骤详情。破坏性执行（格式化、安装、注入编排）尚未开放：真实执行必须在 WinPE 环境中输入四要素确认串与 BCD 覆盖确认串，并由后续版本显式提供。</x:String>
 
 </ResourceDictionary>

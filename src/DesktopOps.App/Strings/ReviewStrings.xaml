@@ -79,6 +79,16 @@
     <x:String x:Key="Review.FinalPrimaryWait">确定（{Seconds} 秒）</x:String>
     <x:String x:Key="Review.FinalPrimary">确定</x:String>
     <x:String x:Key="Review.FinalCancel">取消</x:String>
-    <x:String x:Key="Review.FinalConfirmedPending">已收到最终确认。当前版本的执行引擎尚未接入：不会对系统或磁盘做任何更改。</x:String>
+    <x:String x:Key="Review.FinalConfirmedPlanRunning">已确认。正在生成部署计划（dry-run，只读探测，零写盘）…</x:String>
+    <x:String x:Key="Review.FinalConfirmedPlan">已确认。部署计划（dry-run）已生成，未对系统或磁盘做任何更改。</x:String>
+    <x:String x:Key="Review.FinalConfirmedPlanBlocked">已确认。部署计划存在阻断项，请先处理后再考虑执行（真实执行尚未开放）。</x:String>
+    <x:String x:Key="Review.DeployChainCard">部署执行计划（dry-run，零写盘）</x:String>
+    <x:String x:Key="Review.DeployChainHint">按 manifests/p4c 与第 3 步选择生成 P4-C 已验证执行链预演（含阻断判定）；真实执行需在 WinPE 环境输入确认串，本版本不开放。</x:String>
+    <x:String x:Key="Review.DeployChainGenerate">生成部署计划</x:String>
+    <x:String x:Key="Review.DeployChainRunning">正在生成部署计划（只读探测，零写盘）…</x:String>
+    <x:String x:Key="Review.DeployChainReady">部署计划已生成，无阻断；可继续核对步骤与命令预演。</x:String>
+    <x:String x:Key="Review.DeployChainBlocked">部署计划已生成，但存在 {Count} 项阻断；请先处理后再重新生成。</x:String>
+    <x:String x:Key="Review.DeployChainFailed">生成部署计划失败：{Message}</x:String>
+    <x:String x:Key="Review.DeployChainPath">计划工件：{Path}</x:String>
 
 </ResourceDictionary>
