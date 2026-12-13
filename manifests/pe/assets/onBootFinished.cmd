@@ -1,21 +1,22 @@
 @echo off
-rem DesktopOps PE hook: FirPE onBootFinished stage (last stage of pecmd.ini,
-rem runs after the default share password is applied).
-rem 1) Disable the default SMB share channel, keep the network stack.
-rem 2) Launch the DesktopOps payload when injected, otherwise probe only.
-setlocal
-set "LOG=X:\DesktopOps\hook.log"
+rem DesktopOps PE boot hook: stage onBootFinished (probe mode unless payload injected).
 if not exist X:\DesktopOps mkdir X:\DesktopOps
-echo [%date% %time%] onBootFinished hook start>>"%LOG%"
-
+echo %DATE% %TIME% stage=onBootFinished WINDIR=%WinDir% >> X:\DesktopOps\hook.log
 net stop LanmanServer >nul 2>&1
-echo [%date% %time%] share service stopped>>"%LOG%"
-
-if exist "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" (
-  echo [%date% %time%] launching DesktopOps.Cli pe-guided>>"%LOG%"
-  start "" "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" pe-guided
-) else (
-  echo [%date% %time%] payload missing, probe only>>"%LOG%"
-  PECMD.exe MESS "DesktopOps PE hook OK (probe mode, payload not injected)."@DesktopOps #OK *8000
-)
-endlocal
+echo %DATE% %TIME% LanmanServer-stop-done >> X:\DesktopOps\hook.log
+if exist "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" goto payload
+echo %DATE% %TIME% payload=absent probe-mode hook=done >> X:\DesktopOps\hook.log
+call :write C
+call :write D
+call :write E
+call :write F
+PECMD.exe MESS "DesktopOps PE hook OK. Probe mode, payload not injected." @DesktopOps #OK *8000
+goto end
+:payload
+echo %DATE% %TIME% payload=present hook=done >> X:\DesktopOps\hook.log
+start "" "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" pe-guided
+goto end
+:write
+if exist %1:\DesktopOpsPE\marker.txt echo %DATE% %TIME% stage=onBootFinished drive=%1 probe-mode hook=done >> %1:\DesktopOpsPE\hook-result.log
+goto :eof
+:end
