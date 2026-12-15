@@ -1,0 +1,6 @@
+# GitHub Linguist 语言统计归类
+# diskpart 脚本模板（.tpl）会被误识别为 Go Template，排除出语言占比统计
+*.tpl linguist-detectable=false
+# 文档不计入开发语言占比
+*.md linguist-documentation=true
+docs/** linguist-documentation=true

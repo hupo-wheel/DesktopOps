@@ -14,6 +14,19 @@ Windows 本地重装生命周期运维工具：启动自检 → 镜像获取与�
 - **PE 定制（P5-A）**：以 FirPE 为源，注入 DesktopOps 引导钩子（onBootFinished 阶段）与载荷到定制 WIM，产出可本地引导的 PE；调用 DISM 读写挂载 + 提交，全程结构化日志与报告。
 - **优化目录工具**：Dism++ 数据导入、检查（`optimize` 命令族）。
 
+## 下载与安装
+
+从 [Releases](https://github.com/hupo-wheel/DesktopOps/releases) 获取最新构建（自包含发布，目标机无需预装 .NET 运行时）：
+
+| 产物 | 说明 |
+|---|---|
+| `DesktopOps-Setup-win-x64.exe` | Inno Setup 安装器：安装到 `Program Files\DesktopOps`，创建开始菜单/桌面快捷方式，附带卸载入口 |
+| `DesktopOps-Portable-win-x64.zip` | 便携版：解压后直接运行 `DesktopOps.App.exe`，不写入安装项 |
+
+- 仅支持 Windows 10/11 x64；主程序需**管理员权限**运行。
+- 安装器与便携版均不内置任何 Windows/PE 镜像、厂商软件或驱动（由用户自备）。
+- 从源码打包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需 7-Zip 与 Inno Setup，产物输出到 `artifacts\dist\`）。
+
 ## 技术栈
 
 | 项 | 版本 |
