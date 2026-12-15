@@ -32,6 +32,7 @@ internal static class Program
                 "image" => await ImageCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "deploy" => await DeployCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "pe" => await PeCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "pe-guided" => await PeGuidedCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "optimize" => await OptimizeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "help" or "--help" or "-h" => PrintUsage(),
                 _ => UnknownCommand(args[0])
@@ -88,6 +89,9 @@ internal static class Program
         Console.WriteLine("  pe boot register --wim <WIM> [--sdi <BOOT.SDI>] [--staging <dir>] [--description <text>] [--allow-mutations] [--force]");
         Console.WriteLine("  pe boot status");
         Console.WriteLine("  pe boot unregister [--allow-mutations]");
+        Console.WriteLine("  pe-guided [--plan <file>] [--staging <dir>] [--auto] [--force]（PE 内向导；钩子入口）");
+        Console.WriteLine("  pe-guided prepare --staging <dir> --disk <n> --windows-partition <n> [--esp-partition <n>]");
+        Console.WriteLine("                   --capacity-gb <n> --index <n> [--mode manual|auto|probe] ...（主机端写计划）");
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize check   --catalog <dismpp-catalog.yaml>");
         Console.WriteLine();

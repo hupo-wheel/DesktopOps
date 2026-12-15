@@ -1,0 +1,500 @@
+using System.Text.Json;
+using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Pe.Guided;
+using DesktopOps.Infrastructure.Processes;
+using FluentAssertions;
+using Moq;
+
+namespace DesktopOps.Infrastructure.Tests.Pe.Guided;
+
+public sealed class PeGuidedPlanValidatorTests
+{
+    private static PeGuidedPlan ManualPlan() => new()
+    {
+        Mode = PeGuidedMode.Manual,
+        DiskNumber = 0,
+        WindowsPartitionNumber = 3,
+        EspPartitionNumber = 1,
+        WindowsCapacityGb = 63,
+        Discriminator = "WINDOWS",
+        InstallIndex = 2
+    };
+
+    [Fact]
+    public void Manual_Plan_Is_Valid()
+    {
+        PeGuidedPlanValidator.Validate(ManualPlan()).Should().BeEmpty();
+        PeGuidedPlanValidator.TryBuildExpectedToken(ManualPlan()).Should().Be("DEPLOY-R-0-3-WINDOWS-63");
+    }
+
+    [Fact]
+    public void Auto_Plan_Requires_Matching_Tokens()
+    {
+        var plan = ManualPlan() with { Mode = PeGuidedMode.Auto };
+
+        PeGuidedPlanValidator.Validate(plan)
+            .Should().Contain(error => error.Contains("固化四要素主确认串"));
+
+        var good = plan with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63", BcdToken = "BCD-OVERWRITE-OK" };
+        PeGuidedPlanValidator.Validate(good).Should().BeEmpty();
+
+        var mismatched = good with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-99" };
+        PeGuidedPlanValidator.Validate(mismatched)
+            .Should().Contain(error => error.Contains("与计划参数不匹配"));
+    }
+
+    [Fact]
+    public void Manual_Or_Probe_Must_Not_Carry_Tokens_Or_Reboot()
+    {
+        var withToken = ManualPlan() with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63" };
+        PeGuidedPlanValidator.Validate(withToken)
+            .Should().Contain(error => error.Contains("不得固化确认串"));
+
+        var withReboot = ManualPlan() with { RebootOnSuccess = true };
+        PeGuidedPlanValidator.Validate(withReboot)
+            .Should().Contain(error => error.Contains("仅 auto 模式"));
+
+        var probe = ManualPlan() with { Mode = PeGuidedMode.Probe };
+        PeGuidedPlanValidator.Validate(probe).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Structural_Errors_Are_Rejected()
+    {
+        PeGuidedPlanValidator.Validate(ManualPlan() with { Discriminator = "A-B" })
+            .Should().Contain(error => error.Contains("判别串非法"));
+
+        PeGuidedPlanValidator.Validate(ManualPlan() with { WindowsLabel = "TOO-LONG-LABEL" })
+            .Should().Contain(error => error.Contains("卷标"));
+
+        PeGuidedPlanValidator.Validate(ManualPlan() with { ShareUnc = @"\\host\share" })
+            .Should().Contain(error => error.Contains("成对"));
+
+        PeGuidedPlanValidator.Validate(ManualPlan() with { BootMode = DeployBootMode.Uefi, EspPartitionNumber = null })
+            .Should().Contain(error => error.Contains("UEFI"));
+    }
+}
+
+public sealed class PeGuidedPlanStoreTests
+{
+    private static PeGuidedPlan Plan() => new()
+    {
+        Mode = PeGuidedMode.Auto,
+        DiskNumber = 0,
+        WindowsPartitionNumber = 3,
+        EspPartitionNumber = 1,
+        WindowsCapacityGb = 63,
+        Discriminator = "WINDOWS",
+        InstallIndex = 2,
+        ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
+        BcdToken = "BCD-OVERWRITE-OK",
+        RebootOnSuccess = true
+    };
+
+    [Fact]
+    public void Save_And_Load_RoundTrip()
+    {
+        using var workspace = new TestWorkspace();
+        var plan = Plan();
+        var path = PeGuidedPlanStore.Save(plan, workspace.Root);
+
+        var json = File.ReadAllText(path);
+        json.Should().Contain("\"mode\": \"auto\"").And.Contain(PeGuidedPlanValidator.PlanKind);
+
+        var loaded = PeGuidedPlanStore.TryLoad(path, out var error);
+        error.Should().BeNull();
+        loaded.Should().BeEquivalentTo(plan);
+    }
+
+    [Fact]
+    public void Load_Corrupt_File_Returns_Null_With_Error()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("deploy-plan.json", "{ not json");
+
+        var loaded = PeGuidedPlanStore.TryLoad(path, out var error);
+        loaded.Should().BeNull();
+        error.Should().Contain("解析失败");
+    }
+
+    [Fact]
+    public void FindPlanFile_Prefers_Explicit_And_Enumerates_Roots()
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\A\deploy-plan.json",
+            @"D:\B\deploy-plan.json"
+        };
+        bool Exists(string path) => existing.Contains(path);
+
+        PeGuidedPlanStore.FindPlanFile(@"C:\A\deploy-plan.json", null, null, Exists)
+            .Should().Be(@"C:\A\deploy-plan.json");
+        PeGuidedPlanStore.FindPlanFile(null, @"D:\B", null, Exists)
+            .Should().Be(@"D:\B\deploy-plan.json");
+        PeGuidedPlanStore.FindPlanFile(null, null, [@"C:\Nothing", @"D:\B"], Exists)
+            .Should().Be(@"D:\B\deploy-plan.json");
+        PeGuidedPlanStore.FindPlanFile(null, null, [@"C:\Nothing"], Exists).Should().BeNull();
+    }
+}
+
+public sealed class PeGuidedOrchestratorTests
+{
+    private const string ExpectedToken = "DEPLOY-R-0-3-WINDOWS-63";
+
+    private sealed class FakeProbe(bool isPe, bool elevated) : IEnvironmentProbe
+    {
+        public Task<bool> IsWinPeAsync(CancellationToken cancellationToken = default) => Task.FromResult(isPe);
+
+        public Task<bool> IsElevatedAsync(CancellationToken cancellationToken = default) => Task.FromResult(elevated);
+
+        public Task<DeployBootMode?> GetFirmwareBootModeAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<DeployBootMode?>(DeployBootMode.Uefi);
+    }
+
+    private sealed class DeployCapture
+    {
+        public int Calls { get; private set; }
+
+        public DeployStageRequest? Request { get; private set; }
+
+        public StageExecutionOptions? Options { get; private set; }
+
+        public Task<StageReport> Run(
+            DeployStageRequest request,
+            StageExecutionOptions options,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            Request = request;
+            Options = options;
+            var report = new StageReport(
+                "deploy",
+                "p4c-stage-deploy-test" + (options.DryRun ? "-dryrun" : "-exec"),
+                options.DryRun,
+                DateTimeOffset.UtcNow,
+                [],
+                false,
+                [],
+                StageExitCodes.Ok);
+            return Task.FromResult(report);
+        }
+    }
+
+    private static PeGuidedPlan ManualPlan() => new()
+    {
+        Mode = PeGuidedMode.Manual,
+        DiskNumber = 0,
+        WindowsPartitionNumber = 3,
+        EspPartitionNumber = 1,
+        WindowsCapacityGb = 63,
+        Discriminator = "WINDOWS",
+        InstallIndex = 2
+    };
+
+    private static PeGuidedPlan AutoPlan() => ManualPlan() with
+    {
+        Mode = PeGuidedMode.Auto,
+        ConfirmToken = ExpectedToken,
+        BcdToken = "BCD-OVERWRITE-OK",
+        RebootOnSuccess = true
+    };
+
+    private static PeGuidedInteraction Interact(params string?[] lines)
+    {
+        var queue = new Queue<string?>(lines);
+        return new(() => queue.Count > 0 ? queue.Dequeue() : null, _ => { });
+    }
+
+    private static string PrepareStaging(TestWorkspace workspace, PeGuidedPlan plan)
+    {
+        var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+        File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+        PeGuidedPlanStore.Save(plan, workspace.Root);
+        return workspace.Root;
+    }
+
+    [Fact]
+    public async Task NonPe_Environment_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: false, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging }, Interact());
+
+            outcome.ExitCode.Should().Be(StageExitCodes.NotPe);
+            outcome.Succeeded.Should().BeFalse();
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Probe_Plan_Runs_DryRun_And_Writes_Result()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan() with { Mode = PeGuidedMode.Probe });
+            var capture = new DeployCapture();
+            var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+            var orchestrator = new PeGuidedOrchestrator(
+                runner.Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging }, Interact());
+
+            outcome.Succeeded.Should().BeTrue();
+            outcome.ExitCode.Should().Be(StageExitCodes.Ok);
+            outcome.RebootIssued.Should().BeFalse();
+            capture.Calls.Should().Be(1);
+            capture.Options!.DryRun.Should().BeTrue();
+            capture.Options.AllowMutatingOperations.Should().BeFalse();
+            capture.Request!.TemplatesRoot.Should().Be(Path.Combine(staging, "templates", "diskpart"));
+
+            var resultPath = Path.Combine(staging, PeGuidedPlanStore.ResultFileName);
+            File.Exists(resultPath).Should().BeTrue();
+            using var document = JsonDocument.Parse(File.ReadAllText(resultPath));
+            document.RootElement.GetProperty("kind").GetString()
+                .Should().Be(PeGuidedResultArtifact.ResultKind);
+            document.RootElement.GetProperty("report").GetProperty("dryRun").GetBoolean().Should().BeTrue();
+            runner.VerifyNoOtherCalls();
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Manual_Mode_Fails_After_Three_Token_Mismatches()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging },
+                Interact("WRONG", "BCD-OVERWRITE-OK", "WRONG", "WRONG", "WRONG", "WRONG"));
+
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("确认串校验失败");
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Manual_Mode_Passes_Typed_Tokens_To_Chain()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+            capture.Options!.AllowMutatingOperations.Should().BeTrue();
+            capture.Options.DryRun.Should().BeFalse();
+            capture.Request!.ConfirmToken.Should().Be(ExpectedToken);
+            capture.Request.BcdToken.Should().Be("BCD-OVERWRITE-OK");
+            outcome.RebootIssued.Should().BeFalse();
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_Requires_Auto_Flag()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, AutoPlan());
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = false }, Interact());
+
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("--auto");
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_With_Flag_Executes_And_Reboots()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, AutoPlan());
+            var capture = new DeployCapture();
+            var runner = new Mock<IProcessRunner>();
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "shutdown.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "powershell.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(1, string.Empty, "no storage module", TimeSpan.Zero));
+
+            var orchestrator = new PeGuidedOrchestrator(
+                runner.Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeTrue();
+            outcome.RebootIssued.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+            capture.Request!.ConfirmToken.Should().Be(ExpectedToken);
+            runner.Verify(item => item.RunAsync(
+                It.Is<ProcessRequest>(request => request.FileName == "shutdown.exe"),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Share_Is_Mounted_Before_Chain_Runs()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var plan = ManualPlan() with { ShareUnc = @"\\172.16.20.1\VM_Share", ShareLetter = "Z:", MediaRoot = @"Z:\win10" };
+            var staging = PrepareStaging(workspace, plan);
+            var capture = new DeployCapture();
+            var calls = new List<string>();
+            var runner = new Mock<IProcessRunner>();
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "net.exe"),
+                    It.IsAny<CancellationToken>()))
+                .Callback(() => calls.Add("net"))
+                .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "powershell.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(1, string.Empty, "no storage module", TimeSpan.Zero));
+
+            var orchestrator = new PeGuidedOrchestrator(
+                runner.Object, new FakeProbe(isPe: true, elevated: true),
+                (request, options, token) =>
+                {
+                    calls.Add("deploy");
+                    return capture.Run(request, options, token);
+                });
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            calls.Should().Equal("net", "deploy");
+            capture.Request!.ShareUnc.Should().Be(@"\\172.16.20.1\VM_Share");
+            capture.Request.MediaRoot.Should().Be(@"Z:\win10");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Force_Bypasses_Existing_Result_Marker()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, Force = true },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Prepare_Writes_Plan_And_Templates_Rejecting_Invalid()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var source = workspace.CreateDirectory("src-templates");
+            File.WriteAllText(Path.Combine(source, "assign-letters.tpl"), "a");
+            File.WriteAllText(Path.Combine(source, "verify-layout.tpl"), "b");
+            var staging = Path.Combine(workspace.Root, "staging");
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true));
+
+            var outcome = await orchestrator.PrepareAsync(new PeGuidedPrepareRequest
+            {
+                StagingDirectory = staging,
+                TemplatesRoot = source,
+                Plan = ManualPlan()
+            });
+
+            outcome.Succeeded.Should().BeTrue();
+            outcome.CopiedTemplates.Should().Be(2);
+            File.Exists(outcome.PlanFile).Should().BeTrue();
+            File.Exists(Path.Combine(staging, "templates", "diskpart", "assign-letters.tpl")).Should().BeTrue();
+
+            var invalid = await orchestrator.PrepareAsync(new PeGuidedPrepareRequest
+            {
+                StagingDirectory = Path.Combine(workspace.Root, "staging2"),
+                TemplatesRoot = source,
+                Plan = ManualPlan() with { Mode = PeGuidedMode.Auto }
+            });
+            invalid.Succeeded.Should().BeFalse();
+            invalid.Errors.Should().Contain(error => error.Contains("固化四要素主确认串"));
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+}

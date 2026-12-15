@@ -1,0 +1,601 @@
+using System.Globalization;
+using System.Text;
+using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Processes;
+
+namespace DesktopOps.Infrastructure.Pe.Guided;
+
+/// <summary>PE 内 pe-guided 向导：计划加载 → 环境守门 → 确认串 → 复用 P4 部署链 → 结果回写 → 重启询问。</summary>
+public sealed class PeGuidedOrchestrator
+{
+    /// <summary>部署链委托（单测注入伪实现；缺省构造 DeployStageExecutor）。</summary>
+    /// <param name="request">阶段请求。</param>
+    /// <param name="options">模式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>阶段报告。</returns>
+    public delegate Task<StageReport> StageDeployRunner(
+        DeployStageRequest request,
+        StageExecutionOptions options,
+        CancellationToken cancellationToken);
+
+    private const long BytesPerGb = 1024L * 1024 * 1024;
+    private const string RamLogDirectory = @"X:\DesktopOps";
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly IProcessRunner _runner;
+    private readonly IEnvironmentProbe _probe;
+    private readonly IStructuredLogger? _logger;
+    private readonly StageDeployRunner _runDeploy;
+
+    /// <summary>创建编排器。</summary>
+    /// <param name="runner">进程执行器。</param>
+    /// <param name="probe">环境探针。</param>
+    /// <param name="runDeploy">部署链委托（测试注入；缺省 DeployStageExecutor）。</param>
+    /// <param name="logger">结构化日志器（可选）。</param>
+    public PeGuidedOrchestrator(
+        IProcessRunner runner,
+        IEnvironmentProbe probe,
+        StageDeployRunner? runDeploy = null,
+        IStructuredLogger? logger = null)
+    {
+        _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _probe = probe ?? throw new ArgumentNullException(nameof(probe));
+        _runDeploy = runDeploy
+            ?? ((request, options, cancellationToken) =>
+                new DeployStageExecutor(_runner, _probe).RunAsync(request, options, cancellationToken));
+        _logger = logger;
+    }
+
+    /// <summary>主机端 prepare：校验计划、复制 diskpart 模板、写入 deploy-plan.json。</summary>
+    /// <param name="request">请求。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>prepare 结果。</returns>
+    public async Task<PeGuidedPrepareOutcome> PrepareAsync(
+        PeGuidedPrepareRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var errors = PeGuidedPlanValidator.Validate(request.Plan).ToList();
+        if (!Directory.Exists(request.TemplatesRoot))
+        {
+            errors.Add("diskpart 模板目录不存在：" + request.TemplatesRoot);
+        }
+
+        if (errors.Count > 0)
+        {
+            return new PeGuidedPrepareOutcome(false, string.Empty, string.Empty, 0, errors);
+        }
+
+        var staging = Path.GetFullPath(request.StagingDirectory);
+        Directory.CreateDirectory(staging);
+        var templatesDirectory = Path.Combine(staging, "templates", "diskpart");
+        Directory.CreateDirectory(templatesDirectory);
+        var copied = 0;
+        foreach (var file in Directory.EnumerateFiles(request.TemplatesRoot, "*.tpl"))
+        {
+            File.Copy(file, Path.Combine(templatesDirectory, Path.GetFileName(file)), overwrite: true);
+            copied++;
+        }
+
+        if (copied == 0)
+        {
+            return new PeGuidedPrepareOutcome(false, string.Empty, templatesDirectory, 0,
+                ["模板目录下没有 *.tpl 文件：" + request.TemplatesRoot]);
+        }
+
+        var planFile = PeGuidedPlanStore.Save(request.Plan, staging);
+        await LogAsync("pe-guided.prepare", planFile, request.Plan.Mode.ToString()).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new PeGuidedPrepareOutcome(true, planFile, templatesDirectory, copied, []);
+    }
+
+    /// <summary>PE 内运行向导。</summary>
+    /// <param name="runRequest">运行请求。</param>
+    /// <param name="interaction">交互抽象。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>执行结果。</returns>
+    public async Task<PeGuidedOutcome> RunAsync(
+        PeGuidedRunRequest runRequest,
+        PeGuidedInteraction interaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(runRequest);
+        ArgumentNullException.ThrowIfNull(interaction);
+        var write = interaction.WriteLine;
+
+        write("DesktopOps PE 向导（pe-guided）");
+        write("  环境自检：WinPE 与提权 ...");
+        if (!await _probe.IsWinPeAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(StageExitCodes.NotPe, "非 WinPE 环境：pe-guided 只能在 PE 内运行；本机重装请在 Windows 内使用 deploy 执行链。", null, null, []);
+        }
+
+        if (!await _probe.IsElevatedAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Fail(StageExitCodes.Guard, "非提权环境：pe-guided 需要管理员权限（PE 内应为 SYSTEM），硬阻断。", null, null, []);
+        }
+
+        // 计划定位与加载
+        var planFile = PeGuidedPlanStore.FindPlanFile(runRequest.PlanPath, runRequest.StagingDirectory);
+        PeGuidedPlan plan;
+        if (planFile is null)
+        {
+            write("未找到 deploy-plan.json（--plan/--staging/默认暂存根均未命中）：进入手动选择。");
+            var adHoc = await ReadAdHocPlanAsync(interaction, cancellationToken).ConfigureAwait(false);
+            if (adHoc is null)
+            {
+                return Fail(StageExitCodes.Guard, "手动选择被取消（输入结束）：不执行任何变更。", null, null, []);
+            }
+
+            plan = adHoc;
+        }
+        else
+        {
+            write("  计划文件：" + planFile);
+            var loaded = PeGuidedPlanStore.TryLoad(planFile, out var loadError);
+            if (loaded is null)
+            {
+                return Fail(StageExitCodes.Guard, loadError ?? "计划文件读取失败。", null, planFile, []);
+            }
+
+            plan = loaded;
+        }
+
+        var errors = PeGuidedPlanValidator.Validate(plan);
+        if (errors.Count > 0)
+        {
+            return Fail(StageExitCodes.Guard, "计划校验失败：" + string.Join("；", errors), plan, planFile, errors.ToArray());
+        }
+
+        if (plan.Mode == PeGuidedMode.Auto && !runRequest.AutoFlag)
+        {
+            return Fail(StageExitCodes.Guard,
+                "计划为 auto 模式但命令行缺少 --auto：拒绝执行（双重确认缺失）。", plan, planFile, []);
+        }
+
+        var planDirectory = planFile is null ? null : Path.GetDirectoryName(planFile);
+        var templatesRoot = ResolveTemplatesRoot(runRequest, planDirectory);
+        if (templatesRoot is null)
+        {
+            return Fail(StageExitCodes.Environment,
+                "未找到 diskpart 模板目录（templates\\diskpart）：请用 --templates-root 指定或先运行 pe-guided prepare。",
+                plan, planFile, []);
+        }
+
+        if (!string.IsNullOrWhiteSpace(runRequest.MediaRootOverride))
+        {
+            plan = plan with { MediaRoot = runRequest.MediaRootOverride! };
+        }
+
+        var dryRun = plan.Mode == PeGuidedMode.Probe;
+        if (!dryRun && !runRequest.Force)
+        {
+            var existingMarker = await TryFindExistingResultAsync(cancellationToken).ConfigureAwait(false);
+            if (existingMarker is not null)
+            {
+                return Fail(StageExitCodes.Guard,
+                    "目标分区已存在部署结果标记（" + existingMarker + "）；如确认重新部署请追加 --force。", plan, planFile, []);
+            }
+        }
+
+        // 确认串采集
+        string? confirmToken;
+        string? bcdToken;
+        if (plan.Mode == PeGuidedMode.Auto)
+        {
+            confirmToken = plan.ConfirmToken;
+            bcdToken = plan.BcdToken;
+            write("  auto 模式：确认串由计划文件固化（已通过准备端审批）。");
+        }
+        else if (plan.Mode == PeGuidedMode.Manual)
+        {
+            var expected = PeGuidedPlanValidator.TryBuildExpectedToken(plan)!;
+            var tokens = PromptTokens(interaction, plan, expected, cancellationToken);
+            if (tokens is null)
+            {
+                return Fail(StageExitCodes.Guard, "确认串校验失败（3 次不匹配或输入结束）：不执行任何变更。", plan, planFile, []);
+            }
+
+            (confirmToken, bcdToken) = tokens.Value;
+        }
+        else
+        {
+            confirmToken = null;
+            bcdToken = null;
+            write("  probe 模式：仅渲染 dry-run 计划，零变更、不重启。");
+        }
+
+        var execution = new StageExecutionOptions
+        {
+            DryRun = dryRun,
+            AllowMutatingOperations = !dryRun
+        };
+
+        // 共享前置挂载（链内 D02 幂等探测到已挂载会跳过；介质解析发生在链首，必须先挂）
+        if (!dryRun && !string.IsNullOrWhiteSpace(plan.ShareUnc))
+        {
+            var mountError = await EnsureShareMountedAsync(plan, cancellationToken).ConfigureAwait(false);
+            if (mountError is not null)
+            {
+                return Fail(StageExitCodes.Guard, mountError, plan, planFile, []);
+            }
+        }
+
+        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken);
+        write(string.Create(CultureInfo.InvariantCulture,
+            $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
+        await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
+
+        StageReport? report;
+        try
+        {
+            report = await _runDeploy(stageRequest, execution, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException
+            or System.ComponentModel.Win32Exception
+            or InvalidOperationException
+            or ArgumentException)
+        {
+            return Fail(StageExitCodes.Environment, "部署链执行异常：" + exception.Message, plan, planFile, [exception.Message]);
+        }
+
+        var succeeded = !report.Blocked && report.ExitCode == StageExitCodes.Ok;
+        var summary = report.Blocked
+            ? "部署链存在阻断：" + string.Join("；", report.BlockedReasons)
+            : succeeded
+                ? (dryRun ? "dry-run 计划渲染完成（零变更）。" : "部署链执行完成。")
+                : "部署链执行失败（退出码 " + report.ExitCode.ToString(CultureInfo.InvariantCulture) + "）。";
+
+        var outcome = new PeGuidedOutcome(
+            succeeded,
+            report.Blocked,
+            report.ExitCode,
+            summary,
+            report,
+            plan,
+            planFile,
+            [],
+            false,
+            []);
+
+        // 结果回写（RAM 卷 + 原暂存目录 +（真实执行后）目标盘与 ESP，逐目录 best-effort）
+        var resultFiles = new List<string>();
+        var artifact = PeGuidedResultArtifact.From(outcome);
+        var directories = new List<string> { RamLogDirectory };
+        if (!string.IsNullOrWhiteSpace(planDirectory))
+        {
+            directories.Add(planDirectory);
+        }
+
+        if (report is not null && !dryRun)
+        {
+            directories.Add(plan.WindowsLetter.TrimEnd(':', '\\') + @":\DesktopOps");
+            if (plan.BootMode != DeployBootMode.Legacy)
+            {
+                directories.Add(plan.EspLetter.TrimEnd(':', '\\') + @":\DesktopOps");
+            }
+        }
+
+        foreach (var directory in directories.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var written = PeGuidedPlanStore.TryWriteResult(directory, artifact);
+            if (written is not null)
+            {
+                resultFiles.Add(written);
+            }
+
+            AppendHookLog(directory, string.Create(CultureInfo.InvariantCulture,
+                $"guided mode={plan.Mode} planId={report?.PlanId ?? "n/a"} blocked={report?.Blocked} exit={outcome.ExitCode} result={(succeeded ? "ok" : "fail")}"));
+        }
+
+        // 重启：auto 需计划显式固化；manual 由用户按键；probe 永不重启
+        var rebootIssued = false;
+        if (!dryRun && succeeded)
+        {
+            if (plan.Mode == PeGuidedMode.Auto && plan.RebootOnSuccess)
+            {
+                rebootIssued = await RebootAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else if (plan.Mode == PeGuidedMode.Manual)
+            {
+                write("部署完成。输入 R 立即重启进入新系统；其他输入返回 PE 命令行。");
+                var input = interaction.ReadLine();
+                if (string.Equals(input?.Trim(), "R", StringComparison.OrdinalIgnoreCase))
+                {
+                    rebootIssued = await RebootAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        return outcome with { ResultFiles = resultFiles, RebootIssued = rebootIssued };
+    }
+
+    private static DeployStageRequest BuildStageRequest(
+        PeGuidedPlan plan,
+        string templatesRoot,
+        string? confirmToken,
+        string? bcdToken)
+        => new()
+        {
+            MediaRoot = plan.MediaRoot,
+            ShareUnc = plan.ShareUnc,
+            ShareLetter = plan.ShareLetter,
+            DiskNumber = plan.DiskNumber,
+            WindowsPartitionNumber = plan.WindowsPartitionNumber,
+            EspPartitionNumber = plan.EspPartitionNumber ?? 0,
+            BootMode = plan.BootMode,
+            WindowsCapacityGb = plan.WindowsCapacityGb,
+            Discriminator = plan.Discriminator,
+            InstallIndex = plan.InstallIndex,
+            WindowsLetter = plan.WindowsLetter,
+            EspLetter = plan.EspLetter,
+            WindowsLabel = plan.WindowsLabel,
+            ConfirmToken = confirmToken,
+            BcdToken = bcdToken,
+            TemplatesRoot = templatesRoot,
+            DriverDirs = plan.DriverDirs,
+            DriverPackages = plan.DriverPackages
+        };
+
+    private static string? ResolveTemplatesRoot(PeGuidedRunRequest runRequest, string? planDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(runRequest.TemplatesRoot))
+        {
+            var explicitRoot = Path.GetFullPath(runRequest.TemplatesRoot);
+            return Directory.Exists(explicitRoot) ? explicitRoot : null;
+        }
+
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(planDirectory))
+        {
+            candidates.Add(Path.Combine(planDirectory, "templates", "diskpart"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(runRequest.StagingDirectory))
+        {
+            candidates.Add(Path.Combine(Path.GetFullPath(runRequest.StagingDirectory), "templates", "diskpart"));
+        }
+
+        foreach (var root in PeGuidedPlanStore.DefaultStagingRoots)
+        {
+            candidates.Add(Path.Combine(root, "templates", "diskpart"));
+        }
+
+        return candidates.FirstOrDefault(Directory.Exists);
+    }
+
+    private static (string ConfirmToken, string BcdToken)? PromptTokens(
+        PeGuidedInteraction interaction,
+        PeGuidedPlan plan,
+        string expectedToken,
+        CancellationToken cancellationToken)
+    {
+        var write = interaction.WriteLine;
+        write(string.Empty);
+        write("==== 即将执行的真实变更（不可撤销） ====");
+        write(string.Create(CultureInfo.InvariantCulture, $"  目标磁盘：磁盘 {plan.DiskNumber} / Windows 分区 {plan.WindowsPartitionNumber}（{plan.WindowsCapacityGb} GB，判别串 {plan.Discriminator}）"));
+        write(plan.EspPartitionNumber is { } esp
+            ? "  ESP 分区：" + esp.ToString(CultureInfo.InvariantCulture)
+            : "  ESP 分区：无（Legacy/MBR）");
+        write("  操作：格式化目标分区 → 应用 install 索引 " + plan.InstallIndex.ToString(CultureInfo.InvariantCulture) + " → 写入引导 → unattend");
+        write("  介质：" + (string.IsNullOrWhiteSpace(plan.MediaRoot) ? "（链内自动探测）" : plan.MediaRoot)
+            + (string.IsNullOrWhiteSpace(plan.ShareUnc) ? string.Empty : "（共享 " + plan.ShareUnc + "）"));
+        write("  主确认串：" + expectedToken);
+        write("=====================================");
+
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            write("请输入四要素主确认串（第 " + attempt.ToString(CultureInfo.InvariantCulture) + "/3 次）：");
+            var confirm = interaction.ReadLine();
+            if (confirm is null)
+            {
+                return null;
+            }
+
+            write("请输入 BCD 覆盖确认串（期望 " + DeployConfirmTokens.BcdOverwriteToken + "）：");
+            var bcd = interaction.ReadLine();
+            if (bcd is null)
+            {
+                return null;
+            }
+
+            if (DeployConfirmTokens.MatchesRToken(confirm, expectedToken)
+                && DeployConfirmTokens.MatchesBcdOverwrite(bcd))
+            {
+                return (confirm.Trim(), bcd.Trim());
+            }
+
+            write("确认串不匹配，请重试。");
+        }
+
+        return null;
+    }
+
+    private async Task<PeGuidedPlan?> ReadAdHocPlanAsync(
+        PeGuidedInteraction interaction,
+        CancellationToken cancellationToken)
+    {
+        var write = interaction.WriteLine;
+        try
+        {
+            var snapshot = await new LocalDiskProbe(_runner).RunAsync(cancellationToken).ConfigureAwait(false);
+            write("本机磁盘快照（只读）：");
+            foreach (var disk in snapshot.Disks)
+            {
+                write(string.Create(CultureInfo.InvariantCulture,
+                    $"  磁盘 {disk.Number}：{disk.FriendlyName ?? "?"}（{disk.PartitionStyle ?? "?"}，{(disk.Size ?? 0) / BytesPerGb} GB）"));
+                foreach (var partition in snapshot.Partitions.Where(item => item.DiskNumber == disk.Number))
+                {
+                    write(string.Create(CultureInfo.InvariantCulture,
+                        $"    分区 {partition.DiskNumber}:{partition.PartitionNumber}  大小 {(partition.Size ?? 0) / (1024 * 1024)} MB  类型 {partition.GptType ?? partition.Type ?? "?"}"));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // 本机快照探测为 best-effort（PE 缺少 PowerShell/Storage 模块或命令缺失）：继续手动输入。
+            write("磁盘快照不可用（" + exception.Message + "）：可直接输入编号，最终以 diskpart 布局复测为准。");
+        }
+
+        int? ReadInt(string prompt)
+        {
+            write(prompt);
+            var text = interaction.ReadLine();
+            if (text is null)
+            {
+                return null;
+            }
+
+            return int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                ? value
+                : null;
+        }
+
+        string? ReadText(string prompt)
+        {
+            write(prompt);
+            return interaction.ReadLine()?.Trim();
+        }
+
+        var diskNumber = ReadInt("目标磁盘序号：");
+        var windowsPartition = ReadInt("Windows 安装分区号：");
+        var espPartition = ReadInt("ESP 分区号（Legacy 留空回车）：");
+        var capacityGb = ReadInt("Windows 分区容量（GB）：");
+        var index = ReadInt("install 映像索引：");
+        var mediaRoot = ReadText("安装介质根（如 Z:\\win10；留空自动探测）：");
+        if (diskNumber is null || windowsPartition is null || capacityGb is null || index is null)
+        {
+            return null;
+        }
+
+        return new PeGuidedPlan
+        {
+            Mode = PeGuidedMode.Manual,
+            Description = "PE 内手动选择（ad-hoc）",
+            DiskNumber = diskNumber.Value,
+            WindowsPartitionNumber = windowsPartition.Value,
+            EspPartitionNumber = espPartition,
+            WindowsCapacityGb = capacityGb.Value,
+            InstallIndex = index.Value,
+            MediaRoot = mediaRoot ?? string.Empty
+        };
+    }
+
+    private async Task<string?> EnsureShareMountedAsync(PeGuidedPlan plan, CancellationToken cancellationToken)
+    {
+        var letter = plan.ShareLetter.TrimEnd(':', '\\') + ":";
+
+        // 匿名挂载（/user:guest 空密码），避免 PE 非交互环境下交互式凭据提示导致挂起
+        var mount = await _runner.RunAsync(new ProcessRequest
+        {
+            FileName = "net.exe",
+            Arguments = ["use", letter, plan.ShareUnc, "/persistent:no", "/user:guest", ""],
+            Timeout = TimeSpan.FromSeconds(30)
+        }, cancellationToken).ConfigureAwait(false);
+
+        if (mount.Succeeded)
+        {
+            return null;
+        }
+
+        // mount 非零时复查是否已挂载（device-in-use 等场景）
+        var query = await _runner.RunAsync(new ProcessRequest
+        {
+            FileName = "net.exe",
+            Arguments = ["use", letter],
+            Timeout = TimeSpan.FromSeconds(10)
+        }, cancellationToken).ConfigureAwait(false);
+
+        return query.Succeeded && query.StandardOutput.Contains(plan.ShareUnc, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "共享挂载失败（" + letter + " → " + plan.ShareUnc + "）：" + StageRunner.FailureMessage(mount);
+    }
+
+    private async Task<string?> TryFindExistingResultAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var snapshot = await new LocalDiskProbe(_runner).RunAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var volume in snapshot.Volumes)
+            {
+                var letter = volume.DriveLetter?.TrimEnd(':');
+                if (string.IsNullOrWhiteSpace(letter))
+                {
+                    continue;
+                }
+
+                var marker = letter + @":\DesktopOps\" + PeGuidedPlanStore.ResultFileName;
+                if (File.Exists(marker))
+                {
+                    return marker;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // best-effort 预检：PE 缺少 PowerShell/Storage 模块时无法探测既有标记；格式化为最终状态，继续执行。
+        }
+
+        return null;
+    }
+
+    private async Task<bool> RebootAsync(CancellationToken cancellationToken)
+    {
+        var result = await _runner.RunAsync(new ProcessRequest
+        {
+            FileName = "shutdown.exe",
+            Arguments = ["/r", "/t", "10", "/c", "DesktopOps deploy complete, rebooting to new system in 10s"],
+            Timeout = TimeSpan.FromMinutes(1)
+        }, cancellationToken).ConfigureAwait(false);
+        await LogAsync("pe-guided.reboot", "shutdown.exe", result.ExitCode.ToString(CultureInfo.InvariantCulture))
+            .ConfigureAwait(false);
+        return result.Succeeded;
+    }
+
+    private static void AppendHookLog(string directory, string line)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(
+                Path.Combine(directory, "hook-result.log"),
+                DateTime.Now.ToString("yyyy/MM/dd ddd HH:mm:ss.ff", CultureInfo.InvariantCulture)
+                    + " " + line + Environment.NewLine,
+                Utf8NoBom);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static PeGuidedOutcome Fail(
+        int exitCode,
+        string error,
+        PeGuidedPlan? plan,
+        string? planFile,
+        IReadOnlyList<string> errors)
+        => new(false, exitCode == StageExitCodes.Guard, exitCode, error, null, plan, planFile, [], false, errors);
+
+    private Task LogAsync(string message, string target, string? detail)
+        => _logger?.LogAsync(
+            LogEntry.Create(
+                LogLevel.Information,
+                message,
+                null,
+                new Dictionary<string, object?>
+                {
+                    ["target"] = target,
+                    ["detail"] = detail
+                }),
+            CancellationToken.None) ?? Task.CompletedTask;
+}

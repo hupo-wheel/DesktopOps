@@ -220,9 +220,16 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
-        // D02 网络共享（幂等：真实模式先探测；已挂载到目标 UNC 跳过，被其他目标占用则阻断且不自动解除用户映射）
+        // D02 网络共享（未配置共享：本地介质部署跳过；配置时幂等探测，已挂载到目标 UNC 跳过，被其他目标占用则阻断且不自动解除用户映射）
         StageStepResult shareStep;
-        if (options.DryRun)
+        if (string.IsNullOrWhiteSpace(request.ShareUnc) || string.IsNullOrWhiteSpace(request.ShareLetter))
+        {
+            shareStep = new StageStepResult(
+                "D02.share", "挂载共享（net use）", "（未配置共享）",
+                StageStepOutcome.Skipped, null,
+                "计划未配置共享（本地介质路径）：跳过 net use。", null);
+        }
+        else if (options.DryRun)
         {
             shareStep = new StageStepResult(
                 "D02.share", "挂载共享（net use）",
@@ -377,6 +384,80 @@ public sealed class DeployStageExecutor
         var formatTitle = legacy
             ? "格式化 Windows 分区并标记活动分区（diskpart 模板，MBR/BIOS）"
             : "格式化 Windows 分区（diskpart 模板）";
+        
+        // 修复：格式化前把镜像复制到非系统分区（避免格式化目标分区时删除镜像）
+        if (!options.DryRun && mediaResolved)
+        {
+            var imagePath = ApplyImageExecutor.CombineMedia(mediaRoot, 
+                mediaFormat == ImageFileFormat.Esd ? MediaLocator.EsdRelativePath : MediaLocator.WimRelativePath);
+            
+            // 检查镜像是否位于将被格式化的目标 Windows 分区（windowsDrive）上
+            var imageRoot = Path.GetPathRoot(imagePath);
+            var onTargetPartition = !string.IsNullOrEmpty(imageRoot)
+                && imageRoot.TrimEnd('\\').Equals(windowsDrive.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            if (onTargetPartition)
+            {
+                // 查找非目标分区（D:、E:、F: 等）用于临时存储镜像
+                string? tempImageDir = null;
+                foreach (var drive in DriveInfo.GetDrives())
+                {
+                    if (!drive.IsReady || drive.DriveType != DriveType.Fixed) continue;
+                    var letter = drive.Name.TrimEnd('\\');
+                    if (letter.Equals(windowsDrive.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue; // 跳过将被格式化的目标盘
+                    
+                    // 检查空间是否足够（镜像大小 + 1GB 余量）
+                    var imageSize = new FileInfo(imagePath).Length;
+                    if (drive.AvailableFreeSpace > imageSize + 1024L * 1024 * 1024)
+                    {
+                        tempImageDir = letter + @"\DesktopOps-Temp";
+                        break;
+                    }
+                }
+                
+                if (tempImageDir is null)
+                {
+                    var noSpaceStep = new StageStepResult(
+                        "D08a.copy-image", "复制镜像到非系统分区",
+                        "（无可用分区）",
+                        StageStepOutcome.Blocked, null,
+                        "镜像位于 C 盘（将被格式化），但无足够空间的非系统分区用于临时存储。请提供 --media-root 指向非 C 盘镜像路径。");
+                    Record(noSpaceStep, StageExitCodes.Environment);
+                    return Finish();
+                }
+                
+                var tempImagePath = Path.Combine(tempImageDir, 
+                    (mediaFormat == ImageFileFormat.Esd ? MediaLocator.EsdRelativePath : MediaLocator.WimRelativePath));
+                var copyStep = new StageStepResult(
+                    "D08a.copy-image", "复制镜像到非系统分区（避免格式化删除）",
+                    "xcopy " + mediaRoot + " → " + tempImageDir,
+                    StageStepOutcome.Planned, null,
+                    "镜像位于 C 盘（将被格式化），先递归复制到非系统分区：" + tempImageDir);
+                
+                try
+                {
+                    CopyDirectoryRecursive(mediaRoot, tempImageDir);
+                    copyStep = copyStep with { Outcome = StageStepOutcome.Executed, Message = "介质已递归复制到非系统分区：" + tempImagePath };
+                    
+                    // 更新介质路径为非系统分区中的路径
+                    mediaRoot = tempImageDir;
+                    mediaDisplay = mediaRoot;
+                }
+                catch (Exception ex)
+                {
+                    copyStep = copyStep with 
+                    { 
+                        Outcome = StageStepOutcome.Failed, 
+                        Message = "复制镜像到非系统分区失败：" + ex.Message 
+                    };
+                }
+                Record(copyStep, StageExitCodes.Failure);
+                if (copyStep.IsBlocking)
+                {
+                    return Finish();
+                }
+            }
+        }
+        
         var formatStep = await RunDiskpartScriptAsync(
             options, "D08.format", formatTitle, formatScript, cancellationToken)
             .ConfigureAwait(false);
@@ -440,6 +521,57 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
+        // D09e 清除 ESP 旧 BCD（UEFI）：旧 default 指向已格式化的原系统会导致 0xc000000f；
+        // 删除后由 D10 bcdboot 重建仅含新系统的干净 BCD。Legacy 模式 BCD 在活动分区，由 bcdboot 覆盖，不清除。
+        if (!legacy)
+        {
+            StageStepResult clearBcdStep;
+            if (options.DryRun)
+            {
+                clearBcdStep = new StageStepResult(
+                    "D09e.clear-esp-bcd", "清除 ESP 旧 BCD（避免 default 指向已格式化原系统）",
+                    "del " + espDrive + "\\EFI\\Microsoft\\Boot\\BCD", StageStepOutcome.Planned, null,
+                    "真实执行将删除 ESP 旧 BCD 及日志，交由 bcdboot 重建。", null);
+            }
+            else
+            {
+                var bcdFile = espDrive + "\\EFI\\Microsoft\\Boot\\BCD";
+                try
+                {
+                    if (File.Exists(bcdFile))
+                    {
+                        File.Delete(bcdFile);
+                    }
+
+                    foreach (var logFile in new[] { bcdFile + ".LOG", bcdFile + ".LOG1", bcdFile + ".LOG2" })
+                    {
+                        if (File.Exists(logFile))
+                        {
+                            File.Delete(logFile);
+                        }
+                    }
+
+                    clearBcdStep = new StageStepResult(
+                        "D09e.clear-esp-bcd", "清除 ESP 旧 BCD（避免 default 指向已格式化原系统）",
+                        "del " + bcdFile, StageStepOutcome.Executed, 0,
+                        "ESP 旧 BCD 已删除，将由 bcdboot 重建仅含新系统的 BCD。", null);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    clearBcdStep = new StageStepResult(
+                        "D09e.clear-esp-bcd", "清除 ESP 旧 BCD（避免 default 指向已格式化原系统）",
+                        "del " + bcdFile, StageStepOutcome.Failed, null,
+                        "删除 ESP 旧 BCD 失败：" + exception.Message, null);
+                }
+            }
+
+            Record(clearBcdStep, StageExitCodes.Failure);
+            if (!options.DryRun && clearBcdStep.IsBlocking)
+            {
+                return Finish();
+            }
+        }
+
         // D10 bcdboot（UEFI → /s ESP /f UEFI；Legacy → /s 活动分区 /f BIOS）
         var bcdStep = await BcdBootExecutor.RunAsync(
             _runner,
@@ -486,6 +618,20 @@ public sealed class DeployStageExecutor
             ? MediaLocator.EsdRelativePath
             : MediaLocator.WimRelativePath;
         return WimOsVersionReader.TryRead(ApplyImageExecutor.CombineMedia(mediaRoot, relative)) is { IsWin7: true };
+    }
+
+    private static void CopyDirectoryRecursive(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var dir in Directory.GetDirectories(source))
+        {
+            CopyDirectoryRecursive(dir, Path.Combine(destination, Path.GetFileName(dir)));
+        }
     }
 
     /// <summary>解析引导固件模式：显式指定优先，否则探测 PEFirmwareType（未知固件真实执行 fail-closed）。</summary>

@@ -140,3 +140,36 @@ L3（未来阶段）：分区/格式化/卸载系统组件等不可逆步骤，�
 | `journal\<planId>.json` | 断点续跑状态（Succeeded 步骤带 attempts） |
 
 目标机侧备份/回滚原点：`C:\ProgramData\DesktopOps\state\p4b\backup`（secedit-before.inf、defaultapps-before.xml、reg\*.reg、LayoutModification.xml、state.json），由 `remote rollback` 消费。
+
+## 9. P5-C PE 内引导部署测试
+
+### 9.1 流程与命令
+
+```powershell
+# 主机端：校验计划并写暂存目录（deploy-plan.json + templates\diskpart\*.tpl）
+DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE --mode auto --disk 0 --windows-partition 3 --esp-partition 1 --capacity-gb 63 --index 1 --templates-root templates\diskpart
+
+# 主机端：注册一次性 PE 引导（见 P5-B）后重启入 PE，钩子 onBootFinished.cmd 调用：
+DesktopOps.Cli.exe pe-guided --auto
+```
+
+pe-guided 三种模式：
+
+| 模式 | 确认方式 | 行为 |
+| --- | --- | --- |
+| `manual` | PE 内人工键入四要素主确认串与 `BCD-OVERWRITE-OK`（最多 3 次） | 实跑部署链；重启由用户按键确认 |
+| `auto` | 准备端把确认串固化进计划，PE 侧还需命令行 `--auto` | 实跑部署链；仅 `rebootOnSuccess=true` 时自动重启 |
+| `probe` | 无需确认串 | 仅 dry-run 渲染并回写 `deploy-result.json`，零变更不重启 |
+
+### 9.2 闸门
+
+- 非 WinPE 拒绝（退出码 NotPe）；非提权拒绝（Guard）；计划结构非法、确认串与四要素不匹配、auto 缺 `--auto` 一律 fail-closed。
+- 部署链 D08a：镜像位于待格式化分区时先递归复制整个介质树到非目标 Fixed 分区（剩余空间 > 镜像 + 1 GB）。
+- 部署链 D09e：UEFI 下 bcdboot 前删除 ESP 旧 BCD（修复部署后 0xc000000f）。
+- 本地介质（计划未配置共享）时 D02 跳过 `net use`。
+
+### 9.3 证据与报告
+
+- 完整测试报告：`docs/testing/P5-C-test-report.md`
+- 探针 E2E 证据：`artifacts/vm-evidence-p5c-probe/`；全量 E2E 证据：`artifacts/vm-evidence-p5c-full2/`
+- 全量 E2E 脚本：`artifacts/pe-guided-full2-e2e.ps1`（快照 `P5C-pre-full2`，结束后还原并校验环境）
