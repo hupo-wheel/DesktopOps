@@ -64,6 +64,7 @@ public sealed class AppServices : IDisposable
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
         Wizard = new WizardSession();
         DeployPlans = new DeployPlanService(Wizard, Paths, ProcessRunner, Logger);
+        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, Logger);
     }
 
     /// <summary>UI 线程调度队列。</summary>
@@ -125,6 +126,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>部署计划（dry-run）服务。</summary>
     public DeployPlanService DeployPlans { get; }
+
+    /// <summary>PE 引导部署服务（计划生成与一次性 PE 引导注册/卸载/状态）。</summary>
+    public PeDeployService PeDeploy { get; }
 
     /// <summary>释放文件日志与 HTTP 客户端。</summary>
     public void Dispose()

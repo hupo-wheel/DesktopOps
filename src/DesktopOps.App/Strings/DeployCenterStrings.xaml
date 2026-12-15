@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="DeployCenter.Title">执行中心</x:String>
-    <x:String x:Key="DeployCenter.Description">查看本机导出的配置包与部署计划（dry-run），按阶段指引制作安装介质；本页只读，不修改系统。</x:String>
+    <x:String x:Key="DeployCenter.Description">查看本机导出的配置包与部署计划（dry-run），并在下方“PE 引导部署”中生成 PE 部署计划、注册或卸载一次性 PE 引导。</x:String>
     <x:String x:Key="DeployCenter.DirectoryHint">配置包目录：{Path}</x:String>
     <x:String x:Key="DeployCenter.Refresh">刷新</x:String>
     <x:String x:Key="DeployCenter.Empty">尚无配置包；请先在“部署向导”第 9 步生成并导出。</x:String>
@@ -31,6 +31,6 @@
     <x:String x:Key="DeployCenter.PlanSteps">执行链步骤：{Count} 个</x:String>
     <x:String x:Key="DeployCenter.Close">关闭</x:String>
     <x:String x:Key="DeployCenter.BoundaryTitle">当前阶段边界</x:String>
-    <x:String x:Key="DeployCenter.Boundary">本页展示配置包与部署计划（dry-run），并提供打开目录与步骤详情。破坏性执行（格式化、安装、注入编排）尚未开放：真实执行必须在 WinPE 环境中输入四要素确认串与 BCD 覆盖确认串，并由后续版本显式提供。</x:String>
+    <x:String x:Key="DeployCenter.Boundary">本页展示配置包与部署计划（dry-run），并提供 PE 引导部署入口（生成计划、注册/卸载一次性 PE 引导）与步骤详情。写入 BCD 前会二次确认并给出回滚方式；真实格式化与系统安装只在 PE 环境内校验确认串后执行，界面不提供自动重启或远程执行。</x:String>
 
 </ResourceDictionary>

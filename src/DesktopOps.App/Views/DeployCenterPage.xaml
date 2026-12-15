@@ -185,6 +185,134 @@
                 </StackPanel>
             </Border>
 
+            <Border
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{StaticResource PeDeploy.Title}" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{StaticResource PeDeploy.Description}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Click="OnPeRefreshClick"
+                            Content="{StaticResource PeDeploy.Refresh}"
+                            IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                    </Grid>
+
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind PeViewModel.TargetText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind PeViewModel.BootStatusText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+
+                    <TextBox
+                        Header="{StaticResource PeDeploy.WimPath}"
+                        PlaceholderText="{StaticResource PeDeploy.WimPathHint}"
+                        Text="{x:Bind PeViewModel.WimPath, Mode=TwoWay}" />
+                    <TextBox
+                        Header="{StaticResource PeDeploy.SdiPath}"
+                        PlaceholderText="{StaticResource PeDeploy.SdiPathHint}"
+                        Text="{x:Bind PeViewModel.SdiPath, Mode=TwoWay}" />
+                    <TextBox
+                        Header="{StaticResource PeDeploy.Staging}"
+                        Text="{x:Bind PeViewModel.StagingDirectory, Mode=TwoWay}" />
+                    <TextBox
+                        Header="{StaticResource PeDeploy.DescriptionLabel}"
+                        Text="{x:Bind PeViewModel.Description, Mode=TwoWay}" />
+                    <ComboBox
+                        Header="{StaticResource PeDeploy.Mode}"
+                        ItemsSource="{x:Bind PeViewModel.ModeOptions}"
+                        SelectedIndex="{x:Bind PeViewModel.ModeIndex, Mode=TwoWay}" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind PeViewModel.ModeHint, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Spacing="8" Visibility="{x:Bind PeViewModel.AutoOptionsVisibility, Mode=OneWay}">
+                        <TextBox
+                            Header="{StaticResource PeDeploy.ConfirmToken}"
+                            PlaceholderText="{StaticResource PeDeploy.ConfirmTokenHint}"
+                            Text="{x:Bind PeViewModel.ConfirmToken, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.BcdToken}"
+                            PlaceholderText="{StaticResource PeDeploy.BcdTokenHint}"
+                            Text="{x:Bind PeViewModel.BcdToken, Mode=TwoWay}" />
+                        <CheckBox
+                            Content="{StaticResource PeDeploy.RebootOnSuccess}"
+                            IsChecked="{x:Bind PeViewModel.RebootOnSuccess, Mode=TwoWay}" />
+                    </StackPanel>
+                    <CheckBox
+                        Content="{StaticResource PeDeploy.Force}"
+                        IsChecked="{x:Bind PeViewModel.Force, Mode=TwoWay}" />
+
+                    <StackPanel Spacing="8">
+                        <Button
+                            Click="OnPePrepareClick"
+                            Content="{StaticResource PeDeploy.Prepare}"
+                            IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                Click="OnPeRegisterDryRunClick"
+                                Content="{StaticResource PeDeploy.RegisterDryRun}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                            <Button
+                                Click="OnPeRegisterApplyClick"
+                                Content="{StaticResource PeDeploy.RegisterApply}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                            <Button
+                                Click="OnPeUnregisterDryRunClick"
+                                Content="{StaticResource PeDeploy.UnregisterDryRun}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                            <Button
+                                Click="OnPeUnregisterApplyClick"
+                                Content="{StaticResource PeDeploy.UnregisterApply}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <InfoBar
+                        CornerRadius="12"
+                        IsClosable="False"
+                        IsOpen="{x:Bind PeViewModel.IsStatusOpen, Mode=OneWay}"
+                        Message="{x:Bind PeViewModel.StatusMessage, Mode=OneWay}"
+                        Severity="{x:Bind PeViewModel.StatusSeverity, Mode=OneWay}" />
+
+                    <ItemsControl ItemsSource="{x:Bind PeViewModel.Lines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock
+                                    FontFamily="Consolas"
+                                    IsTextSelectionEnabled="True"
+                                    Text="{Binding}"
+                                    TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{StaticResource PeDeploy.Boundary}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"

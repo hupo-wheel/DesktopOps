@@ -1,0 +1,326 @@
+using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Manifests.P4C;
+using DesktopOps.Infrastructure.Paths;
+using DesktopOps.Infrastructure.Pe;
+using DesktopOps.Infrastructure.Pe.Bcd;
+using DesktopOps.Infrastructure.Pe.Guided;
+using DesktopOps.Infrastructure.Processes;
+
+namespace DesktopOps.App.Services;
+
+/// <summary>当前向导会话的 PE 部署目标摘要（零写盘）。</summary>
+public sealed record PeDeployTargetInfo
+{
+    /// <summary>是否具备生成计划所需的前置条件。</summary>
+    public required bool Ready { get; init; }
+
+    /// <summary>就绪时为目标摘要，未就绪时为缺失原因。</summary>
+    public required string Message { get; init; }
+
+    /// <summary>四要素主确认串（未就绪时为 null）。</summary>
+    public string? ExpectedToken { get; init; }
+}
+
+/// <summary>PE 部署计划生成选项（界面输入）。</summary>
+public sealed record PeDeployPlanOptions
+{
+    /// <summary>运行模式。</summary>
+    public PeGuidedMode Mode { get; init; } = PeGuidedMode.Manual;
+
+    /// <summary>暂存目录（必须在系统盘）。</summary>
+    public required string StagingDirectory { get; init; }
+
+    /// <summary>说明文本。</summary>
+    public string? Description { get; init; }
+
+    /// <summary>四要素主确认串（仅 auto 模式生效）。</summary>
+    public string? ConfirmToken { get; init; }
+
+    /// <summary>BCD 覆盖确认串（仅 auto 模式生效）。</summary>
+    public string? BcdToken { get; init; }
+
+    /// <summary>部署成功后自动重启（仅 auto 模式生效）。</summary>
+    public bool RebootOnSuccess { get; init; }
+}
+
+/// <summary>PE 部署计划生成结果。</summary>
+/// <param name="Succeeded">是否成功。</param>
+/// <param name="PlanFile">计划文件路径（deploy-plan.json）。</param>
+/// <param name="TemplatesDirectory">模板目标目录。</param>
+/// <param name="CopiedTemplates">复制的 diskpart 模板数量。</param>
+/// <param name="Plan">生效计划（前置条件不足时为 null）。</param>
+/// <param name="Errors">错误列表。</param>
+public sealed record PeDeployPrepareResult(
+    bool Succeeded,
+    string PlanFile,
+    string TemplatesDirectory,
+    int CopiedTemplates,
+    PeGuidedPlan? Plan,
+    IReadOnlyList<string> Errors);
+
+/// <summary>执行中心 → PE 引导部署：计划生成（prepare）与一次性 PE 引导注册/卸载/状态。</summary>
+public sealed class PeDeployService
+{
+    private readonly WizardSession _session;
+    private readonly DesktopOpsPaths _paths;
+    private readonly IProcessRunner _runner;
+    private readonly IStructuredLogger _logger;
+
+    /// <summary>创建服务。</summary>
+    /// <param name="session">向导共享状态。</param>
+    /// <param name="paths">目录布局。</param>
+    /// <param name="runner">进程执行器（bcdedit 经 IProcessRunner）。</param>
+    /// <param name="logger">结构化日志。</param>
+    public PeDeployService(
+        WizardSession session,
+        DesktopOpsPaths paths,
+        IProcessRunner runner,
+        IStructuredLogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(runner);
+        ArgumentNullException.ThrowIfNull(logger);
+        _session = session;
+        _paths = paths;
+        _runner = runner;
+        _logger = logger;
+    }
+
+    /// <summary>引导工件目录（计划/报告/状态）。</summary>
+    public string ArtifactDirectory => _paths.PeBootDirectory;
+
+    /// <summary>预览当前向导会话的部署目标（只读向导会话，不写盘、不加载清单）。</summary>
+    public PeDeployTargetInfo DescribeTarget()
+    {
+        try
+        {
+            var target = ResolveTarget();
+            var expected = PeGuidedPlanFactory.TryBuildExpectedToken(new PeGuidedPlanInput
+            {
+                Mode = PeGuidedMode.Manual,
+                DiskNumber = target.DiskNumber,
+                WindowsPartitionNumber = target.PartitionNumber,
+                EspPartitionNumber = target.EspPartitionNumber,
+                WindowsPartitionSizeBytes = target.SizeBytes,
+                WindowsVolumeLabel = target.VolumeLabel,
+                InstallIndex = target.InstallIndex
+            });
+            var discriminator = PeGuidedPlanFactory.Build(new PeGuidedPlanInput
+            {
+                WindowsVolumeLabel = target.VolumeLabel
+            }).Discriminator;
+            var capacityGb = target.SizeBytes <= 0
+                ? 0
+                : (int)Math.Min(int.MaxValue, target.SizeBytes / PeGuidedPlanFactory.BytesPerGb);
+            var esp = target.EspPartitionNumber?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "无";
+            var message =
+                "目标：磁盘 " + target.DiskNumber
+                + " / 分区 " + target.PartitionNumber
+                + "；ESP：" + esp
+                + "；容量 " + capacityGb + " GB"
+                + "；判别串 " + discriminator
+                + "；映像索引 " + target.InstallIndex + "（" + target.ImageFileName + "）"
+                + "；固件模式 " + target.BootMode
+                + "；期望确认串 " + (expected ?? "（非法）");
+            return new PeDeployTargetInfo { Ready = true, Message = message, ExpectedToken = expected };
+        }
+        catch (InvalidOperationException exception)
+        {
+            return new PeDeployTargetInfo { Ready = false, Message = exception.Message };
+        }
+    }
+
+    /// <summary>生成 PE 部署计划（复制 diskpart 模板 + 写入 deploy-plan.json；不触碰磁盘与 BCD）。</summary>
+    /// <param name="options">生成选项。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>生成结果。</returns>
+    public async Task<PeDeployPrepareResult> PrepareAsync(
+        PeDeployPlanOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(options.StagingDirectory))
+        {
+            return FailPrepare("暂存目录不能为空。");
+        }
+
+        try
+        {
+            var target = ResolveTarget();
+            var manifestRoot = Path.Combine(AppContext.BaseDirectory, "manifests", "p4c");
+            var manifests = P4CManifestLoader.Load(manifestRoot);
+            var stage = manifests.Deploy.Stage
+                ?? throw new P4CManifestException("deploy.yaml", "stage 段缺失。");
+            var drivers = P4CDriverManifestLoader.LoadOptional(manifestRoot);
+            var driverDirs = drivers?.Directories
+                .Where(item => item.Enabled)
+                .Select(item => item.Path!.Trim())
+                .ToArray() ?? [];
+            var driverPackages = drivers?.Packages
+                .Where(item => item.Enabled)
+                .Select(item => item.Path!.Trim())
+                .ToArray() ?? [];
+
+            // 真实执行时驱动注入发生在格式化之后；启用的路径缺失必须在计划态阻断。
+            var missing = new List<string>();
+            foreach (var directory in driverDirs)
+            {
+                if (!Directory.Exists(directory))
+                {
+                    missing.Add("启用的驱动目录不存在：" + directory);
+                }
+            }
+
+            foreach (var package in driverPackages)
+            {
+                if (!File.Exists(package))
+                {
+                    missing.Add("启用的驱动包不存在：" + package);
+                }
+            }
+
+            if (missing.Count > 0)
+            {
+                return new PeDeployPrepareResult(false, string.Empty, string.Empty, 0, null, missing);
+            }
+
+            // 安装介质固定走本地/链内自动探测：不带清单 stage 段的实验共享（本地重装不依赖网络共享）。
+            var plan = PeGuidedPlanFactory.Build(new PeGuidedPlanInput
+            {
+                Mode = options.Mode,
+                Description = options.Description,
+                DiskNumber = target.DiskNumber,
+                WindowsPartitionNumber = target.PartitionNumber,
+                EspPartitionNumber = target.EspPartitionNumber,
+                WindowsPartitionSizeBytes = target.SizeBytes,
+                WindowsVolumeLabel = target.VolumeLabel,
+                InstallIndex = target.InstallIndex,
+                BootMode = target.BootMode,
+                MediaRoot = string.Empty,
+                ShareUnc = string.Empty,
+                ShareLetter = string.Empty,
+                WindowsLetter = DefaultIfBlank(stage.WindowsLetter, "W:"),
+                EspLetter = DefaultIfBlank(stage.EspLetter, "S:"),
+                WindowsLabel = DefaultIfBlank(stage.WindowsLabel, "WINDOWS"),
+                DriverDirs = driverDirs,
+                DriverPackages = driverPackages,
+                ConfirmToken = options.ConfirmToken,
+                BcdToken = options.BcdToken,
+                RebootOnSuccess = options.RebootOnSuccess
+            });
+
+            var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
+            var outcome = await orchestrator.PrepareAsync(
+                new PeGuidedPrepareRequest
+                {
+                    StagingDirectory = options.StagingDirectory.Trim(),
+                    TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
+                    Plan = plan
+                },
+                cancellationToken).ConfigureAwait(false);
+            return new PeDeployPrepareResult(
+                outcome.Succeeded,
+                outcome.PlanFile,
+                outcome.TemplatesDirectory,
+                outcome.CopiedTemplates,
+                plan,
+                outcome.Errors);
+        }
+        catch (Exception exception) when (
+            exception is InvalidOperationException
+                or P4CManifestException
+                or IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+        {
+            return FailPrepare(exception.Message);
+        }
+    }
+
+    /// <summary>查询当前 PE 引导状态（只读 bcdedit，不写盘）。</summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>引导状态。</returns>
+    public Task<PeBootStatus> GetBootStatusAsync(CancellationToken cancellationToken = default)
+        => CreateBootOrchestrator().GetStatusAsync(_paths.PeBootDirectory, cancellationToken);
+
+    /// <summary>注册一次性 PE 引导（Apply=false 仅演练并落盘计划；Apply=true 写入 BCD）。</summary>
+    /// <param name="request">注册请求。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>操作结果。</returns>
+    public Task<PeBootOutcome> RegisterBootAsync(
+        PeBootRegisterRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CreateBootOrchestrator().RegisterAsync(request, cancellationToken);
+    }
+
+    /// <summary>卸载由本应用注册的 PE 引导（Apply=false 仅演练）。</summary>
+    /// <param name="apply">是否真实执行。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>操作结果。</returns>
+    public Task<PeBootOutcome> UnregisterBootAsync(
+        bool apply,
+        CancellationToken cancellationToken = default)
+        => CreateBootOrchestrator().UnregisterAsync(
+            new PeBootUnregisterRequest(_paths.PeBootDirectory, apply),
+            cancellationToken);
+
+    private PeBootOrchestrator CreateBootOrchestrator()
+        => new(new BcdService(_runner, _logger), _logger);
+
+    private TargetSnapshot ResolveTarget()
+    {
+        var image = _session.AcquiredImage
+            ?? throw new InvalidOperationException("尚未获取镜像：请先在第 2 步完成镜像获取与索引选择。");
+        var index = _session.SelectedIndex
+            ?? throw new InvalidOperationException("尚未选择映像索引：请先在第 2 步选择映像。");
+        var state = _session.DeployTarget;
+        var snapshot = state.Snapshot
+            ?? throw new InvalidOperationException("尚未完成本机磁盘探测：请先在第 3 步探测并选择目标分区。");
+        if (state.DiskNumber is not int diskNumber || state.WindowsPartitionNumber is not int partitionNumber)
+        {
+            throw new InvalidOperationException("尚未选择目标磁盘与 Windows 分区：请先在第 3 步完成选择。");
+        }
+
+        var partition = snapshot.Partitions.FirstOrDefault(item =>
+                item.DiskNumber == diskNumber && item.PartitionNumber == partitionNumber)
+            ?? throw new InvalidOperationException("所选 Windows 分区不在探测快照中：请回到第 3 步重新选择。");
+        var volume = DeployTargetPlanner.VolumeForPartition(snapshot, partition);
+        var sizeBytes = partition.Size ?? volume?.Size ?? 0;
+        var bootMode = snapshot.FirmwareType?.Trim().ToUpperInvariant() switch
+        {
+            "UEFI" => DeployBootMode.Uefi,
+            "LEGACY" or "BIOS" => DeployBootMode.Legacy,
+            _ => DeployBootMode.Auto
+        };
+        return new TargetSnapshot(
+            diskNumber,
+            partitionNumber,
+            state.EspPartitionNumber,
+            sizeBytes,
+            volume?.FileSystemLabel,
+            index.Index,
+            image.FileName,
+            bootMode);
+    }
+
+    private static PeDeployPrepareResult FailPrepare(string error)
+        => new(false, string.Empty, string.Empty, 0, null, [error]);
+
+    private static string DefaultIfBlank(string? value, string fallback)
+        => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    private sealed record TargetSnapshot(
+        int DiskNumber,
+        int PartitionNumber,
+        int? EspPartitionNumber,
+        long SizeBytes,
+        string? VolumeLabel,
+        int InstallIndex,
+        string ImageFileName,
+        DeployBootMode BootMode);
+}

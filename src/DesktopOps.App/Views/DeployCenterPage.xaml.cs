@@ -1,11 +1,12 @@
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
+using DesktopOps.Infrastructure.Pe;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>执行中心：展示本机导出配置包与部署计划（dry-run）。</summary>
+/// <summary>执行中心：展示本机导出配置包与部署计划（dry-run），并提供 PE 引导部署入口。</summary>
 public sealed partial class DeployCenterPage : Page
 {
     private readonly StringResources _strings;
@@ -20,6 +21,7 @@ public sealed partial class DeployCenterPage : Page
             services.ProcessRunner,
             services.Paths.DeployDirectory,
             services.Paths.DeployPlansDirectory);
+        PeViewModel = new PeDeployViewModel(services.Strings, services.PeDeploy);
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -27,10 +29,14 @@ public sealed partial class DeployCenterPage : Page
     /// <summary>执行中心显示模型。</summary>
     public DeployCenterViewModel ViewModel { get; }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    /// <summary>PE 引导部署显示模型。</summary>
+    public PeDeployViewModel PeViewModel { get; }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
         ViewModel.Load();
+        await PeViewModel.RefreshAsync();
     }
 
     private void OnRefreshClick(object sender, RoutedEventArgs e)
@@ -76,5 +82,108 @@ public sealed partial class DeployCenterPage : Page
             CloseButtonText = _strings.Get("DeployCenter.Close")
         };
         await dialog.ShowAsync();
+    }
+
+    private async void OnPeRefreshClick(object sender, RoutedEventArgs e)
+    {
+        await PeViewModel.RefreshAsync();
+    }
+
+    private async void OnPePrepareClick(object sender, RoutedEventArgs e)
+    {
+        await PeViewModel.PreparePlanAsync();
+    }
+
+    private async void OnPeRegisterDryRunClick(object sender, RoutedEventArgs e)
+    {
+        await PeViewModel.RegisterBootAsync(apply: false);
+    }
+
+    private async void OnPeRegisterApplyClick(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(PeViewModel.WimPath)
+            || string.IsNullOrWhiteSpace(PeViewModel.StagingDirectory))
+        {
+            await PeViewModel.RegisterBootAsync(apply: true);
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ConfirmRegisterTitle"),
+            Content = new ScrollViewer { Content = BuildRegisterConfirmPanel(), MaxHeight = 420 },
+            PrimaryButtonText = _strings.Get("PeDeploy.ConfirmRegisterPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await PeViewModel.RegisterBootAsync(apply: true);
+        }
+    }
+
+    private async void OnPeUnregisterDryRunClick(object sender, RoutedEventArgs e)
+    {
+        await PeViewModel.UnregisterBootAsync(apply: false);
+    }
+
+    private async void OnPeUnregisterApplyClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ConfirmUnregisterTitle"),
+            Content = _strings.Get("PeDeploy.ConfirmUnregisterBody"),
+            PrimaryButtonText = _strings.Get("PeDeploy.ConfirmUnregisterPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await PeViewModel.UnregisterBootAsync(apply: true);
+        }
+    }
+
+    private StackPanel BuildRegisterConfirmPanel()
+    {
+        var panel = new StackPanel { Spacing = 6 };
+        AddLine(panel, _strings.Get("PeDeploy.ConfirmRegisterIntro"));
+        AddLine(
+            panel,
+            "• " + _strings.Format("PeDeploy.ConfirmRegisterWim", PeViewModel.WimPath.Trim()));
+        AddLine(
+            panel,
+            "• " + _strings.Format(
+                "PeDeploy.ConfirmRegisterSdi",
+                string.IsNullOrWhiteSpace(PeViewModel.SdiPath)
+                    ? _strings.Get("PeDeploy.ConfirmRegisterSdiDefault")
+                    : PeViewModel.SdiPath.Trim()));
+        AddLine(
+            panel,
+            "• " + _strings.Format("PeDeploy.ConfirmRegisterStaging", PeViewModel.StagingDirectory.Trim()));
+        AddLine(
+            panel,
+            "• " + _strings.Format(
+                "PeDeploy.ConfirmRegisterDescription",
+                string.IsNullOrWhiteSpace(PeViewModel.Description)
+                    ? PeBootOrchestrator.DefaultDescription
+                    : PeViewModel.Description.Trim()));
+        AddLine(
+            panel,
+            "• " + _strings.Format(
+                "PeDeploy.ConfirmRegisterForce",
+                _strings.Get(PeViewModel.Force ? "PeDeploy.Yes" : "PeDeploy.No")));
+        AddLine(panel, _strings.Get("PeDeploy.ConfirmRegisterRollback"));
+        return panel;
+    }
+
+    private static void AddLine(StackPanel panel, string text)
+    {
+        panel.Children.Add(new TextBlock
+        {
+            Text = text,
+            TextWrapping = TextWrapping.Wrap
+        });
     }
 }
