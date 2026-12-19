@@ -1,94 +1,120 @@
 # DesktopOps Assistant
 
-Windows 本地重装生命周期运维工具：启动自检 → 镜像获取与缓存 → unattend 生成与审阅 → 部署计划（dry-run）→ 部署执行 → 在线后配置（策略/软件/驱动/OEM）→ PE 定制引导。
+> 哼，先说好——我才不是特意为你写的说明书呢。不过既然都点进来了，就勉为其难看一下吧。看懂了就快去做正事，别在这里浪费时间……才、才没有担心你会不会把电脑装坏呢！
 
-> **定位与底线**：本工具服务于**本地**系统重装与出厂化运维，不是远程控制或远控工具。远程能力仅用于开发/测试阶段对**显式指定**的目标机执行已批准的运维步骤（一次一台、默认 dry-run）。所有破坏性步骤都有计划、双重闸门与批准链。
+一句话：**DesktopOps Assistant 是一个帮你“重装自己电脑的 Windows”的本地工具**。从检查环境、准备系统镜像、生成无人值守配置，到进 PE 安装、装完再做一遍系统配置，它都给你安排得明明白白。
 
-## 功能概览
+> **先说底线**：它只服务**本地这台电脑**（测试时可以明确指定一台目标机，一次一台），**不是远程控制软件**。所有“会改系统”的操作都会先给你看计划、要你点头确认，默认只演练不动手。哼，才不会偷偷帮你格式化硬盘呢。
 
-- **启动自检**：管理员权限、系统版本、磁盘空间、缓存/日志目录、DISM 可用性等 9 项探测。
-- **镜像管理**：本地/UNC/HTTP(S) 三类源获取安装镜像；SHA256 校验、断点续传、按哈希去重缓存；DISM 读取 WIM/ESD 索引元数据。
-- **镜像向导**：账户、设备名、加域、静态网络、DNS 预设 → 生成 `unattend.xml`（windowsPE/specialize/oobeSystem 三阶段）与节点级差异审阅。
-- **部署计划（dry-run）**：ISO 挂载校验 → 分区/应用计划 → 计划工件落盘（本机证据，不写目标机）。
-- **在线后配置**：安全基线（secedit）、区域/时区/NTP、隐私遥测、开始布局、电源、Windows Update 策略等 Step 体系；清单驱动、幂等、断点续跑、可回滚。
-- **PE 定制（P5-A）**：以 FirPE 为源，注入 DesktopOps 引导钩子（onBootFinished 阶段）与载荷到定制 WIM，产出可本地引导的 PE；调用 DISM 读写挂载 + 提交，全程结构化日志与报告。
-- **优化目录工具**：Dism++ 数据导入、检查（`optimize` 命令族）。
+## 它到底能干嘛？
 
-## 下载与安装
+把它想成“重装系统的总管家”，大概流程是这样：
 
-从 [Releases](https://github.com/hupo-wheel/DesktopOps/releases) 获取最新构建（自包含发布，目标机无需预装 .NET 运行时）：
+1. **先体检**：看看你是不是管理员、系统版本够不够、磁盘空间够不够、DISM 工具在不在……一共 9 项，有问题会提前告诉你。
+2. **准备镜像**：从本地文件夹、局域网共享或网址获取 Windows 安装镜像；自动核对 SHA256、支持断点续传，同一个镜像只缓存一份。
+3. **做配置**：在界面里填账户、电脑名、要不要加域、固定 IP、DNS 预设等，自动生成 `unattend.xml`（就是 Windows 安装时自动读的“答题卡”），还能逐条对比改了啥。
+4. **先出计划（dry-run）**：真正动手前先生成“部署计划”给你审，只写计划文件，不动磁盘。
+5. **PE 里安装**：配合定制的 WinPE 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活（防手滑神器）。
+6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，清单驱动、可以反复跑、每项都有回滚说明。
+7. **PE 定制**：拿合法的 FirPE 镜像做钩子注入，产出能让 DesktopOps 自动运行的 PE WIM。
+8. **优化目录工具**：导入和检查 Dism++ 的优化数据（`optimize` 命令族）。
 
-| 产物 | 说明 |
-|---|---|
-| `DesktopOps-Setup-win-x64.exe` | Inno Setup 安装器：安装到 `Program Files\DesktopOps`，创建开始菜单/桌面快捷方式，附带卸载入口 |
-| `DesktopOps-Portable-win-x64.zip` | 便携版：解压后直接运行 `DesktopOps.App.exe`，不写入安装项 |
+（有些词看不懂？没关系，往下看“怎么用”就行；想折腾细节再翻回来。）
 
-- 仅支持 Windows 10/11 x64；主程序需**管理员权限**运行。
-- 安装器与便携版均不内置任何 Windows/PE 镜像、厂商软件或驱动（由用户自备）。
-- 从源码打包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需 7-Zip 与 Inno Setup，产物输出到 `artifacts\dist\`）。
+## 下载和安装（普通用户看这里）
 
-## 技术栈
+不用装 .NET、不用装 Visual Studio。去 [Releases 页面](https://github.com/hupo-wheel/DesktopOps/releases) 挑一个下载就行（真的，才没有催你）：
+
+| 下载这个 | 适合谁 | 说明 |
+|---|---|---|
+| `DesktopOps-Setup-win-x64.exe` | 大多数人 | **安装版**：一路下一步，装到 `Program Files\DesktopOps`，开始菜单和桌面都会有图标，也带正常的卸载入口 |
+| `DesktopOps-Portable-win-x64.zip` | 不想安装的人 | **便携版**：解压到一个文件夹，双击里面的 `DesktopOps.App.exe` 就能用，不写安装项 |
+
+**用之前请确认：**
+
+- 系统是 **Windows 10 / 11 64 位**（32 位别试了，不支持）。
+- 启动时会弹管理员权限确认，点“是”就行——它需要管理员权限才能检查和管理系统设置，**这不是我故意为难你**。
+- 工具里**不包含任何 Windows 镜像、PE 镜像、厂商软件或驱动**，这些要你自己准备。想白嫖？想得美，自备正版镜像啦。
+
+## 它不会做什么（放心看）
+
+- 不会远程控制别人的电脑，也不会偷偷连网执行什么。
+- 不会自动重启你的电脑，不会自动格式化。
+- 不会在你没点“确认”的情况下改 BCD 引导或动磁盘。
+- 不会自动回滚——回滚说明都写好了，但后悔了得你自己动手（哼，谁让你乱点的）。
+- 不会内置或下载任何版权镜像、厂商软件和驱动。
+
+## 安全设计：默认拒绝，别指望它乱来
+
+- 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）都走统一出口：有日志、有退出码，能测试也能追溯。
+- **改系统默认是关着的**：必须同时明确“不要演习”和“允许修改”两道开关才会真动手；命令行里 `--dry-run` 和 `--allow-mutations` 只能二选一，涉及红线的步骤还要逐条 `--approve`。
+- 部署计划有确认串（形如 `DEPLOY-R-<磁盘>-<分区>-<卷标或序列号>-<容量GB>`）和 BCD 覆盖确认串 `BCD-OVERWRITE-OK`，PE 里对不上就直接拒绝。
+- 每个步骤都能重复执行、能重入，并配有回滚说明。
+- 密码、域凭据用 Windows DPAPI 加密存在本机，日志和报告会自动脱敏。想从日志里偷密码？做梦。
+- 主程序启动就要求管理员权限（写死在程序清单里了）。
+
+## 关于 PE 和第三方合规（这条要认真看！）
+
+`pe build` 命令可以给 **FirPE** 的 ISO 注入 DesktopOps 的钩子，做成能自动运行 DesktopOps 的定制 PE。相关事项如下：
+
+1. **PE 镜像、Windows 镜像要你自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
+2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**，别乱认亲戚。
+3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自己遵守 FirPE 的授权条款（LPL 2.0）以及其中各个第三方组件各自的许可。
+4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，遵循 MIT 许可。
+
+**免责声明**：本软件按 MIT 许可「按原样」提供，不附带任何担保。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担，用坏了可别赖我。
+
+## 想自己编译 / 改代码？（开发者看这里）
+
+> 哼，不是真爱粉就别往下看了，用上面的安装包就够了。
+
+环境：.NET 10 SDK（VS 2026 也可以）。懒得手动装环境的话，运行仓库里的引导脚本：
+
+```powershell
+# 1. 环境引导：自动安装 .NET 10 SDK、开发人员模式等（断网用 -Offline）
+powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
+
+# 2. 编译 + 跑测试
+dotnet build DesktopOps.sln
+dotnet test DesktopOps.sln
+
+# 3. 启动界面（需要管理员权限）
+src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.exe
+```
+
+- 打安装包 / 便携包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需要 7-Zip 和 Inno Setup，产物输出到 `artifacts\dist\`）。
+- 更详细的环境要求、离线引导、发布与排错：看 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
+
+### 技术栈
 
 | 项 | 版本 |
 |---|---|
-| 语言/框架 | C# 14 / .NET 10（`net10.0-windows10.0.22621.0`） |
-| UI | WinUI 3 + Windows App SDK 2.7.0（解包自包含，禁止 WPF/WinForms/WebView2 主界面） |
+| 语言 / 框架 | C# 14 / .NET 10（`net10.0-windows10.0.22621.0`） |
+| 界面 | WinUI 3 + Windows App SDK 2.7.0（主界面只认 WinUI 3，不用 WPF/WinForms/WebView2） |
 | MVVM | CommunityToolkit.Mvvm 8.4.1 |
-| 清单 | YAML（YamlDotNet 16.3.0），全部策略/软件/驱动/OEM 由 `manifests/*.yaml` 驱动 |
+| 清单 | YAML（YamlDotNet 16.3.0），策略、软件、驱动、OEM 等全部由 `manifests/` 驱动 |
 | 测试 | xUnit 2.9.3 + FluentAssertions 7.2.0 + Moq 4.18.4 |
 
-## 仓库结构
+### 仓库结构
 
 ```text
 src/
   DesktopOps.App            WinUI 3 交互界面
   DesktopOps.Core           领域模型与编排
-  DesktopOps.Infrastructure 系统调用（进程/DISM/注册表/WinRM/PE 构建）
+  DesktopOps.Infrastructure 系统调用（进程 / DISM / 注册表 / WinRM / PE 构建）
   DesktopOps.Plugins        provider 扩展
   DesktopOps.Agent          代理进程
   DesktopOps.Cli            命令行（remote / image / deploy / pe / optimize）
-manifests/                  全部清单（p4b、p4c、pe、oem、optimize…）
+manifests/                  全部清单（p4b、p4c、p5、oem、optimize…）
 scripts/                    bootstrap、打包、测试报告、凭据登记
 tests/                      单元与集成测试
 docs/testing/               测试报告与证据
 ```
 
-## 快速开始
-
-```powershell
-# 1. 环境引导（自动安装 .NET 10 SDK、开发人员模式；离线用 -Offline）
-powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
-
-# 2. 构建与测试
-dotnet build DesktopOps.sln
-dotnet test DesktopOps.sln
-
-# 3. 运行界面（需管理员）
-src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.exe
-```
-
-详细的环境要求、离线引导、发布与故障排查见 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
-
-### 安全模型（默认拒绝）
-
-- 所有系统调用经 `IProcessRunner` 抽象：可 mock、有日志、有退出码。
-- DISM/注册表等**变更默认阻断**：需显式 `DryRun=false` 且 `AllowMutatingOperations=true` 双闸门。
-- CLI 变更命令强制 `--dry-run` 与 `--allow-mutations` 二选一；红线步骤（secedit 实写、驱动注入、卸载类）需逐条 `--approve <id>`。
-- 每个 Step 幂等、可重入、有回滚说明；工具不自动回滚。
-- 凭据经 DPAPI（CurrentUser）加密存储，解密只发生在本地子进程；日志与报告全程脱敏。
-- 主程序清单 `requireAdministrator`。
-
-## PE 定制与第三方合规（重要）
-
-`pe build` 命令支持对 **FirPE** ISO 做钩子注入定制：
-
-1. **PE 镜像源由用户自行合法获取**：仓库不内置、不下载任何 PE 镜像、Windows 镜像、厂商软件或驱动。
-2. 本仓库的 PE 定制实现基于 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定）进行适配，**与 FirPE 项目无官方关联**。
-3. 定制产物（含 FirPE 组件的 WIM）**不得随本仓库或 Release 分发**；如需分发，须自行遵守 FirPE 的授权条款（LPL 2.0）及其中所含第三方组件的各自许可。
-4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）为本仓库自有的纯 ASCII 脚本，遵循 MIT 许可。
-
-**免责声明**：本软件按 MIT 许可「按原样」提供，不附带任何担保。系统重装与运维操作可能导致数据丢失或设备不可用，请在虚拟机或可回滚的硬件上充分验证后再用于生产；使用风险由使用者自行承担。
-
 ## 许可证
 
-[MIT](LICENSE)
+[MIT](LICENSE) —— 随便用、随便改，但记得保留版权声明哦。
+
+---
+
+差不多就这些了。还有看不懂的地方……就再看一遍吧，笨蛋。哼，有问题可以去提 Issue，我、我有空会看的。
