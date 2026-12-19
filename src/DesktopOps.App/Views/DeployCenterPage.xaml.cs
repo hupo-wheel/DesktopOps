@@ -145,6 +145,33 @@ public sealed partial class DeployCenterPage : Page
         }
     }
 
+    private async void OnStartDeploymentClick(object sender, RoutedEventArgs e)
+    {
+        await PeViewModel.StartDeploymentAsync();
+    }
+
+    private async void OnConfirmRegisterClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ConfirmRegisterTitle"),
+            Content = _strings.Get("PeDeploy.ConfirmRegisterIntro"),
+            PrimaryButtonText = _strings.Get("PeDeploy.ConfirmRegisterPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await PeViewModel.ConfirmRegisterAsync();
+        }
+    }
+
+    private void OnRetryClick(object sender, RoutedEventArgs e)
+    {
+        PeViewModel.ResetLoop();
+    }
+
     private StackPanel BuildRegisterConfirmPanel()
     {
         var panel = new StackPanel { Spacing = 6 };

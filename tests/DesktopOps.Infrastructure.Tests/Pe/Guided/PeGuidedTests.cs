@@ -391,6 +391,48 @@ public sealed class PeGuidedOrchestratorTests
     }
 
     [Fact]
+    public async Task Auto_Plan_Clears_Esp_BootSequence_Before_Reboot()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, AutoPlan());
+            var capture = new DeployCapture();
+            var runner = new Mock<IProcessRunner>();
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "bcdedit.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "shutdown.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+            runner.Setup(item => item.RunAsync(
+                    It.Is<ProcessRequest>(request => request.FileName == "powershell.exe"),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new ProcessResult(1, string.Empty, "no storage module", TimeSpan.Zero));
+
+            var orchestrator = new PeGuidedOrchestrator(
+                runner.Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeTrue();
+            runner.Verify(item => item.RunAsync(
+                It.Is<ProcessRequest>(request =>
+                    request.FileName == "bcdedit.exe"
+                    && request.Arguments.Contains("/deletevalue")
+                    && request.Arguments.Contains("bootsequence")),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Share_Is_Mounted_Before_Chain_Runs()
     {
         var workspace = new TestWorkspace();
@@ -491,6 +533,167 @@ public sealed class PeGuidedOrchestratorTests
             });
             invalid.Succeeded.Should().BeFalse();
             invalid.Errors.Should().Contain(error => error.Contains("固化四要素主确认串"));
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Plan_Downgrades_And_Carries_UnattendSourcePath()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            workspace.CreateFile("unattend.xml", "<unattend/>");
+            var v2 = new DeploymentPlan
+            {
+                JobId = "job-1",
+                Mode = DeploymentPlanMode.Probe,
+                DiskNumber = 0,
+                WindowsPartitionNumber = 3,
+                EspPartitionNumber = 1,
+                WindowsCapacityGb = 63,
+                InstallIndex = 2,
+                BootMode = DeployBootMode.Uefi,
+                Unattend = new DeploymentUnattend("unattend.xml", null, false)
+            };
+            DeploymentPlanStore.Save(v2, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root }, Interact());
+
+            outcome.Succeeded.Should().BeTrue();
+            outcome.ExitCode.Should().Be(StageExitCodes.Ok);
+            capture.Calls.Should().Be(1);
+            capture.Request!.UnattendSourcePath.Should().Be(Path.Combine(workspace.Root, "unattend.xml"));
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Plan_AuthorizationMismatch_IsRejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var v2 = new DeploymentPlan
+            {
+                JobId = "job-1",
+                Mode = DeploymentPlanMode.Probe,
+                DiskNumber = 0,
+                WindowsPartitionNumber = 3,
+                EspPartitionNumber = 1,
+                WindowsCapacityGb = 63,
+                InstallIndex = 2,
+                BootMode = DeployBootMode.Uefi,
+                PlanSha256 = "a".PadLeft(64, 'a'),
+                Authorization = new DeploymentAuthorization(
+                    AuthorizationSource.NoviceStep3, DateTimeOffset.UtcNow, "b".PadLeft(64, 'b'), null, "nonce")
+            };
+            DeploymentPlanStore.Save(v2, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("授权"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task PrepareV2_Writes_Plan_Unattend_And_Templates()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var source = workspace.CreateDirectory("src-templates");
+            File.WriteAllText(Path.Combine(source, "assign-letters.tpl"), "a");
+            var staging = Path.Combine(workspace.Root, "staging");
+            var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
+            {
+                Base = new PeGuidedPlanInput
+                {
+                    Mode = PeGuidedMode.Manual,
+                    DiskNumber = 0,
+                    WindowsPartitionNumber = 3,
+                    EspPartitionNumber = 1,
+                    WindowsPartitionSizeBytes = 63L * 1024 * 1024 * 1024,
+                    InstallIndex = 2
+                },
+                JobId = "job-1",
+                Unattend = new DeploymentUnattend("unattend.xml", null, true)
+            });
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true));
+
+            var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
+            {
+                StagingDirectory = staging,
+                TemplatesRoot = source,
+                Plan = plan,
+                UnattendContent = "<unattend>custom</unattend>"
+            });
+
+            outcome.Succeeded.Should().BeTrue();
+            outcome.CopiedTemplates.Should().Be(1);
+            File.Exists(outcome.PlanFile).Should().BeTrue();
+            File.Exists(Path.Combine(staging, "unattend.xml")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(staging, "unattend.xml")).Should().Be("<unattend>custom</unattend>");
+            File.Exists(Path.Combine(staging, "templates", "diskpart", "assign-letters.tpl")).Should().BeTrue();
+
+            var json = File.ReadAllText(outcome.PlanFile);
+            json.Should().Contain("\"schemaVersion\": 2");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task PrepareV2_Rejects_Invalid_Plan()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var source = workspace.CreateDirectory("src-templates");
+            File.WriteAllText(Path.Combine(source, "assign-letters.tpl"), "a");
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true));
+
+            var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
+            {
+                StagingDirectory = Path.Combine(workspace.Root, "staging"),
+                TemplatesRoot = source,
+                Plan = new DeploymentPlan { JobId = "  " },
+                UnattendContent = null
+            });
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.Errors.Should().Contain(error => error.Contains("jobId"));
         }
         finally
         {

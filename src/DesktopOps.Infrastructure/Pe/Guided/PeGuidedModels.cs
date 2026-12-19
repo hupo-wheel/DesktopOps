@@ -312,3 +312,32 @@ public sealed record PeGuidedPrepareOutcome(
     string TemplatesDirectory,
     int CopiedTemplates,
     IReadOnlyList<string> Errors);
+
+/// <summary>主机端 prepare（v2 闭环计划）请求。</summary>
+public sealed record DeploymentPlanPrepareRequest
+{
+    /// <summary>v2 闭环计划。</summary>
+    public required DeploymentPlan Plan { get; init; }
+
+    /// <summary>目标暂存目录。</summary>
+    public required string StagingDirectory { get; init; }
+
+    /// <summary>diskpart 模板源目录。</summary>
+    public required string TemplatesRoot { get; init; }
+
+    /// <summary>真实 unattend XML 全文（可选；缺省不写，PE 侧用内置默认）。</summary>
+    public string? UnattendContent { get; init; }
+}
+
+/// <summary>主机端 prepare（v2 闭环计划）结果。</summary>
+/// <param name="Succeeded">是否成功。</param>
+/// <param name="PlanFile">计划文件路径。</param>
+/// <param name="TemplatesDirectory">模板目标目录。</param>
+/// <param name="CopiedTemplates">复制的模板文件数。</param>
+/// <param name="Errors">错误列表。</param>
+public sealed record DeploymentPlanPrepareOutcome(
+    bool Succeeded,
+    string PlanFile,
+    string TemplatesDirectory,
+    int CopiedTemplates,
+    IReadOnlyList<string> Errors);

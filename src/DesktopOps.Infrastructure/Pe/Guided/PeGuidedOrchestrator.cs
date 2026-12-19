@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Deployment;
@@ -22,6 +23,7 @@ public sealed class PeGuidedOrchestrator
 
     private const long BytesPerGb = 1024L * 1024 * 1024;
     private const string RamLogDirectory = @"X:\DesktopOps";
+    private const string UnattendFileName = "unattend.xml";
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
     private readonly IProcessRunner _runner;
@@ -70,15 +72,7 @@ public sealed class PeGuidedOrchestrator
 
         var staging = Path.GetFullPath(request.StagingDirectory);
         Directory.CreateDirectory(staging);
-        var templatesDirectory = Path.Combine(staging, "templates", "diskpart");
-        Directory.CreateDirectory(templatesDirectory);
-        var copied = 0;
-        foreach (var file in Directory.EnumerateFiles(request.TemplatesRoot, "*.tpl"))
-        {
-            File.Copy(file, Path.Combine(templatesDirectory, Path.GetFileName(file)), overwrite: true);
-            copied++;
-        }
-
+        var (copied, templatesDirectory) = CopyTemplates(request.TemplatesRoot, staging);
         if (copied == 0)
         {
             return new PeGuidedPrepareOutcome(false, string.Empty, templatesDirectory, 0,
@@ -89,6 +83,61 @@ public sealed class PeGuidedOrchestrator
         await LogAsync("pe-guided.prepare", planFile, request.Plan.Mode.ToString()).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return new PeGuidedPrepareOutcome(true, planFile, templatesDirectory, copied, []);
+    }
+
+    /// <summary>主机端 prepare（v2 闭环计划）：校验计划、写真实 unattend、复制模板、写 deploy-plan.json。</summary>
+    /// <param name="request">请求。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>prepare 结果。</returns>
+    public async Task<DeploymentPlanPrepareOutcome> PrepareDeploymentPlanAsync(
+        DeploymentPlanPrepareRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var errors = DeploymentPlanValidator.Validate(request.Plan).ToList();
+        if (!Directory.Exists(request.TemplatesRoot))
+        {
+            errors.Add("diskpart 模板目录不存在：" + request.TemplatesRoot);
+        }
+
+        if (errors.Count > 0)
+        {
+            return new DeploymentPlanPrepareOutcome(false, string.Empty, string.Empty, 0, errors);
+        }
+
+        var staging = Path.GetFullPath(request.StagingDirectory);
+        Directory.CreateDirectory(staging);
+
+        if (!string.IsNullOrWhiteSpace(request.UnattendContent))
+        {
+            File.WriteAllText(Path.Combine(staging, UnattendFileName), request.UnattendContent, Utf8NoBom);
+        }
+
+        var (copied, templatesDirectory) = CopyTemplates(request.TemplatesRoot, staging);
+        if (copied == 0)
+        {
+            return new DeploymentPlanPrepareOutcome(false, string.Empty, templatesDirectory, 0,
+                ["模板目录下没有 *.tpl 文件：" + request.TemplatesRoot]);
+        }
+
+        var planFile = DeploymentPlanStore.Save(request.Plan, staging);
+        await LogAsync("pe-guided.prepare-v2", planFile, request.Plan.Mode.ToString()).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new DeploymentPlanPrepareOutcome(true, planFile, templatesDirectory, copied, []);
+    }
+
+    private static (int Copied, string TemplatesDirectory) CopyTemplates(string templatesRoot, string staging)
+    {
+        var templatesDirectory = Path.Combine(staging, "templates", "diskpart");
+        Directory.CreateDirectory(templatesDirectory);
+        var copied = 0;
+        foreach (var file in Directory.EnumerateFiles(templatesRoot, "*.tpl"))
+        {
+            File.Copy(file, Path.Combine(templatesDirectory, Path.GetFileName(file)), overwrite: true);
+            copied++;
+        }
+
+        return (copied, templatesDirectory);
     }
 
     /// <summary>PE 内运行向导。</summary>
@@ -117,9 +166,10 @@ public sealed class PeGuidedOrchestrator
             return Fail(StageExitCodes.Guard, "非提权环境：pe-guided 需要管理员权限（PE 内应为 SYSTEM），硬阻断。", null, null, []);
         }
 
-        // 计划定位与加载
+        // 计划定位与加载（v1/v2 兼容：v2 降维为 v1 并携带 unattend 源路径）
         var planFile = PeGuidedPlanStore.FindPlanFile(runRequest.PlanPath, runRequest.StagingDirectory);
         PeGuidedPlan plan;
+        string? unattendSourcePath = null;
         if (planFile is null)
         {
             write("未找到 deploy-plan.json（--plan/--staging/默认暂存根均未命中）：进入手动选择。");
@@ -134,13 +184,10 @@ public sealed class PeGuidedOrchestrator
         else
         {
             write("  计划文件：" + planFile);
-            var loaded = PeGuidedPlanStore.TryLoad(planFile, out var loadError);
-            if (loaded is null)
+            if (!TryLoadPlan(planFile, out plan, out unattendSourcePath, out var loadErrors))
             {
-                return Fail(StageExitCodes.Guard, loadError ?? "计划文件读取失败。", null, planFile, []);
+                return Fail(StageExitCodes.Guard, "计划校验失败：" + string.Join("；", loadErrors), null, planFile, loadErrors.ToArray());
             }
-
-            plan = loaded;
         }
 
         var errors = PeGuidedPlanValidator.Validate(plan);
@@ -223,7 +270,7 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken);
+        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath);
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
@@ -300,6 +347,7 @@ public sealed class PeGuidedOrchestrator
         {
             if (plan.Mode == PeGuidedMode.Auto && plan.RebootOnSuccess)
             {
+                await ClearEspBootSequenceAsync(plan, cancellationToken).ConfigureAwait(false);
                 rebootIssued = await RebootAsync(cancellationToken).ConfigureAwait(false);
             }
             else if (plan.Mode == PeGuidedMode.Manual)
@@ -308,6 +356,7 @@ public sealed class PeGuidedOrchestrator
                 var input = interaction.ReadLine();
                 if (string.Equals(input?.Trim(), "R", StringComparison.OrdinalIgnoreCase))
                 {
+                    await ClearEspBootSequenceAsync(plan, cancellationToken).ConfigureAwait(false);
                     rebootIssued = await RebootAsync(cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -320,7 +369,8 @@ public sealed class PeGuidedOrchestrator
         PeGuidedPlan plan,
         string templatesRoot,
         string? confirmToken,
-        string? bcdToken)
+        string? bcdToken,
+        string? unattendSourcePath)
         => new()
         {
             MediaRoot = plan.MediaRoot,
@@ -339,6 +389,7 @@ public sealed class PeGuidedOrchestrator
             ConfirmToken = confirmToken,
             BcdToken = bcdToken,
             TemplatesRoot = templatesRoot,
+            UnattendSourcePath = unattendSourcePath,
             DriverDirs = plan.DriverDirs,
             DriverPackages = plan.DriverPackages
         };
@@ -368,6 +419,90 @@ public sealed class PeGuidedOrchestrator
         }
 
         return candidates.FirstOrDefault(Directory.Exists);
+    }
+
+    /// <summary>加载计划：v2 降维为 v1 并提取 unattend 源路径；v1 原样返回。</summary>
+    private static bool TryLoadPlan(
+        string planFile,
+        out PeGuidedPlan plan,
+        out string? unattendSourcePath,
+        out IReadOnlyList<string> errors)
+    {
+        plan = null!;
+        unattendSourcePath = null;
+        errors = [];
+
+        var schemaVersion = PeekSchemaVersion(planFile);
+
+        if (schemaVersion >= DeploymentPlan.CurrentSchemaVersion)
+        {
+            var v2 = DeploymentPlanStore.TryLoad(planFile, out var v2Error);
+            if (v2 is null)
+            {
+                errors = [v2Error ?? "v2 计划读取失败"];
+                return false;
+            }
+
+            var v2Errors = DeploymentPlanValidator.Validate(v2);
+            if (v2Errors.Count > 0)
+            {
+                errors = v2Errors;
+                return false;
+            }
+
+            // 授权绑定：计划哈希不一致即授权失效。
+            if (v2.Authorization is not null && v2.PlanSha256 is not null
+                && !string.Equals(v2.Authorization.PlanSha256, v2.PlanSha256, StringComparison.Ordinal))
+            {
+                errors = ["授权与计划哈希不匹配：授权已失效，请重新确认。"];
+                return false;
+            }
+
+            plan = v2.ToPeGuidedPlan();
+            if (v2.Unattend is not null)
+            {
+                var directory = Path.GetDirectoryName(planFile);
+                unattendSourcePath = directory is null
+                    ? v2.Unattend.RelativePath
+                    : Path.Combine(directory, v2.Unattend.RelativePath);
+            }
+
+            return true;
+        }
+
+        var v1 = PeGuidedPlanStore.TryLoad(planFile, out var v1Error);
+        if (v1 is null)
+        {
+            errors = [v1Error ?? "计划文件读取失败"];
+            return false;
+        }
+
+        plan = v1;
+        return true;
+    }
+
+    private static int PeekSchemaVersion(string planFile)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(planFile));
+            if (document.RootElement.TryGetProperty("schemaVersion", out var element)
+                && element.TryGetInt32(out var version))
+            {
+                return version;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return 1;
     }
 
     private static (string ConfirmToken, string BcdToken)? PromptTokens(
@@ -557,6 +692,37 @@ public sealed class PeGuidedOrchestrator
         await LogAsync("pe-guided.reboot", "shutdown.exe", result.ExitCode.ToString(CultureInfo.InvariantCulture))
             .ConfigureAwait(false);
         return result.Succeeded;
+    }
+
+    private async Task ClearEspBootSequenceAsync(PeGuidedPlan plan, CancellationToken cancellationToken)
+    {
+        if (plan.BootMode == DeployBootMode.Legacy)
+        {
+            return;  // Legacy 无 ESP BCD。
+        }
+
+        var espLetter = plan.EspLetter.TrimEnd(':', '\\') + ":";
+        var storePath = espLetter + @"\EFI\Microsoft\Boot\BCD";
+        try
+        {
+            var result = await _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "bcdedit.exe",
+                Arguments = ["/store", storePath, "/deletevalue", "{bootmgr}", "bootsequence"],
+                Timeout = TimeSpan.FromSeconds(30)
+            }, cancellationToken).ConfigureAwait(false);
+            await LogAsync(
+                    "pe-guided.clear-esp-bootsequence", storePath,
+                    result is null ? "n/a" : result.ExitCode.ToString(CultureInfo.InvariantCulture))
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is IOException or System.ComponentModel.Win32Exception)
+        {
+            // best-effort：清 bootsequence 失败不阻断重启（D09e 已删 ESP BCD，此处为兜底）。
+            await LogAsync("pe-guided.clear-esp-bootsequence-failed", storePath, exception.Message)
+                .ConfigureAwait(false);
+        }
     }
 
     private static void AppendHookLog(string directory, string line)

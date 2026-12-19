@@ -1,4 +1,5 @@
 using DesktopOps.App.ViewModels;
+using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Deployment;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -47,9 +48,13 @@ public sealed partial class DeployTargetStepPage : Page
 
     private void OnNextClick(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.CanGoNext)
+        if (!ViewModel.CanGoNext)
         {
-            Frame?.Navigate(typeof(AccountStepPage));
+            return;
         }
+
+        // 新手模式：目标分区后直接进入“确认执行”，跳过账户/设备名/域/网络/优化。
+        var novice = ((App)Application.Current).Services.Settings.WizardMode == WizardMode.Novice;
+        Frame?.Navigate(novice ? typeof(ReviewExportPage) : typeof(AccountStepPage));
     }
 }

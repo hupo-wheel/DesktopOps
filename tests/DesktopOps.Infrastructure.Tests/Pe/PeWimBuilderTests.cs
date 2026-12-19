@@ -73,6 +73,26 @@ public sealed class PeWimBuilderTests
         await action.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    [Fact]
+    public async Task Build_CleansUp_Stale_Mount_Directory()
+    {
+        using var workspace = new TestWorkspace();
+        var plan = CreatePlan(workspace);
+        var dism = new FakeDismService();
+        var builder = new PeWimBuilder(dism);
+
+        // 预置非空残留挂载目录（模拟上次中断/断电）。
+        var mount = Path.Combine(plan.OutputDirectory, ".mount-" + plan.PlanId);
+        Directory.CreateDirectory(mount);
+        File.WriteAllText(Path.Combine(mount, "stale.txt"), "leftover");
+
+        var report = await builder.BuildAsync(plan, Mutating);
+
+        // 残留被清理后重新挂载注入成功，而非抛「挂载目录非空」。
+        report.InjectedFiles.Should().NotBeEmpty();
+        dism.UnmountCommitCalls.Should().Equal(false, true);
+    }
+
     private static PeBuildPlan CreatePlan(TestWorkspace workspace)
     {
         var output = workspace.CreateDirectory("out");

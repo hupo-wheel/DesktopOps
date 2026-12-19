@@ -60,6 +60,9 @@ public sealed record DeployStageRequest
     /// <summary>unattend 写入路径覆盖（测试用；缺省 W:\Windows\Panther\unattend.xml）。</summary>
     public string? UnattendPathOverride { get; init; }
 
+    /// <summary>unattend 源文件路径（PE 内可见；提供则复制其内容到 Panther，缺省用内置默认 XML）。</summary>
+    public string? UnattendSourcePath { get; init; }
+
     /// <summary>离线驱动目录（DISM /Add-Driver /Recurse；Win7 新平台教程式支持；为空跳过）。</summary>
     public IReadOnlyList<string> DriverDirs { get; init; } = [];
 
@@ -605,7 +608,8 @@ public sealed class DeployStageExecutor
         // D12 unattend
         var unattendPath = request.UnattendPathOverride
             ?? windowsDrive + "\\Windows\\Panther\\unattend.xml";
-        var unattendStep = await UnattendGenerator.RunAsync(unattendPath, options, cancellationToken)
+        var unattendStep = await UnattendGenerator.RunAsync(
+                unattendPath, options, request.UnattendSourcePath, cancellationToken)
             .ConfigureAwait(false);
         Record(unattendStep, StageExitCodes.Failure);
 

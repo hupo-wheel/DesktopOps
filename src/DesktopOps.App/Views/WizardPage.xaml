@@ -239,6 +239,22 @@
                             Text="生成与审阅" />
                     </StackPanel>
                 </Button>
+                <Button
+                    x:Name="AdvancedChip"
+                    Click="OnAdvancedClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    ToolTipService.ToolTip="展开高级设置步骤（账户、设备名、公司域、网络、系统优化）">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Glyph="&#xE713;" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="高级设置" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Border>
         <Border

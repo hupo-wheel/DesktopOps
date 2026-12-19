@@ -1,0 +1,237 @@
+using DesktopOps.Infrastructure.Pe.Guided;
+
+namespace DesktopOps.Infrastructure.Deployment;
+
+/// <summary>闭环部署计划（v2）校验：结构性错误一律拒绝（fail-closed），并给出闭环就绪缺口清单。</summary>
+public static class DeploymentPlanValidator
+{
+    /// <summary>校验计划结构；返回错误列表，为空表示通过。</summary>
+    /// <param name="plan">计划。</param>
+    /// <returns>错误列表。</returns>
+    public static IReadOnlyList<string> Validate(DeploymentPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var errors = new List<string>();
+
+        if (plan.SchemaVersion != DeploymentPlan.CurrentSchemaVersion)
+        {
+            errors.Add("schemaVersion 必须为 " + DeploymentPlan.CurrentSchemaVersion + "。");
+        }
+
+        if (!string.Equals(plan.Kind, DeploymentPlan.PlanKind, StringComparison.Ordinal))
+        {
+            errors.Add("kind 必须为 " + DeploymentPlan.PlanKind + "。");
+        }
+
+        if (string.IsNullOrWhiteSpace(plan.JobId))
+        {
+            errors.Add("jobId 不能为空。");
+        }
+
+        // 复用 v1 字段校验（目标/分区/确认串/盘符/卷标等规则不变）。
+        errors.AddRange(PeGuidedPlanValidator.Validate(plan.ToPeGuidedPlan()));
+
+        ValidateAuthorization(plan.Authorization, errors);
+        ValidateImage(plan.Image, errors);
+        ValidateUnattend(plan.Unattend, errors);
+        ValidatePeCarrier(plan.PeCarrier, errors);
+        ValidateStaging(plan.Staging, errors);
+        ValidateBoot(plan.Boot, errors);
+        ValidateCleanup(plan.Cleanup, errors);
+
+        return errors;
+    }
+
+    /// <summary>返回走一键闭环所缺失的节点名；空表示计划完整可闭环。</summary>
+    /// <param name="plan">计划。</param>
+    /// <returns>缺失节点名列表。</returns>
+    public static IReadOnlyList<string> MissingForClosedLoop(DeploymentPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var missing = new List<string>();
+        if (plan.Authorization is null)
+        {
+            missing.Add("authorization");
+        }
+
+        if (plan.Image is null)
+        {
+            missing.Add("image");
+        }
+
+        if (plan.Unattend is null)
+        {
+            missing.Add("unattend");
+        }
+
+        if (plan.PeCarrier is null)
+        {
+            missing.Add("peCarrier");
+        }
+
+        if (plan.Staging is null)
+        {
+            missing.Add("staging");
+        }
+
+        if (plan.Boot is null)
+        {
+            missing.Add("boot");
+        }
+
+        if (plan.Cleanup is null)
+        {
+            missing.Add("cleanup");
+        }
+
+        return missing;
+    }
+
+    private static void ValidateAuthorization(DeploymentAuthorization? authorization, List<string> errors)
+    {
+        if (authorization is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(authorization.PlanSha256))
+        {
+            errors.Add("authorization.planSha256 不能为空。");
+        }
+
+        if (string.IsNullOrWhiteSpace(authorization.SingleUseNonce))
+        {
+            errors.Add("authorization.singleUseNonce 不能为空。");
+        }
+    }
+
+    private static void ValidateImage(DeploymentImage? image, List<string> errors)
+    {
+        if (image is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(image.FileName))
+        {
+            errors.Add("image.fileName 不能为空。");
+        }
+
+        if (string.IsNullOrWhiteSpace(image.MediaRelativePath))
+        {
+            errors.Add("image.mediaRelativePath 不能为空。");
+        }
+
+        if (string.IsNullOrWhiteSpace(image.WimRelativePath))
+        {
+            errors.Add("image.wimRelativePath 不能为空。");
+        }
+
+        if (image.Sha256 is not null && !IsHexSha256(image.Sha256))
+        {
+            errors.Add("image.sha256 必须是 64 位十六进制。");
+        }
+
+        if (image.WimSha256 is not null && !IsHexSha256(image.WimSha256))
+        {
+            errors.Add("image.wimSha256 必须是 64 位十六进制。");
+        }
+    }
+
+    private static void ValidateUnattend(DeploymentUnattend? unattend, List<string> errors)
+    {
+        if (unattend is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(unattend.RelativePath))
+        {
+            errors.Add("unattend.relativePath 不能为空。");
+        }
+
+        if (unattend.Sha256 is not null && !IsHexSha256(unattend.Sha256))
+        {
+            errors.Add("unattend.sha256 必须是 64 位十六进制。");
+        }
+    }
+
+    private static void ValidatePeCarrier(DeploymentPeCarrier? carrier, List<string> errors)
+    {
+        if (carrier is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(carrier.WimFileName))
+        {
+            errors.Add("peCarrier.wimFileName 不能为空。");
+        }
+
+        if (string.IsNullOrWhiteSpace(carrier.HookStage))
+        {
+            errors.Add("peCarrier.hookStage 不能为空。");
+        }
+
+        if (carrier.WimSha256 is not null && !IsHexSha256(carrier.WimSha256))
+        {
+            errors.Add("peCarrier.wimSha256 必须是 64 位十六进制。");
+        }
+
+        if (carrier.SdiSha256 is not null && !IsHexSha256(carrier.SdiSha256))
+        {
+            errors.Add("peCarrier.sdiSha256 必须是 64 位十六进制。");
+        }
+    }
+
+    private static void ValidateStaging(DeploymentStaging? staging, List<string> errors)
+    {
+        if (staging is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(staging.Directory))
+        {
+            errors.Add("staging.directory 不能为空。");
+        }
+    }
+
+    private static void ValidateBoot(DeploymentBoot? boot, List<string> errors)
+    {
+        if (boot is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(boot.Description))
+        {
+            errors.Add("boot.description 不能为空。");
+        }
+    }
+
+    private static void ValidateCleanup(DeploymentCleanup? cleanup, List<string> errors)
+    {
+        if (cleanup is null)
+        {
+            return;
+        }
+
+        foreach (var action in cleanup.FirstLogon)
+        {
+            if (string.IsNullOrWhiteSpace(action.Id))
+            {
+                errors.Add("cleanup 动作 id 不能为空。");
+            }
+
+            if (string.IsNullOrWhiteSpace(action.Target))
+            {
+                errors.Add("cleanup 动作 " + action.Id + " 的 target 不能为空。");
+            }
+        }
+    }
+
+    private static bool IsHexSha256(string value)
+        => value.Length == 64
+            && value.All(character => char.IsAsciiHexDigit(character));
+}

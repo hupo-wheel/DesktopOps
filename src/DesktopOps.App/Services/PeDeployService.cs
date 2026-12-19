@@ -5,6 +5,7 @@ using DesktopOps.Infrastructure.Paths;
 using DesktopOps.Infrastructure.Pe;
 using DesktopOps.Infrastructure.Pe.Bcd;
 using DesktopOps.Infrastructure.Pe.Guided;
+using DesktopOps.Infrastructure.Pe.Injection;
 using DesktopOps.Infrastructure.Processes;
 
 namespace DesktopOps.App.Services;
@@ -59,37 +60,83 @@ public sealed record PeDeployPrepareResult(
     PeGuidedPlan? Plan,
     IReadOnlyList<string> Errors);
 
+/// <summary>v2 闭环部署计划生成结果。</summary>
+/// <param name="Succeeded">是否成功。</param>
+/// <param name="PlanFile">计划文件路径（deploy-plan.json v2）。</param>
+/// <param name="TemplatesDirectory">模板目标目录。</param>
+/// <param name="CopiedTemplates">复制的 diskpart 模板数量。</param>
+/// <param name="Plan">生效 v2 计划（前置条件不足时为 null）。</param>
+/// <param name="Errors">错误列表。</param>
+public sealed record DeploymentPrepareResult(
+    bool Succeeded,
+    string PlanFile,
+    string TemplatesDirectory,
+    int CopiedTemplates,
+    DeploymentPlan? Plan,
+    IReadOnlyList<string> Errors);
+
 /// <summary>执行中心 → PE 引导部署：计划生成（prepare）与一次性 PE 引导注册/卸载/状态。</summary>
 public sealed class PeDeployService
 {
     private readonly WizardSession _session;
     private readonly DesktopOpsPaths _paths;
     private readonly IProcessRunner _runner;
+    private readonly IFirpeInjector _injector;
     private readonly IStructuredLogger _logger;
 
     /// <summary>创建服务。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="paths">目录布局。</param>
     /// <param name="runner">进程执行器（bcdedit 经 IProcessRunner）。</param>
+    /// <param name="injector">FirPE 载体注入编排（探测/注入/回滚）。</param>
     /// <param name="logger">结构化日志。</param>
     public PeDeployService(
         WizardSession session,
         DesktopOpsPaths paths,
         IProcessRunner runner,
+        IFirpeInjector injector,
         IStructuredLogger logger)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(runner);
+        ArgumentNullException.ThrowIfNull(injector);
         ArgumentNullException.ThrowIfNull(logger);
         _session = session;
         _paths = paths;
         _runner = runner;
+        _injector = injector;
         _logger = logger;
     }
 
     /// <summary>引导工件目录（计划/报告/状态）。</summary>
     public string ArtifactDirectory => _paths.PeBootDirectory;
+
+    /// <summary>PE 清单目录（manifests/pe，内含 firpe.yaml 与钩子资产）。</summary>
+    public static string PeManifestDirectory => Path.Combine(AppContext.BaseDirectory, "manifests", "pe");
+
+    /// <summary>载体注入产物目录（产出注入后的 WIM / BOOT.SDI）。</summary>
+    public string PeBuildsDirectory => _paths.PeBuildsDirectory;
+
+    /// <summary>探测 FirPE 载体：结构校验 + 源指纹（只读，不写盘）。</summary>
+    /// <param name="source">载体来源。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>探测结果。</returns>
+    public Task<CarrierProbeResult> ProbeCarrierAsync(
+        FirpeCarrierSource source,
+        CancellationToken cancellationToken = default)
+        => _injector.ProbeAsync(source, PeManifestDirectory, cancellationToken);
+
+    /// <summary>注入部署载荷到 FirPE 载体（在副本上注入，产出 WIM/BOOT.SDI；dry-run 仅探测）。</summary>
+    /// <param name="request">注入请求。</param>
+    /// <param name="progress">进度报告（可选）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>注入结果。</returns>
+    public Task<InjectOutcome> InjectCarrierAsync(
+        InjectRequest request,
+        IProgress<InjectProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+        => _injector.InjectAsync(request, progress, cancellationToken);
 
     /// <summary>预览当前向导会话的部署目标（只读向导会话，不写盘、不加载清单）。</summary>
     public PeDeployTargetInfo DescribeTarget()
@@ -146,9 +193,95 @@ public sealed class PeDeployService
             return FailPrepare("暂存目录不能为空。");
         }
 
+        var planInput = BuildPlanInput(options, out var errors);
+        if (planInput is null)
+        {
+            return new PeDeployPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
+        }
+
+        var plan = PeGuidedPlanFactory.Build(planInput);
+        var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
+        var outcome = await orchestrator.PrepareAsync(
+            new PeGuidedPrepareRequest
+            {
+                StagingDirectory = options.StagingDirectory.Trim(),
+                TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
+                Plan = plan
+            },
+            cancellationToken).ConfigureAwait(false);
+        return new PeDeployPrepareResult(
+            outcome.Succeeded,
+            outcome.PlanFile,
+            outcome.TemplatesDirectory,
+            outcome.CopiedTemplates,
+            plan,
+            outcome.Errors);
+    }
+
+    /// <summary>生成 v2 闭环部署计划（写真实 unattend + deploy-plan.json v2；不触碰磁盘与 BCD）。</summary>
+    /// <param name="options">生成选项。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>生成结果。</returns>
+    public async Task<DeploymentPrepareResult> PrepareDeploymentAsync(
+        PeDeployPlanOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (string.IsNullOrWhiteSpace(options.StagingDirectory))
+        {
+            return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, ["暂存目录不能为空。"]);
+        }
+
+        var planInput = BuildPlanInput(options, out var errors);
+        if (planInput is null)
+        {
+            return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
+        }
+
+        var unattendContent = _session.LastGeneratedXml;
+        var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
+        {
+            Base = planInput,
+            JobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture),
+            Unattend = unattendContent is null
+                ? null
+                : new DeploymentUnattend("unattend.xml", null, HasSecrets: true)
+        });
+
+        var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
+        var outcome = await orchestrator.PrepareDeploymentPlanAsync(
+            new DeploymentPlanPrepareRequest
+            {
+                StagingDirectory = options.StagingDirectory.Trim(),
+                TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
+                Plan = plan,
+                UnattendContent = unattendContent
+            },
+            cancellationToken).ConfigureAwait(false);
+        return new DeploymentPrepareResult(
+            outcome.Succeeded,
+            outcome.PlanFile,
+            outcome.TemplatesDirectory,
+            outcome.CopiedTemplates,
+            plan,
+            outcome.Errors);
+    }
+
+    private PeGuidedPlanInput? BuildPlanInput(PeDeployPlanOptions options, out IReadOnlyList<string> errors)
+    {
+        TargetSnapshot target;
         try
         {
-            var target = ResolveTarget();
+            target = ResolveTarget();
+        }
+        catch (InvalidOperationException exception)
+        {
+            errors = [exception.Message];
+            return null;
+        }
+
+        try
+        {
             var manifestRoot = Path.Combine(AppContext.BaseDirectory, "manifests", "p4c");
             var manifests = P4CManifestLoader.Load(manifestRoot);
             var stage = manifests.Deploy.Stage
@@ -183,11 +316,12 @@ public sealed class PeDeployService
 
             if (missing.Count > 0)
             {
-                return new PeDeployPrepareResult(false, string.Empty, string.Empty, 0, null, missing);
+                errors = missing;
+                return null;
             }
 
-            // 安装介质固定走本地/链内自动探测：不带清单 stage 段的实验共享（本地重装不依赖网络共享）。
-            var plan = PeGuidedPlanFactory.Build(new PeGuidedPlanInput
+            errors = [];
+            return new PeGuidedPlanInput
             {
                 Mode = options.Mode,
                 Description = options.Description,
@@ -209,34 +343,17 @@ public sealed class PeDeployService
                 ConfirmToken = options.ConfirmToken,
                 BcdToken = options.BcdToken,
                 RebootOnSuccess = options.RebootOnSuccess
-            });
-
-            var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
-            var outcome = await orchestrator.PrepareAsync(
-                new PeGuidedPrepareRequest
-                {
-                    StagingDirectory = options.StagingDirectory.Trim(),
-                    TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
-                    Plan = plan
-                },
-                cancellationToken).ConfigureAwait(false);
-            return new PeDeployPrepareResult(
-                outcome.Succeeded,
-                outcome.PlanFile,
-                outcome.TemplatesDirectory,
-                outcome.CopiedTemplates,
-                plan,
-                outcome.Errors);
+            };
         }
         catch (Exception exception) when (
-            exception is InvalidOperationException
-                or P4CManifestException
+            exception is P4CManifestException
                 or IOException
                 or UnauthorizedAccessException
                 or ArgumentException
                 or NotSupportedException)
         {
-            return FailPrepare(exception.Message);
+            errors = [exception.Message];
+            return null;
         }
     }
 

@@ -9,18 +9,21 @@ public sealed class FirPeSourceProvider : IPeSourceProvider
     public string Id => "firpe";
 
     /// <inheritdoc />
-    public PeValidationResult Validate(PeSourceProbe probe, PeManifest manifest)
+    public PeValidationResult Validate(PeSourceProbe probe, PeManifest manifest, bool skipVolumeLabel = false)
     {
         ArgumentNullException.ThrowIfNull(probe);
         ArgumentNullException.ThrowIfNull(manifest);
         var source = manifest.Source ?? throw new ArgumentException("清单缺少 source。", nameof(manifest));
 
         var errors = new List<string>();
-        var pattern = new Regex(source.VolumeLabelPattern!, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
-        if (!pattern.IsMatch(probe.VolumeLabel))
+        if (!skipVolumeLabel)
         {
-            errors.Add(
-                $"卷标不匹配：期望 /{source.VolumeLabelPattern}/，实际 \"{probe.VolumeLabel}\"。请确认选择了正确的 PE ISO。");
+            var pattern = new Regex(source.VolumeLabelPattern!, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
+            if (!pattern.IsMatch(probe.VolumeLabel))
+            {
+                errors.Add(
+                    $"卷标不匹配：期望 /{source.VolumeLabelPattern}/，实际 \"{probe.VolumeLabel}\"。请确认选择了正确的 PE ISO。");
+            }
         }
 
         var root = Path.GetFullPath(probe.RootPath);

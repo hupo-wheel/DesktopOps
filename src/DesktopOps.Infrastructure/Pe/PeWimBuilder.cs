@@ -56,17 +56,13 @@ public sealed class PeWimBuilder
         }
 
         var mountDirectory = Path.Combine(plan.OutputDirectory, ".mount-" + plan.PlanId);
-        if (Directory.Exists(mountDirectory))
+        if (Directory.Exists(mountDirectory) && Directory.EnumerateFileSystemEntries(mountDirectory).Any())
         {
-            if (Directory.EnumerateFileSystemEntries(mountDirectory).Any())
-            {
-                throw new InvalidOperationException("挂载目录非空（可能是上次中断的残留）：" + mountDirectory);
-            }
+            // 上次中断的残留：先尝试 Discard 卸载，再清理目录，避免卡死无法重试。
+            await CleanupStaleMountAsync(mountDirectory, options, cancellationToken).ConfigureAwait(false);
         }
-        else
-        {
-            Directory.CreateDirectory(mountDirectory);
-        }
+
+        Directory.CreateDirectory(mountDirectory);
 
         var mounted = false;
         var unmounted = false;
@@ -157,6 +153,36 @@ public sealed class PeWimBuilder
             catch (UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    private async Task CleanupStaleMountAsync(
+        string mountDirectory,
+        DismExecutionOptions options,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var unmount = await _dism.UnmountImageAsync(mountDirectory, commit: false, options, cancellationToken)
+                .ConfigureAwait(false);
+            await LogAsync("pe.build.stale-mount-discarded", mountDirectory, unmount.CommandLine).ConfigureAwait(false);
+        }
+        catch (DismException)
+        {
+            // 残留目录可能已不是有效挂载点，忽略卸载失败并继续清理目录本身。
+        }
+
+        try
+        {
+            Directory.Delete(mountDirectory, recursive: true);
+        }
+        catch (IOException exception)
+        {
+            throw new InvalidOperationException("挂载目录残留无法清理（可能被占用）：" + mountDirectory, exception);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new InvalidOperationException("挂载目录残留无法清理（权限不足）：" + mountDirectory, exception);
         }
     }
 

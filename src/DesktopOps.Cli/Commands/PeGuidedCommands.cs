@@ -68,15 +68,15 @@ internal static class PeGuidedCommands
         }
 
         var mode = ParseMode(options.Get("mode"));
-        var plan = new PeGuidedPlan
+        var input = new PeGuidedPlanInput
         {
             Mode = mode,
             Description = options.Get("description"),
             DiskNumber = options.GetInt("disk", -1),
             WindowsPartitionNumber = options.GetInt("windows-partition", 0),
             EspPartitionNumber = options.Has("esp-partition") ? options.GetInt("esp-partition", 0) : null,
-            WindowsCapacityGb = options.GetInt("capacity-gb", 0),
-            Discriminator = DeployConfirmTokens.SanitizeDiscriminator(options.Get("discriminator")),
+            WindowsPartitionSizeBytes = (long)options.GetInt("capacity-gb", 0) * PeGuidedPlanFactory.BytesPerGb,
+            WindowsVolumeLabel = options.Get("discriminator"),
             InstallIndex = options.GetInt("index", 0),
             BootMode = ParseBootMode(options.Get("boot-mode")),
             MediaRoot = options.Get("media-root") ?? string.Empty,
@@ -101,10 +101,18 @@ internal static class PeGuidedCommands
         using var sink = CliRuntime.CreateLogger(out var logger);
         var runner = new ProcessRunner(logger);
         var orchestrator = new PeGuidedOrchestrator(runner, new ProcessEnvironmentProbe(runner), null, logger);
+        var templatesFull = Path.GetFullPath(templatesRoot);
+
+        if (options.Has("v2"))
+        {
+            return await RunPrepareV2Async(orchestrator, staging, templatesFull, input, mode).ConfigureAwait(false);
+        }
+
+        var plan = PeGuidedPlanFactory.Build(input);
         var outcome = await orchestrator.PrepareAsync(new PeGuidedPrepareRequest
         {
             StagingDirectory = staging,
-            TemplatesRoot = Path.GetFullPath(templatesRoot),
+            TemplatesRoot = templatesFull,
             Plan = plan
         }).ConfigureAwait(false);
 
@@ -120,6 +128,48 @@ internal static class PeGuidedCommands
         }
 
         Console.WriteLine("pe-guided prepare 完成：");
+        Console.WriteLine("  模式：" + mode);
+        Console.WriteLine("  计划文件：" + outcome.PlanFile);
+        Console.WriteLine("  模板目录：" + outcome.TemplatesDirectory + "（" + outcome.CopiedTemplates.ToString(CultureInfo.InvariantCulture) + " 个模板）");
+        Console.WriteLine(mode == PeGuidedMode.Auto
+            ? "注意：auto 模式已在计划中固化确认串，PE 侧仍需钩子传参 --auto 才会执行。"
+            : "PE 内启动 pe-guided 后将展示计划并等待手动键入确认串。");
+        return 0;
+    }
+
+    private static async Task<int> RunPrepareV2Async(
+        PeGuidedOrchestrator orchestrator,
+        string staging,
+        string templatesRoot,
+        PeGuidedPlanInput input,
+        PeGuidedMode mode)
+    {
+        var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var v2Plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
+        {
+            Base = input,
+            JobId = jobId
+        });
+        var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
+        {
+            StagingDirectory = staging,
+            TemplatesRoot = templatesRoot,
+            Plan = v2Plan
+        }).ConfigureAwait(false);
+
+        if (!outcome.Succeeded)
+        {
+            Console.Error.WriteLine("prepare-v2 未完成：");
+            foreach (var error in outcome.Errors)
+            {
+                Console.Error.WriteLine("  - " + error);
+            }
+
+            return 2;
+        }
+
+        Console.WriteLine("pe-guided prepare-v2 完成：");
+        Console.WriteLine("  作业：" + jobId);
         Console.WriteLine("  模式：" + mode);
         Console.WriteLine("  计划文件：" + outcome.PlanFile);
         Console.WriteLine("  模板目录：" + outcome.TemplatesDirectory + "（" + outcome.CopiedTemplates.ToString(CultureInfo.InvariantCulture) + " 个模板）");
@@ -214,5 +264,6 @@ internal static class PeGuidedCommands
         Console.WriteLine("            [--share-unc <unc> --share-letter <x:>] [--windows-letter W:] [--esp-letter S:] [--windows-label WINDOWS]");
         Console.WriteLine("            [--driver-dirs a;b] [--driver-packages a;b] [--description <text>] [--templates-root <dir>]");
         Console.WriteLine("            [--confirm-token <DEPLOY-R-...> --bcd-token BCD-OVERWRITE-OK --reboot-on-success]（仅 --mode auto）");
+        Console.WriteLine("            [--v2]（生成 v2 闭环计划 desktopops.deployment-plan，缺省生成 v1）");
     }
 }

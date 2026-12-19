@@ -35,23 +35,25 @@ public static class UnattendGenerator
            </unattend>
            """;
 
-    /// <summary>写入 unattend.xml（dry-run 只渲染预览）。</summary>
+    /// <summary>写入 unattend.xml（dry-run 只渲染预览；提供 sourcePath 则复制其内容，缺省用内置默认 XML）。</summary>
     /// <param name="targetPath">目标路径（如 W:\Windows\Panther\unattend.xml）。</param>
     /// <param name="options">模式。</param>
+    /// <param name="sourcePath">unattend 源文件路径（可选；缺省用内置默认 XML）。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>步骤结果。</returns>
     public static async Task<StageStepResult> RunAsync(
         string targetPath,
         StageExecutionOptions options,
+        string? sourcePath = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
-        var xml = BuildXml();
-        var commandLine = "写入 " + targetPath;
+        var commandLine = sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
 
         if (options.DryRun)
         {
-            return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Planned, null, null, xml);
+            var preview = sourcePath is null ? BuildXml() : "复制 " + sourcePath + " 到 " + targetPath;
+            return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Planned, null, null, preview);
         }
 
         try
@@ -62,8 +64,22 @@ public static class UnattendGenerator
                 Directory.CreateDirectory(directory);
             }
 
-            await File.WriteAllTextAsync(targetPath, xml, new UTF8Encoding(false), cancellationToken)
-                .ConfigureAwait(false);
+            if (sourcePath is not null)
+            {
+                if (!File.Exists(sourcePath))
+                {
+                    return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, "unattend 源文件不存在：" + sourcePath);
+                }
+
+                File.Copy(sourcePath, targetPath, overwrite: true);
+            }
+            else
+            {
+                var xml = BuildXml();
+                await File.WriteAllTextAsync(targetPath, xml, new UTF8Encoding(false), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Executed);
         }
         catch (IOException exception)
