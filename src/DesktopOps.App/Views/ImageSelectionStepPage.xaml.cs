@@ -14,9 +14,12 @@ public sealed partial class ImageSelectionStepPage : Page
         ViewModel = new ImageSelectionStepViewModel(
             services.ImageIndexes,
             services.Wizard,
-            services.Logger);
+            services.Logger,
+            services.ServerHardware);
+        ViewModel.ServerHardwareWarningRequested += OnServerHardwareWarningRequested;
         InitializeComponent();
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     /// <summary>第 2 步显示模型。</summary>
@@ -38,6 +41,37 @@ public sealed partial class ImageSelectionStepPage : Page
 
     private void OnNextClick(object sender, RoutedEventArgs e)
     {
+        // 服务器镜像点击下一步时自动选择“数据中心版（含桌面体验）”。
+        ViewModel.SelectPreferredServerEdition();
         Frame?.Navigate(typeof(DeployTargetStepPage));
+    }
+
+    private void OnServerHardwareWarningRequested(object? sender, ServerHardwareWarning e)
+    {
+        _ = ShowServerHardwareDialogAsync(e.Message);
+    }
+
+    private async Task ShowServerHardwareDialogAsync(string message)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "服务器系统安装提示",
+            Content = message,
+            CloseButtonText = "我知道了",
+            DefaultButton = ContentDialogButton.Close
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        Unloaded -= OnUnloaded;
+        ViewModel.ServerHardwareWarningRequested -= OnServerHardwareWarningRequested;
     }
 }

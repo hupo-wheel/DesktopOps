@@ -233,7 +233,7 @@ public sealed class PeGuidedOrchestrator
 
         if (!dryRun && !runRequest.Force)
         {
-            var existingMarker = await TryFindExistingResultAsync(cancellationToken).ConfigureAwait(false);
+            var existingMarker = await TryFindExistingResultAsync(planDirectory, cancellationToken).ConfigureAwait(false);
             if (existingMarker is not null)
             {
                 return Fail(StageExitCodes.Guard,
@@ -268,10 +268,26 @@ public sealed class PeGuidedOrchestrator
             write("  probe 模式：仅渲染 dry-run 计划，零变更、不重启。");
         }
 
+        // 进度心跳与可见控制台输出（仅真实执行：写 <暂存目录>\progress.json 与 X:\DesktopOps\progress.json）。
+        var progressDirectories = new List<string>();
+        if (!dryRun)
+        {
+            if (!string.IsNullOrWhiteSpace(planDirectory))
+            {
+                progressDirectories.Add(planDirectory);
+            }
+
+            progressDirectories.Add(RamLogDirectory);
+        }
+
+        Action<StageStepResult>? stepProgress = progressDirectories.Count == 0
+            ? null
+            : step => ReportStepProgress(step, progressDirectories, jobId, write);
         var execution = new StageExecutionOptions
         {
             DryRun = dryRun,
-            AllowMutatingOperations = !dryRun
+            AllowMutatingOperations = !dryRun,
+            StepCompleted = stepProgress
         };
 
         // 共享前置挂载（链内 D02 幂等探测到已挂载会跳过；介质解析发生在链首，必须先挂）
@@ -292,6 +308,11 @@ public sealed class PeGuidedOrchestrator
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
+
+        if (!dryRun && progressDirectories.Count > 0)
+        {
+            WriteHeartbeat(progressDirectories, jobId, "preflight", "开始执行部署链", "running");
+        }
 
         StageReport? report;
         try
@@ -316,6 +337,16 @@ public sealed class PeGuidedOrchestrator
             : succeeded
                 ? (dryRun ? "dry-run 计划渲染完成（零变更）。" : "部署链执行完成。")
                 : "部署链执行失败（退出码 " + report.ExitCode.ToString(CultureInfo.InvariantCulture) + "）。";
+
+        if (!dryRun && progressDirectories.Count > 0)
+        {
+            WriteHeartbeat(
+                progressDirectories,
+                jobId,
+                "done",
+                succeeded ? "部署链完成" : "部署链结束",
+                succeeded ? "succeeded" : "failed");
+        }
 
         var outcome = new PeGuidedOutcome(
             succeeded,
@@ -762,8 +793,63 @@ public sealed class PeGuidedOrchestrator
             : "共享挂载失败（" + letter + " → " + plan.ShareUnc + "）：" + StageRunner.FailureMessage(mount);
     }
 
-    private async Task<string?> TryFindExistingResultAsync(CancellationToken cancellationToken)
+    private static void WriteHeartbeat(
+        IReadOnlyList<string> directories,
+        string? jobId,
+        string stageId,
+        string title,
+        string outcome)
     {
+        var heartbeat = new DeploymentProgressHeartbeat(
+            DeploymentProgressHeartbeat.HeartbeatKind,
+            jobId,
+            stageId,
+            title,
+            outcome,
+            DateTimeOffset.UtcNow);
+        foreach (var directory in directories)
+        {
+            DeploymentProgressStore.TryWrite(directory, heartbeat);
+        }
+    }
+
+    private static void ReportStepProgress(
+        StageStepResult step,
+        IReadOnlyList<string> directories,
+        string? jobId,
+        Action<string> write)
+    {
+        WriteHeartbeat(directories, jobId, step.StepId, step.Title, step.Outcome.ToString());
+        var outcomeText = step.Outcome switch
+        {
+            StageStepOutcome.Executed => "完成",
+            StageStepOutcome.Skipped => "跳过",
+            StageStepOutcome.Planned => "计划",
+            StageStepOutcome.NotEvaluated => "待复核",
+            StageStepOutcome.Blocked => "阻断",
+            _ => "失败"
+        };
+        write("  [" + outcomeText + "] " + step.Title + "（" + step.StepId + "）");
+    }
+
+    private async Task<string?> TryFindExistingResultAsync(string? planDirectory, CancellationToken cancellationToken)
+    {
+        // 快速路径：先查计划目录与 PE RAM 日志目录的结果文件（不依赖 PowerShell/Storage 模块，保证 PE 内也能防重入）。
+        if (!string.IsNullOrWhiteSpace(planDirectory))
+        {
+            var stagedResult = Path.Combine(planDirectory, PeGuidedPlanStore.ResultFileName);
+            if (File.Exists(stagedResult))
+            {
+                return stagedResult;
+            }
+        }
+
+        var ramResult = Path.Combine(RamLogDirectory, PeGuidedPlanStore.ResultFileName);
+        if (File.Exists(ramResult))
+        {
+            return ramResult;
+        }
+
         try
         {
             var snapshot = await new LocalDiskProbe(_runner).RunAsync(cancellationToken).ConfigureAwait(false);

@@ -1,4 +1,6 @@
+using DesktopOps.App.Services;
 using DesktopOps.Core.Settings;
+using DesktopOps.Infrastructure.Deployment;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -9,7 +11,7 @@ using Windows.UI;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>部署向导容器：按 9 个步骤导航，并显示模式切换与步骤条。</summary>
+/// <summary>部署向导容器：新手模式为四步（选系统 / 装到哪 / 用户名设置 / 确认开始）+ 高级设置折叠；专家模式保留原 9 步。</summary>
 public sealed partial class WizardPage : Page
 {
     private static readonly Type[] StepPages =
@@ -27,11 +29,17 @@ public sealed partial class WizardPage : Page
 
     private bool _initializing;
 
-    /// <summary>初始化向导并进入第 1 步。</summary>
+    /// <summary>初始化向导：恢复上次草稿并按当前模式进入对应步骤。</summary>
     public WizardPage()
     {
         InitializeComponent();
         var services = ((App)Application.Current).Services;
+        var draft = services.DeploymentDrafts.TryLoad(DeploymentDraft.DefaultJobId, out _);
+        if (draft is not null)
+        {
+            WizardDraftBinder.Apply(draft, services.Wizard);
+        }
+
         var mode = services.Settings.WizardMode;
         _initializing = true;
         ModeButtons.SelectedIndex = mode == WizardMode.Expert ? 1 : 0;
@@ -40,8 +48,35 @@ public sealed partial class WizardPage : Page
         UpdateChipVisibility(mode);
 
         WizardFrame.Navigated += OnFrameNavigated;
-        WizardFrame.Navigate(typeof(ImageSourceStepPage));
+        WizardFrame.Navigate(GetEntryPage(mode, services.Wizard));
     }
+
+    private static Type GetEntryPage(WizardMode mode, WizardSession session)
+    {
+        if (mode == WizardMode.Expert)
+        {
+            return typeof(ImageSourceStepPage);
+        }
+
+        if (session.AcquiredImage is null)
+        {
+            return typeof(ImageSourceStepPage);
+        }
+
+        if (session.SelectedIndex is null)
+        {
+            return typeof(ImageSelectionStepPage);
+        }
+
+        return session.DeployTarget.IsReady ? typeof(NoviceAccountPage) : typeof(DeployTargetStepPage);
+    }
+
+    private static bool IsNoviceFlowPage(Type page)
+        => page == typeof(ImageSourceStepPage)
+            || page == typeof(ImageSelectionStepPage)
+            || page == typeof(DeployTargetStepPage)
+            || page == typeof(NoviceAccountPage)
+            || page == typeof(NoviceConfirmPage);
 
     private void OnModeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -61,25 +96,43 @@ public sealed partial class WizardPage : Page
         services.Settings.WizardMode = mode;
         UpdateChipVisibility(mode);
         var current = WizardFrame.Content?.GetType();
-        if (current == typeof(DomainJoinStepPage) || current == typeof(NetworkConfigStepPage))
+        if (mode == WizardMode.Novice)
+        {
+            // 专家页切回新手：若当前不在四步流程内（如账户/审阅页），回到新手入口。
+            if (current is null || !IsNoviceFlowPage(current))
+            {
+                WizardFrame.Navigate(GetEntryPage(mode, services.Wizard));
+            }
+        }
+        else if (current is null || current == typeof(NoviceAccountPage) || current == typeof(NoviceConfirmPage))
+        {
+            WizardFrame.Navigate(typeof(ImageSourceStepPage));
+        }
+        else if (current == typeof(DomainJoinStepPage) || current == typeof(NetworkConfigStepPage))
         {
             WizardFrame.Navigate(current);
         }
     }
 
-    /// <summary>按向导模式切换步骤条的显隐：新手模式精简为“镜像/目标/确认执行”三步。</summary>
+    /// <summary>按向导模式切换步骤条：新手四步 + 高级设置；专家九步全显。</summary>
     /// <param name="mode">向导模式。</param>
     private void UpdateChipVisibility(WizardMode mode)
     {
         var novice = mode == WizardMode.Novice;
-        // 新手模式隐藏：选择映像(2)、账户(4)、设备名(5)、公司域(6)、网络(7)、系统优化(8)。
-        StepChip2.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        StepChip4.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        StepChip5.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        StepChip6.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        StepChip7.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        StepChip8.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
-        // “高级设置”菜单仅新手模式可见（专家模式已平铺全部步骤）。
+        Button[] expertChips =
+        [
+            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5,
+            StepChip6, StepChip7, StepChip8, StepChip9
+        ];
+        foreach (var chip in expertChips)
+        {
+            chip.Visibility = novice ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        NoviceChip1.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
+        NoviceChip2.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
+        NoviceChip3.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
+        NoviceChip4.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
         AdvancedChip.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -92,6 +145,7 @@ public sealed partial class WizardPage : Page
         flyout.Items.Add(CreateAdvancedNavItem("公司域", typeof(DomainJoinStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("网络", typeof(NetworkConfigStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("系统优化", typeof(OptimizationStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("生成与审阅（导出配置包）", typeof(ReviewExportPage)));
         flyout.ShowAt((FrameworkElement)sender);
     }
 
@@ -120,34 +174,100 @@ public sealed partial class WizardPage : Page
         }
     }
 
-    private void OnFrameNavigated(object sender, NavigationEventArgs e)
+    private void OnNoviceChipClick(object sender, RoutedEventArgs e)
     {
-        var index = Array.IndexOf(StepPages, e.SourcePageType);
-        if (index < 0)
+        if (sender is not FrameworkElement { Tag: string tag })
         {
             return;
         }
 
-        // 新手模式：选择映像(索引 1) 合并进“镜像来源”(索引 0)，共用同一个 chip 高亮。
-        var novice = ((App)Application.Current).Services.Settings.WizardMode == WizardMode.Novice;
-        var highlightIndex = novice && index == 1 ? 0 : index;
+        var services = ((App)Application.Current).Services;
+        Type? target = tag switch
+        {
+            "1" => services.Wizard.AcquiredImage is null ? typeof(ImageSourceStepPage) : typeof(ImageSelectionStepPage),
+            "2" => typeof(DeployTargetStepPage),
+            "3" => typeof(NoviceAccountPage),
+            "4" => typeof(NoviceConfirmPage),
+            _ => null
+        };
+        if (target is not null && WizardFrame.Content?.GetType() != target)
+        {
+            WizardFrame.Navigate(target);
+        }
+    }
 
-        Button[] chips =
+    private void OnFrameNavigated(object sender, NavigationEventArgs e)
+    {
+        var services = ((App)Application.Current).Services;
+        PersistDraft(services);
+
+        var novice = services.Settings.WizardMode == WizardMode.Novice;
+        var page = e.SourcePageType;
+        Button[] expertChips =
         [
             StepChip1, StepChip2, StepChip3, StepChip4, StepChip5,
             StepChip6, StepChip7, StepChip8, StepChip9
         ];
+        Button[] noviceChips = [NoviceChip1, NoviceChip2, NoviceChip3, NoviceChip4];
+
+        var expertHighlight = -1;
+        if (!novice)
+        {
+            expertHighlight = Array.IndexOf(StepPages, page);
+        }
+
+        var noviceHighlight = -1;
+        if (novice)
+        {
+            if (page == typeof(ImageSourceStepPage) || page == typeof(ImageSelectionStepPage))
+            {
+                noviceHighlight = 0;
+            }
+            else if (page == typeof(DeployTargetStepPage))
+            {
+                noviceHighlight = 1;
+            }
+            else if (page == typeof(NoviceAccountPage))
+            {
+                noviceHighlight = 2;
+            }
+            else if (page == typeof(NoviceConfirmPage))
+            {
+                noviceHighlight = 3;
+            }
+        }
+
         var selectedBrush = SwitcherProbe.Background is Brush probe
             ? probe
             : new SolidColorBrush(ActualTheme == ElementTheme.Dark
                 ? Color.FromArgb(0xFF, 0x45, 0x45, 0x45)
                 : Colors.White);
         var transparentBrush = new SolidColorBrush(Colors.Transparent);
+        ApplyHighlight(expertChips, expertHighlight, selectedBrush, transparentBrush);
+        ApplyHighlight(noviceChips, noviceHighlight, selectedBrush, transparentBrush);
+    }
+
+    private static void ApplyHighlight(Button[] chips, int highlightIndex, Brush selectedBrush, Brush transparentBrush)
+    {
         for (var i = 0; i < chips.Length; i++)
         {
             var isSelected = i == highlightIndex;
             chips[i].Background = isSelected ? selectedBrush : transparentBrush;
             chips[i].FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+    }
+
+    private static void PersistDraft(AppServices services)
+    {
+        try
+        {
+            var baseline = services.DeploymentDrafts.TryLoad(DeploymentDraft.DefaultJobId, out _)
+                ?? DeploymentDraft.CreateDefault();
+            var draft = WizardDraftBinder.Capture(services.Wizard, baseline);
+            services.DeploymentDrafts.Save(draft);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
         }
     }
 }

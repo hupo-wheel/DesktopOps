@@ -6,6 +6,7 @@ using DesktopOps.App.Services;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Dism;
+using DesktopOps.Infrastructure.Images;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,6 +18,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     private readonly IImageIndexService _indexService;
     private readonly WizardSession _session;
     private readonly IStructuredLogger? _logger;
+    private readonly ServerHardwareProbe? _hardwareProbe;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
@@ -44,16 +46,19 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <param name="indexService">镜像索引服务。</param>
     /// <param name="session">向导共享状态。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
+    /// <param name="hardwareProbe">本机硬件平台探针（可选；用于服务器镜像的平台复核）。</param>
     public ImageSelectionStepViewModel(
         IImageIndexService indexService,
         WizardSession session,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        ServerHardwareProbe? hardwareProbe = null)
     {
         ArgumentNullException.ThrowIfNull(indexService);
         ArgumentNullException.ThrowIfNull(session);
         _indexService = indexService;
         _session = session;
         _logger = logger;
+        _hardwareProbe = hardwareProbe;
         StatusMessage = string.Empty;
         StatusSeverity = InfoBarSeverity.Informational;
         SelectionSummary = "尚未选择映像索引。";
@@ -62,6 +67,9 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
 
     /// <summary>索引列表。</summary>
     public ObservableCollection<ImageIndexItemViewModel> Indexes { get; } = [];
+
+    /// <summary>当前镜像是否为 Windows Server（决定自动选择数据中心版与平台复核）。</summary>
+    public bool IsServerImage { get; private set; }
 
     /// <summary>缓存镜像摘要。</summary>
     public string ImageSummary
@@ -105,6 +113,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         Indexes.Clear();
         SelectedIndex = null;
         _session.SelectedIndex = null;
+        IsServerImage = false;
         IndexCountText = "正在读取…";
         OnPropertyChanged(nameof(EmptyVisibility));
 
@@ -134,8 +143,33 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
 
             if (Indexes.Count > 0)
             {
-                SelectedIndex = Indexes[0];
-                SetStatus(InfoBarSeverity.Success, "索引读取完成；请选择要安装的映像。");
+                IsServerImage = _session.ImageOs?.IsServer == true
+                    || ServerImageDetector.ContainsServerImage(Indexes.Select(item => item.Info));
+                if (IsServerImage)
+                {
+                    var preferred = ServerImageDetector.SelectDatacenterDesktop(Indexes.Select(item => item.Info));
+                    if (preferred is not null)
+                    {
+                        SelectedIndex = Indexes.First(item => item.Info.Index == preferred.Index);
+                        SetStatus(
+                            InfoBarSeverity.Informational,
+                            "检测到 Windows Server 镜像，已自动选择“数据中心版（含桌面体验）”；点击下一步继续。");
+                    }
+                    else
+                    {
+                        SelectedIndex = Indexes[0];
+                        SetStatus(
+                            InfoBarSeverity.Warning,
+                            "检测到 Windows Server 镜像，但未找到“数据中心版（桌面体验）”版本，请手动选择要安装的版本。");
+                    }
+
+                    await CheckServerHardwareAsync(image).ConfigureAwait(true);
+                }
+                else
+                {
+                    SelectedIndex = Indexes[0];
+                    SetStatus(InfoBarSeverity.Success, "索引读取完成；请选择要安装的映像。");
+                }
             }
             else
             {
@@ -192,6 +226,59 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
                 value.Info.Name);
     }
 
+    /// <summary>服务器镜像点击“下一步”时确保选中“数据中心版（含桌面体验）”。</summary>
+    public void SelectPreferredServerEdition()
+    {
+        if (!IsServerImage || Indexes.Count == 0)
+        {
+            return;
+        }
+
+        var preferred = ServerImageDetector.SelectDatacenterDesktop(Indexes.Select(item => item.Info));
+        if (preferred is null)
+        {
+            return;
+        }
+
+        var match = Indexes.FirstOrDefault(item => item.Info.Index == preferred.Index);
+        if (match is not null && !ReferenceEquals(SelectedIndex, match))
+        {
+            SelectedIndex = match;
+        }
+    }
+
+    /// <summary>服务器镜像 + 非服务器平台（且非虚拟机）时请求页面弹窗。</summary>
+    private async Task CheckServerHardwareAsync(CachedImage image)
+    {
+        if (_hardwareProbe is null
+            || string.Equals(_session.ServerHardwareWarningSha256, image.Sha256, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        HardwarePlatformInfo? platform = null;
+        try
+        {
+            platform = await _hardwareProbe.TryGetAsync().ConfigureAwait(true);
+        }
+        catch (Exception exception) when (
+            exception is System.ComponentModel.Win32Exception or IOException)
+        {
+        }
+
+        // 同一镜像只处理一次：虚拟机或服务器平台不提示；探测失败按“普通电脑”提示（保守）。
+        _session.ServerHardwareWarningSha256 = image.Sha256;
+        if (platform is not null && (platform.IsVirtualMachine || platform.IsServerPlatform))
+        {
+            return;
+        }
+
+        ServerHardwareWarningRequested?.Invoke(this, new ServerHardwareWarning(ServerHardwareWarning.DefaultMessage));
+    }
+
+    /// <summary>服务器镜像 + 非服务器平台时请求页面弹窗。</summary>
+    public event EventHandler<ServerHardwareWarning>? ServerHardwareWarningRequested;
+
     private void SetStatus(InfoBarSeverity severity, string message)
     {
         StatusSeverity = severity;
@@ -202,4 +289,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         => _logger?.LogAsync(
             LogEntry.Create(LogLevel.Error, "wizard.image_selection.failed", properties: null, exception: message),
             CancellationToken.None) ?? Task.CompletedTask;
+}
+
+/// <summary>服务器镜像 + 非服务器平台的提示事件参数。</summary>
+/// <param name="Message">提示文本。</param>
+public sealed record ServerHardwareWarning(string Message)
+{
+    /// <summary>默认提示文本。</summary>
+    public const string DefaultMessage = "您正在为一台普通电脑安装服务器系统，可能适配该平台的驱动不可用，请谨慎选择安装。";
 }

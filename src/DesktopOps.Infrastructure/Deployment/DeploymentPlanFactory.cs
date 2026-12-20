@@ -66,7 +66,7 @@ public static class DeploymentPlanFactory
             Authorization = input.Authorization,
             Boot = input.Boot,
             Cleanup = input.Cleanup,
-            Progress = input.Progress
+            Progress = input.Progress ?? DeploymentProgressDefaults.CreateDefault()
         };
 
         // 未显式提供哈希时按计划内容自动计算（授权绑定与 PE 侧防篡改复核用）。

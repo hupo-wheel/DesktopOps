@@ -1,6 +1,12 @@
+using System.Globalization;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Paths;
 using DesktopOps.Infrastructure.Pe;
@@ -88,6 +94,25 @@ public sealed record DeploymentPrepareResult(
     DeploymentPlan? Plan,
     IReadOnlyList<string> Errors);
 
+/// <summary>执行中心状态快照（四态 + 回读结果 + 报告文本）。</summary>
+/// <param name="State">四态。</param>
+/// <param name="Job">最近的作业（可空）。</param>
+/// <param name="StagingDirectory">暂存目录。</param>
+/// <param name="HasResult">是否回读到 deploy-result.json。</param>
+/// <param name="ResultSucceeded">结果是否成功。</param>
+/// <param name="ResultSummary">结果摘要。</param>
+/// <param name="LastProgress">最近一次 PE 进度心跳文本（可空）。</param>
+/// <param name="ReportText">「重装报告」对话框全文。</param>
+public sealed record DeploymentCenterSnapshot(
+    DeploymentCenterState State,
+    DeploymentJob? Job,
+    string? StagingDirectory,
+    bool HasResult,
+    bool ResultSucceeded,
+    string? ResultSummary,
+    string? LastProgress,
+    string ReportText);
+
 /// <summary>执行中心 → PE 引导部署：计划生成（prepare）与一次性 PE 引导注册/卸载/状态。</summary>
 public sealed class PeDeployService
 {
@@ -97,6 +122,8 @@ public sealed class PeDeployService
     private readonly IFirpeInjector _injector;
     private readonly IStructuredLogger _logger;
     private readonly DeploymentJobCoordinator _jobs;
+    private readonly DeploymentDraftStore _drafts;
+    private readonly DeploymentMediaStager _mediaStager;
     private readonly SettingsService? _settings;
     private string? _currentJobId;
     private string? _currentPlanFile;
@@ -108,13 +135,15 @@ public sealed class PeDeployService
     /// <param name="injector">FirPE 载体注入编排（探测/注入/回滚）。</param>
     /// <param name="logger">结构化日志。</param>
     /// <param name="settings">设置服务（读取向导模式，决定授权来源；可选）。</param>
+    /// <param name="isoMounter">ISO 只读挂载器（安装介质落位时从 ISO 提取 install 映像；可选）。</param>
     public PeDeployService(
         WizardSession session,
         DesktopOpsPaths paths,
         IProcessRunner runner,
         IFirpeInjector injector,
         IStructuredLogger logger,
-        SettingsService? settings = null)
+        SettingsService? settings = null,
+        IIsoMounter? isoMounter = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -127,7 +156,9 @@ public sealed class PeDeployService
         _injector = injector;
         _logger = logger;
         _jobs = new DeploymentJobCoordinator(_paths.JobsDirectory);
+        _drafts = new DeploymentDraftStore(_paths.JobsDirectory);
         _settings = settings;
+        _mediaStager = new DeploymentMediaStager(isoMounter);
     }
 
     /// <summary>引导工件目录（计划/报告/状态）。</summary>
@@ -241,10 +272,12 @@ public sealed class PeDeployService
 
     /// <summary>生成 v2 闭环部署计划（写真实 unattend + deploy-plan.json v2；不触碰磁盘与 BCD）。</summary>
     /// <param name="options">生成选项。</param>
+    /// <param name="progress">阶段文本回调（可选；用于界面显示介质落位进度）。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>生成结果。</returns>
     public async Task<DeploymentPrepareResult> PrepareDeploymentAsync(
         PeDeployPlanOptions options,
+        IProgress<string>? progress = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -259,6 +292,24 @@ public sealed class PeDeployService
             return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
         }
 
+        // 闭环默认 auto：确认串留空时按当前四要素自动生成并固化进计划（计划哈希 + 人工授权负责绑定）。
+        planInput = PeGuidedPlanFactory.WithAutoTokens(planInput);
+
+        // 介质落位：把 install 映像放到非目标分区的 DesktopOpsMedia\sources\（格式化目标分区后 PE 仍可读取）。
+        MediaStageResult? mediaStage = null;
+        if (options.Mode != PeGuidedMode.Probe)
+        {
+            progress?.Report("正在准备安装介质（落位到非目标分区）…");
+            var staged = await StageMediaAsync(progress, cancellationToken).ConfigureAwait(false);
+            if (!staged.Succeeded)
+            {
+                return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, staged.Errors);
+            }
+
+            mediaStage = staged;
+            progress?.Report("安装介质已就绪：" + staged.MediaRoot + (staged.Reused ? "（复用已有）" : "（已复制）"));
+        }
+
         var unattendContent = _session.LastGeneratedXml;
         var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         var stagingDirectory = Path.GetFullPath(options.StagingDirectory.Trim());
@@ -266,7 +317,7 @@ public sealed class PeDeployService
         {
             Base = planInput,
             JobId = jobId,
-            Image = BuildImageNode(),
+            Image = BuildImageNode(mediaStage),
             Unattend = unattendContent is null
                 ? null
                 : new DeploymentUnattend("unattend.xml", null, HasSecrets: true),
@@ -301,6 +352,8 @@ public sealed class PeDeployService
             {
                 // 作业状态记录失败不阻断计划生成（计划文件已落盘）。
             }
+
+            PersistJobDraft(jobId, options);
         }
 
         return new DeploymentPrepareResult(
@@ -315,7 +368,7 @@ public sealed class PeDeployService
     private const string DefaultBootDescription = "DesktopOps PE 部署";
     private const string DefaultHookStage = "onBootFinished";
 
-    private DeploymentImage? BuildImageNode()
+    private DeploymentImage? BuildImageNode(MediaStageResult? mediaStage)
     {
         var image = _session.AcquiredImage;
         var index = _session.SelectedIndex;
@@ -329,14 +382,43 @@ public sealed class PeDeployService
             : image.FileName.EndsWith(".wim", StringComparison.OrdinalIgnoreCase)
                 ? ImageSourceFormat.Wim
                 : ImageSourceFormat.Iso;
-        return new DeploymentImage(
-            image.FileName,
-            format,
-            IsSha256Hex(image.Sha256) ? image.Sha256 : null,
-            image.SizeBytes,
-            "media",
-            "sources\\install.wim",
-            null);
+        var sha = IsSha256Hex(image.Sha256) ? image.Sha256 : null;
+        var mediaRelative = string.IsNullOrWhiteSpace(mediaStage?.MediaRoot) ? "media" : mediaStage!.MediaRoot;
+        var wimRelative = string.IsNullOrWhiteSpace(mediaStage?.InstallRelativePath)
+            ? "sources\\install.wim"
+            : mediaStage!.InstallRelativePath;
+
+        // WIM/ESD 源落位后内容不变（WimSha256 即缓存文件哈希）；ISO 源从光盘解出，内容哈希未知。
+        var wimSha = format != ImageSourceFormat.Iso ? sha : null;
+        return new DeploymentImage(image.FileName, format, sha, image.SizeBytes, mediaRelative, wimRelative, wimSha);
+    }
+
+    private async Task<MediaStageResult> StageMediaAsync(IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        var image = _session.AcquiredImage;
+        if (image is null)
+        {
+            return new MediaStageResult(false, string.Empty, string.Empty, null, 0, false, ["尚未获取镜像：无法落位安装介质。"]);
+        }
+
+        string? driveRoot;
+        try
+        {
+            driveRoot = ResolveTarget().DriveRoot;
+        }
+        catch (InvalidOperationException exception)
+        {
+            return new MediaStageResult(false, string.Empty, string.Empty, null, 0, false, [exception.Message]);
+        }
+
+        if (string.IsNullOrWhiteSpace(driveRoot))
+        {
+            return new MediaStageResult(false, string.Empty, string.Empty, null, 0, false,
+                ["无法确定目标分区盘符：无法为安装介质选择非目标分区。"]);
+        }
+
+        return await _mediaStager.StageAsync(new MediaStageRequest(image.FilePath, driveRoot), progress, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private static DeploymentPeCarrier? BuildPeCarrierNode(PeDeployPlanOptions options)
@@ -599,12 +681,509 @@ public sealed class PeDeployService
     /// <param name="apply">是否真实执行。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>操作结果。</returns>
-    public Task<PeBootOutcome> UnregisterBootAsync(
+    public async Task<PeBootOutcome> UnregisterBootAsync(
         bool apply,
         CancellationToken cancellationToken = default)
-        => CreateBootOrchestrator().UnregisterAsync(
+    {
+        var outcome = await CreateBootOrchestrator().UnregisterAsync(
             new PeBootUnregisterRequest(_paths.PeBootDirectory, apply),
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        if (apply && outcome.Succeeded)
+        {
+            // 取消引导后作业回到“已就绪未注册”（BootRegistered → Staged 为合法回退）。
+            AdvanceCurrentJob(DeploymentJobState.Staged);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>读取当前活动草稿（jobs\draft\draft.json；无草稿时返回默认草稿）。</summary>
+    /// <returns>草稿。</returns>
+    public DeploymentDraft LoadDraft()
+        => _drafts.TryLoad(DeploymentDraft.DefaultJobId, out _) ?? DeploymentDraft.CreateDefault();
+
+    /// <summary>保存部署草稿（失败不抛出，避免打断界面操作）。</summary>
+    /// <param name="draft">草稿。</param>
+    public void SaveDraft(DeploymentDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        try
+        {
+            _drafts.Save(draft);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
+    }
+
+    /// <summary>读取执行中心状态快照（作业状态机 + 引导状态 + deploy-result.json 回读）。</summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>状态快照。</returns>
+    public async Task<DeploymentCenterSnapshot> GetCenterSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        var job = _jobs.FindLatest(out _);
+        var staging = ResolveJobStaging(job) ?? PeBootOrchestrator.DefaultStagingDirectory;
+        var result = ReadStagedResult(staging);
+        var bootPending = false;
+        try
+        {
+            var status = await GetBootStatusAsync(cancellationToken).ConfigureAwait(false);
+            bootPending = !string.IsNullOrWhiteSpace(status.PendingBootSequence);
+        }
+        catch (Exception exception) when (
+            exception is BcdException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+        }
+
+        var state = DeploymentCenterStateResolver.Resolve(
+            new DeploymentCenterFacts(job, bootPending, result.Exists, result.Succeeded));
+        var progress = DeploymentProgressStore.TryLoad(staging, out _);
+        var lastProgress = progress is null
+            ? null
+            : progress.Title + "（" + progress.StageId + "，" + progress.Outcome + "）";
+        var evidenceText = ReadFirstBootEvidence();
+        return new DeploymentCenterSnapshot(
+            state,
+            job,
+            staging,
+            result.Exists,
+            result.Succeeded,
+            result.Summary,
+            lastProgress,
+            BuildReportText(state, job, staging, result, evidenceText, lastProgress));
+    }
+
+    /// <summary>请求立即重启进入自动安装环境（调用方必须先经人工确认）。</summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>是否成功发起重启与失败说明。</returns>
+    public async Task<(bool Succeeded, string? Error)> RebootForInstallAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _runner.RunAsync(new ProcessRequest
+            {
+                FileName = "shutdown.exe",
+                Arguments = ["/r", "/t", "5", "/c", "DesktopOps: 重启进入自动安装环境"],
+                Timeout = TimeSpan.FromSeconds(30)
+            }, cancellationToken).ConfigureAwait(false);
+            return result.Succeeded
+                ? (true, null)
+                : (false, "重启命令返回退出码 " + result.ExitCode.ToString(CultureInfo.InvariantCulture) + "。");
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            return (false, exception.Message);
+        }
+    }
+
+    /// <summary>只读预检：采集当前事实并交由 DeploymentPreflightEvaluator 评估（不产生任何写操作）。</summary>
+    /// <param name="carrierPath">FirPE 载体路径（界面当前值）。</param>
+    /// <param name="stagingDirectory">暂存目录（界面当前值）。</param>
+    /// <param name="bootConflict">是否已知存在引导配置冲突。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>预检结果列表。</returns>
+    public async Task<IReadOnlyList<PreflightCheck>> EvaluatePreflightAsync(
+        string? carrierPath,
+        string stagingDirectory,
+        bool bootConflict = false,
+        CancellationToken cancellationToken = default)
+    {
+        var image = _session.AcquiredImage;
+        var target = DescribeTarget();
+        var carrier = carrierPath?.Trim().Trim('"') ?? string.Empty;
+        var carrierProvided = carrier.Length > 0;
+        var carrierExists = false;
+        if (carrierProvided)
+        {
+            try
+            {
+                carrierExists = File.Exists(carrier) || Directory.Exists(carrier);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+            }
+        }
+
+        var stagingProvided = !string.IsNullOrWhiteSpace(stagingDirectory);
+        var stagingOnSystem = false;
+        if (stagingProvided)
+        {
+            try
+            {
+                var root = Path.GetPathRoot(Path.GetFullPath(stagingDirectory.Trim()));
+                var systemRoot = Path.GetPathRoot(Environment.SystemDirectory);
+                stagingOnSystem = root is not null && string.Equals(root, systemRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+            }
+        }
+
+        var bootPending = false;
+        try
+        {
+            var status = await GetBootStatusAsync(cancellationToken).ConfigureAwait(false);
+            bootPending = !string.IsNullOrWhiteSpace(status.PendingBootSequence);
+        }
+        catch (Exception exception) when (
+            exception is BcdException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+        }
+
+        var job = _jobs.FindLatest(out _);
+        var staging = ResolveJobStaging(job) ?? PeBootOrchestrator.DefaultStagingDirectory;
+        var hasResult = ReadStagedResult(staging).Exists
+            || File.Exists(Path.Combine(PeBootOrchestrator.DefaultStagingDirectory, PeGuidedPlanStore.ResultFileName));
+
+        var facts = new DeploymentPreflightFacts
+        {
+            IsElevated = IsCurrentProcessElevated(),
+            OsBuildNumber = Environment.OSVersion.Version.Build,
+            ImageAcquired = image is not null,
+            ImageSha256Valid = image is { Sha256.Length: 64 } && image.Sha256.All(char.IsAsciiHexDigit),
+            TargetReady = target.Ready,
+            TargetMessage = target.Message,
+            CarrierPathProvided = carrierProvided,
+            CarrierPathExists = carrierExists,
+            StagingDirectoryProvided = stagingProvided,
+            StagingOnSystemDrive = stagingOnSystem,
+            PendingBootSequence = bootPending,
+            BootConflict = bootConflict,
+            ExistingResultMarker = hasResult
+        };
+        return DeploymentPreflightEvaluator.Evaluate(facts);
+    }
+
+    private void PersistJobDraft(string jobId, PeDeployPlanOptions options)
+    {
+        try
+        {
+            var baseline = _drafts.TryLoadLatest(out _) ?? DeploymentDraft.CreateDefault(jobId);
+            var draft = WizardDraftBinder.Capture(_session, baseline);
+            draft.JobId = jobId;
+            draft.StagingDirectory = options.StagingDirectory.Trim();
+            if (!string.IsNullOrWhiteSpace(options.Description))
+            {
+                draft.Description = options.Description.Trim();
+            }
+
+            draft.CarrierKindIndex = (int)(options.CarrierKind ?? FirpeCarrierKind.Directory);
+            draft.InjectedWimPath = options.WimPath;
+            draft.InjectedSdiPath = options.SdiPath;
+            draft.ModeIndex = options.Mode switch
+            {
+                PeGuidedMode.Probe => 1,
+                PeGuidedMode.Auto => 2,
+                _ => 0
+            };
+            draft.RebootOnSuccess = options.RebootOnSuccess;
+            draft.EmitFirstBootEvidence = options.EmitFirstBootEvidence;
+            draft.ConfirmToken = options.ConfirmToken ?? string.Empty;
+            draft.BcdToken = options.BcdToken ?? string.Empty;
+            _drafts.Save(draft);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
+    }
+
+    private static string? ResolveJobStaging(DeploymentJob? job)
+        => !string.IsNullOrWhiteSpace(job?.PlanPath) ? Path.GetDirectoryName(job!.PlanPath) : null;
+
+    /// <summary>从 deploy-result.json 回读的完整结果（含退出码、错误列表与逐步状态）。</summary>
+    private sealed record StagedResultDetail(
+        bool Exists,
+        bool Succeeded,
+        int? ExitCode,
+        string? Summary,
+        IReadOnlyList<string> Errors,
+        IReadOnlyList<ResultStepLine> Steps);
+
+    private sealed record ResultStepLine(string StepId, string Title, string Outcome);
+
+    private static StagedResultDetail ReadStagedResult(string? stagingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(stagingDirectory))
+        {
+            return EmptyResult;
+        }
+
+        var path = Path.Combine(stagingDirectory, PeGuidedPlanStore.ResultFileName);
+        if (!File.Exists(path))
+        {
+            return EmptyResult;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            var succeeded = root.TryGetProperty("succeeded", out var okElement)
+                && okElement.ValueKind == JsonValueKind.True;
+            var summary = JsonString(root, "summary");
+            var exitCode = root.TryGetProperty("exitCode", out var codeElement)
+                && codeElement.ValueKind == JsonValueKind.Number
+                ? (int?)codeElement.GetInt32()
+                : null;
+            var errors = JsonStringArray(root, "errors");
+            var steps = new List<ResultStepLine>();
+            if (root.TryGetProperty("report", out var reportElement)
+                && reportElement.ValueKind == JsonValueKind.Object
+                && reportElement.TryGetProperty("steps", out var stepsElement)
+                && stepsElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var step in stepsElement.EnumerateArray())
+                {
+                    steps.Add(new ResultStepLine(
+                        JsonString(step, "stepId") ?? string.Empty,
+                        JsonString(step, "title") ?? string.Empty,
+                        JsonString(step, "outcome") ?? string.Empty));
+                }
+            }
+
+            return new StagedResultDetail(true, succeeded, exitCode, summary, errors, steps);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return EmptyResult;
+        }
+    }
+
+    private static readonly StagedResultDetail EmptyResult = new(false, false, null, null, [], []);
+
+    /// <summary>读取上次安装留下的首登证据（firstboot-ok.txt）与自清理报告（cleanup-report.json）。</summary>
+    /// <returns>面向用户的证据文本；未找到时返回 null。</returns>
+    private static string? ReadFirstBootEvidence()
+    {
+        string directory;
+        try
+        {
+            var commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            directory = string.IsNullOrWhiteSpace(commonAppData)
+                ? @"C:\ProgramData\DesktopOps"
+                : Path.Combine(commonAppData, "DesktopOps");
+        }
+        catch (Exception exception) when (exception is ArgumentException or PlatformNotSupportedException)
+        {
+            directory = @"C:\ProgramData\DesktopOps";
+        }
+
+        try
+        {
+            var markerPath = Path.Combine(directory, FirstLogonScriptBuilder.EvidenceFileName);
+            var reportPath = Path.Combine(directory, FirstLogonScriptBuilder.CleanupReportFileName);
+            var markerFound = File.Exists(markerPath);
+            string? reportText = null;
+            if (File.Exists(reportPath))
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(reportPath));
+                var root = document.RootElement;
+                var task = JsonString(root, "task") ?? FirstLogonScriptBuilder.TaskName;
+                var jobId = JsonString(root, "jobId");
+                var completed = JsonString(root, "completedAtUtc");
+                var evidence = JsonString(root, "evidence");
+
+                var builder = new StringBuilder();
+                builder.Append("任务 " + task);
+                if (!string.IsNullOrWhiteSpace(jobId))
+                {
+                    builder.Append("（作业 " + jobId + "）");
+                }
+
+                builder.Append("；完成时间（UTC）" + (completed ?? "未知"));
+                builder.Append("；首登证据 " + (evidence ?? "未知"));
+                if (root.TryGetProperty("actions", out var actionsElement)
+                    && actionsElement.ValueKind == JsonValueKind.Array)
+                {
+                    var parts = new List<string>();
+                    foreach (var action in actionsElement.EnumerateArray())
+                    {
+                        parts.Add(JsonString(action, "id") + "：" + JsonString(action, "status"));
+                    }
+
+                    if (parts.Count > 0)
+                    {
+                        builder.Append("；清理 " + string.Join("、", parts));
+                    }
+                }
+
+                reportText = builder.ToString();
+            }
+
+            if (!markerFound && reportText is null)
+            {
+                return null;
+            }
+
+            return (markerFound ? "首登证据：已到达桌面（firstboot-ok）。" : string.Empty)
+                + (reportText is null ? string.Empty : " 自清理报告：" + reportText);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? JsonString(JsonElement element, string property)
+        => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static List<string> JsonStringArray(JsonElement element, string property)
+    {
+        if (!element.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var items = new List<string>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                items.Add(item.GetString()!);
+            }
+        }
+
+        return items;
+    }
+
+    private static string? DescribeStagingSpace(string? stagingDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(stagingDirectory))
+        {
+            return null;
+        }
+
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(stagingDirectory.Trim()));
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return null;
+            }
+
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady)
+            {
+                return null;
+            }
+
+            return (drive.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0).ToString("0.0", CultureInfo.CurrentCulture) + " GB 可用";
+        }
+        catch (Exception exception) when (
+            exception is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static string BuildReportText(
+        DeploymentCenterState state,
+        DeploymentJob? job,
+        string? staging,
+        StagedResultDetail result,
+        string? evidenceText,
+        string? lastProgress)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("状态：" + state switch
+        {
+            DeploymentCenterState.Draft => "尚未开始准备",
+            DeploymentCenterState.Prepared => "安装文件已准备好，尚未设置开机启动项",
+            DeploymentCenterState.BootRegistered => "已设置开机启动项，等待重启安装",
+            DeploymentCenterState.Completed => "安装已完成",
+            _ => "安装未完成"
+        });
+        if (job is not null)
+        {
+            builder.AppendLine("作业：" + job.JobId + "（" + job.State + "）");
+            builder.AppendLine("更新时间（本地）：" + job.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture));
+        }
+
+        if (!string.IsNullOrWhiteSpace(staging))
+        {
+            var space = DescribeStagingSpace(staging);
+            builder.AppendLine("安装文件目录：" + staging + (space is null ? string.Empty : "（" + space + "）"));
+        }
+
+        if (result.Exists)
+        {
+            builder.AppendLine("安装结果：已读到结果文件（" + (result.Succeeded ? "成功" : "失败")
+                + (result.ExitCode is int code ? "，退出码 " + code.ToString(CultureInfo.InvariantCulture) : string.Empty) + "）");
+            if (!string.IsNullOrWhiteSpace(result.Summary))
+            {
+                builder.AppendLine("结果摘要：" + result.Summary);
+            }
+
+            if (result.Steps.Count > 0)
+            {
+                builder.AppendLine("执行步骤：");
+                foreach (var step in result.Steps)
+                {
+                    builder.AppendLine("  · [" + TranslateOutcome(step.Outcome) + "] " + step.Title + "（" + step.StepId + "）");
+                }
+            }
+
+            if (result.Errors.Count > 0)
+            {
+                builder.AppendLine("错误：");
+                foreach (var error in result.Errors)
+                {
+                    builder.AppendLine("  - " + error);
+                }
+            }
+        }
+        else
+        {
+            builder.AppendLine("安装结果：尚未读到安装结果文件");
+        }
+
+        if (!string.IsNullOrWhiteSpace(lastProgress))
+        {
+            builder.AppendLine("最近进度：" + lastProgress);
+        }
+
+        if (!string.IsNullOrWhiteSpace(evidenceText))
+        {
+            builder.AppendLine("首次启动证据：" + evidenceText);
+        }
+
+        if (state == DeploymentCenterState.BootRegistered)
+        {
+            builder.AppendLine("说明：若已重启但仍回到当前系统，开机启动项可能已失效，请取消本次引导后重新开始。");
+        }
+        else if (state == DeploymentCenterState.Failed)
+        {
+            builder.AppendLine("说明：电脑没有完成安装。可以点击“重试安装”重新准备；若多次失败，请打开日志查看原因。");
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static string TranslateOutcome(string? outcome) => outcome switch
+    {
+        "executed" => "已执行",
+        "skipped" => "跳过",
+        "planned" => "计划",
+        "notEvaluated" => "待复核",
+        "blocked" => "阻断",
+        "failed" => "失败",
+        _ => outcome ?? "未知"
+    };
+
+    private static bool IsCurrentProcessElevated()
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private PeBootOrchestrator CreateBootOrchestrator()
         => new(new BcdService(_runner, _logger), _logger);
@@ -628,6 +1207,9 @@ public sealed class PeDeployService
             ?? throw new InvalidOperationException("所选 Windows 分区不在探测快照中：请回到第 3 步重新选择。");
         var volume = DeployTargetPlanner.VolumeForPartition(snapshot, partition);
         var sizeBytes = partition.Size ?? volume?.Size ?? 0;
+        var driveRoot = !string.IsNullOrWhiteSpace(volume?.DriveLetter)
+            ? volume!.DriveLetter!.TrimEnd(':') + ":"
+            : volume?.Path?.TrimEnd('\\');
         var bootMode = snapshot.FirmwareType?.Trim().ToUpperInvariant() switch
         {
             "UEFI" => DeployBootMode.Uefi,
@@ -642,7 +1224,8 @@ public sealed class PeDeployService
             volume?.FileSystemLabel,
             index.Index,
             image.FileName,
-            bootMode);
+            bootMode,
+            driveRoot);
     }
 
     private static PeDeployPrepareResult FailPrepare(string error)
@@ -659,5 +1242,6 @@ public sealed class PeDeployService
         string? VolumeLabel,
         int InstallIndex,
         string ImageFileName,
-        DeployBootMode BootMode);
+        DeployBootMode BootMode,
+        string? DriveRoot);
 }

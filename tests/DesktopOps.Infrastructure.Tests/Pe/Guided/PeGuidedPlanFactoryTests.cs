@@ -139,4 +139,34 @@ public sealed class PeGuidedPlanFactoryTests
         plan.EmitFirstBootEvidence.Should().BeTrue();
         PeGuidedPlanValidator.Validate(plan).Should().BeEmpty();
     }
+
+    [Fact]
+    public void WithAutoTokens_Fills_Matching_ConfirmToken_And_BcdToken()
+    {
+        var input = BaseInput() with { Mode = PeGuidedMode.Auto };
+        var filled = PeGuidedPlanFactory.WithAutoTokens(input);
+
+        filled.ConfirmToken.Should().Be("DEPLOY-R-0-3-Win10-63");
+        filled.BcdToken.Should().Be("BCD-OVERWRITE-OK");
+        PeGuidedPlanValidator.Validate(PeGuidedPlanFactory.Build(filled)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void WithAutoTokens_Keeps_Explicit_Values_And_Skips_NonAuto()
+    {
+        var explicitInput = BaseInput() with
+        {
+            Mode = PeGuidedMode.Auto,
+            ConfirmToken = "DEPLOY-R-0-3-Win10-63",
+            BcdToken = "BCD-OVERWRITE-OK"
+        };
+        PeGuidedPlanFactory.WithAutoTokens(explicitInput).ConfirmToken.Should().Be("DEPLOY-R-0-3-Win10-63");
+
+        // 工厂本身仍不自动填充（库级 fail-closed）。
+        PeGuidedPlanFactory.Build(BaseInput() with { Mode = PeGuidedMode.Auto }).ConfirmToken.Should().BeNull();
+
+        var manual = BaseInput();
+        PeGuidedPlanFactory.WithAutoTokens(manual).ConfirmToken.Should().BeNull();
+        PeGuidedPlanFactory.WithAutoTokens(manual).BcdToken.Should().BeNull();
+    }
 }

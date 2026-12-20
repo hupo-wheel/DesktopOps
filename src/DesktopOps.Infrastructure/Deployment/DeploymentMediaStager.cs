@@ -1,0 +1,336 @@
+using System.Globalization;
+using DesktopOps.Infrastructure.Imaging;
+
+namespace DesktopOps.Infrastructure.Deployment;
+
+/// <summary>介质落位请求。</summary>
+/// <param name="SourcePath">已校验的镜像文件（ISO / WIM / ESD）。</param>
+/// <param name="TargetDriveRoot">将被格式化的目标分区盘符根（如 C:）；介质不得落在该分区。</param>
+public sealed record MediaStageRequest(string SourcePath, string TargetDriveRoot);
+
+/// <summary>介质落位结果。</summary>
+/// <param name="Succeeded">是否成功。</param>
+/// <param name="MediaRoot">PE 可见的介质根（如 D: 或 D:\DesktopOpsMedia）。</param>
+/// <param name="InstallRelativePath">介质根下 install 映像相对路径（sources\install.wim|esd）。</param>
+/// <param name="ImagePath">落位后的 install 映像完整路径。</param>
+/// <param name="Bytes">install 映像字节数。</param>
+/// <param name="Reused">是否复用已有介质（未发生复制）。</param>
+/// <param name="Errors">错误列表。</param>
+public sealed record MediaStageResult(
+    bool Succeeded,
+    string MediaRoot,
+    string InstallRelativePath,
+    string? ImagePath,
+    long Bytes,
+    bool Reused,
+    IReadOnlyList<string> Errors);
+
+/// <summary>可写固定磁盘候选。</summary>
+/// <param name="Root">盘符根（如 D:）。</param>
+/// <param name="FreeBytes">可用空间（字节）。</param>
+public sealed record MediaDriveCandidate(string Root, long FreeBytes);
+
+/// <summary>介质落位规划（纯函数，供单测）。</summary>
+public static class MediaStagingPlanner
+{
+    /// <summary>约定的介质目录名（PE 侧 MediaLocator 会在 &lt;盘符&gt;\DesktopOpsMedia 下兜底查找）。</summary>
+    public const string MediaDirectoryName = MediaLocator.MediaDirectoryName;
+
+    /// <summary>落位后保留的空间余量（字节）。</summary>
+    public const long ReserveBytes = 512L * 1024 * 1024;
+
+    /// <summary>归一化盘符根（C / C: / C:\ → C:）；非法输入返回空串。</summary>
+    /// <param name="root">原始盘符文本。</param>
+    /// <returns>归一化盘符根；非法为空串。</returns>
+    public static string NormalizeRoot(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return string.Empty;
+        }
+
+        var text = root.Trim().TrimEnd('\\', '/');
+        if (text.Length == 1 && char.IsAsciiLetter(text[0]))
+        {
+            text += ":";
+        }
+
+        return text.Length == 2 && char.IsAsciiLetter(text[0]) && text[1] == ':'
+            ? text
+            : string.Empty;
+    }
+
+    /// <summary>判断源镜像是否已位于非目标分区的 sources\install.wim|esd 标准布局（PE 可直接自动探测，无需复制）。</summary>
+    /// <param name="sourcePath">源镜像路径。</param>
+    /// <param name="targetDriveRoot">将被格式化的目标分区盘符根。</param>
+    /// <param name="mediaRoot">命中的介质根。</param>
+    /// <param name="installRelativePath">介质根下相对路径。</param>
+    /// <returns>是否可直接复用。</returns>
+    public static bool TryUseExistingLayout(
+        string sourcePath,
+        string targetDriveRoot,
+        out string mediaRoot,
+        out string installRelativePath)
+    {
+        mediaRoot = string.Empty;
+        installRelativePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return false;
+        }
+
+        string full;
+        try
+        {
+            full = Path.GetFullPath(sourcePath.Trim());
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        var fileName = Path.GetFileName(full);
+        if (!string.Equals(fileName, "install.wim", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(fileName, "install.esd", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var sourcesDir = Path.GetDirectoryName(full);
+        if (sourcesDir is null
+            || !string.Equals(Path.GetFileName(sourcesDir), "sources", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var target = NormalizeRoot(targetDriveRoot);
+        var pathRoot = Path.GetPathRoot(full);
+        if (target.Length == 0 || pathRoot is null
+            || string.Equals(pathRoot.TrimEnd('\\'), target, StringComparison.OrdinalIgnoreCase))
+        {
+            return false; // 位于将被格式化的分区上：不可直接复用。
+        }
+
+        var parent = Path.GetDirectoryName(sourcesDir);
+        if (parent is null)
+        {
+            return false;
+        }
+
+        mediaRoot = parent.TrimEnd('\\');
+        installRelativePath = "sources\\" + fileName.ToLowerInvariant();
+        return true;
+    }
+
+    /// <summary>在候选固定磁盘中选择可用空间最大的非目标分区（需满足 imageBytes + ReserveBytes）。</summary>
+    /// <param name="targetDriveRoot">目标分区盘符根。</param>
+    /// <param name="candidates">固定磁盘候选。</param>
+    /// <param name="imageBytes">install 映像字节数。</param>
+    /// <returns>选中的盘符根（如 D:）；无可用时为 null。</returns>
+    public static string? ChooseDestinationRoot(
+        string targetDriveRoot,
+        IEnumerable<MediaDriveCandidate> candidates,
+        long imageBytes)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        var target = NormalizeRoot(targetDriveRoot);
+        var required = Math.Max(0, imageBytes) + ReserveBytes;
+        string? best = null;
+        long bestFree = -1;
+        foreach (var candidate in candidates)
+        {
+            var normalized = NormalizeCandidate(candidate.Root);
+            if (normalized.Length == 0
+                || string.Equals(normalized, target, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (candidate.FreeBytes < required)
+            {
+                continue;
+            }
+
+            if (candidate.FreeBytes > bestFree)
+            {
+                best = normalized;
+                bestFree = candidate.FreeBytes;
+            }
+        }
+
+        return best;
+    }
+
+    private static string NormalizeCandidate(string? root)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return string.Empty;
+        }
+
+        var drive = NormalizeRoot(root);
+        if (drive.Length > 0)
+        {
+            return drive;
+        }
+
+        try
+        {
+            return Path.GetFullPath(root.Trim()).TrimEnd('\\');
+        }
+        catch (ArgumentException)
+        {
+            return string.Empty;
+        }
+    }
+}
+
+/// <summary>把安装镜像落位到非目标分区的 DesktopOpsMedia\sources\install.wim|esd，使 PE 格式化目标分区后仍可读取。</summary>
+public sealed class DeploymentMediaStager
+{
+    private readonly IIsoMounter? _mounter;
+    private readonly Func<IReadOnlyList<MediaDriveCandidate>> _drives;
+
+    /// <summary>创建落位器。</summary>
+    /// <param name="mounter">ISO 只读挂载器（ISO 源需要；WIM/ESD 源可为 null）。</param>
+    /// <param name="drives">固定磁盘候选枚举（测试注入；缺省枚举本机就绪固定磁盘）。</param>
+    public DeploymentMediaStager(IIsoMounter? mounter, Func<IReadOnlyList<MediaDriveCandidate>>? drives = null)
+    {
+        _mounter = mounter;
+        _drives = drives ?? EnumerateFixedDrives;
+    }
+
+    /// <summary>枚举本机就绪固定磁盘（含可用空间）。</summary>
+    /// <returns>候选列表。</returns>
+    public static IReadOnlyList<MediaDriveCandidate> EnumerateFixedDrives()
+    {
+        var list = new List<MediaDriveCandidate>();
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                {
+                    continue;
+                }
+
+                list.Add(new MediaDriveCandidate(drive.Name.TrimEnd('\\'), drive.AvailableFreeSpace));
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>执行落位（幂等：已有同大小文件直接复用；目标分区永不被选用）。</summary>
+    /// <param name="request">落位请求。</param>
+    /// <param name="progress">进度文本回调（可选）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>落位结果。</returns>
+    public async Task<MediaStageResult> StageAsync(
+        MediaStageRequest request,
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var target = MediaStagingPlanner.NormalizeRoot(request.TargetDriveRoot);
+        if (target.Length == 0)
+        {
+            return Fail("目标分区盘符为空或非法（期望形如 C:）：无法选择非目标分区存放安装介质。");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.SourcePath) || !File.Exists(request.SourcePath))
+        {
+            return Fail("镜像源文件不存在：" + request.SourcePath);
+        }
+
+        var sourceFull = Path.GetFullPath(request.SourcePath.Trim());
+        var extension = Path.GetExtension(sourceFull).ToLowerInvariant();
+
+        if (extension is ".wim" or ".esd")
+        {
+            if (MediaStagingPlanner.TryUseExistingLayout(sourceFull, target, out var mediaRoot, out var relative))
+            {
+                return new MediaStageResult(
+                    true, mediaRoot, relative, sourceFull, new FileInfo(sourceFull).Length, Reused: true, []);
+            }
+
+            return await Task.Run(
+                () => CopyImage(sourceFull, extension, target, progress),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (extension == ".iso")
+        {
+            if (_mounter is null)
+            {
+                return Fail("未配置 ISO 挂载器：无法从 ISO 提取 sources\\install.wim|esd。");
+            }
+
+            await using var mount = await _mounter.MountAsync(sourceFull, cancellationToken).ConfigureAwait(false);
+            var mountedRoot = mount.DriveLetter.TrimEnd('\\');
+            var wim = mountedRoot + "\\sources\\install.wim";
+            if (File.Exists(wim))
+            {
+                return await Task.Run(
+                    () => CopyImage(wim, ".wim", target, progress),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var esd = mountedRoot + "\\sources\\install.esd";
+            if (File.Exists(esd))
+            {
+                return await Task.Run(
+                    () => CopyImage(esd, ".esd", target, progress),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return Fail("ISO 内未找到 sources\\install.wim 或 sources\\install.esd：" + sourceFull);
+        }
+
+        return Fail("不支持的镜像文件类型（仅支持 .iso / .wim / .esd）：" + sourceFull);
+    }
+
+    private MediaStageResult CopyImage(
+        string sourceImageFile,
+        string extension,
+        string targetRoot,
+        IProgress<string>? progress)
+    {
+        var size = new FileInfo(sourceImageFile).Length;
+        var destination = MediaStagingPlanner.ChooseDestinationRoot(targetRoot, _drives(), size);
+        if (destination is null)
+        {
+            var requiredGb = (size + MediaStagingPlanner.ReserveBytes) / (1024d * 1024 * 1024);
+            return Fail(string.Create(
+                CultureInfo.InvariantCulture,
+                $"未找到可存放安装介质的非目标分区（需要至少 {requiredGb:F1} GB 可用空间；请准备数据分区或外接磁盘）。"));
+        }
+
+        var mediaRoot = destination + "\\" + MediaStagingPlanner.MediaDirectoryName;
+        var relative = "sources\\install" + extension;
+        var destinationFile = mediaRoot + "\\" + relative;
+        var existing = new FileInfo(destinationFile);
+        if (existing.Exists && existing.Length == size)
+        {
+            return new MediaStageResult(true, mediaRoot, relative, destinationFile, size, Reused: true, []);
+        }
+
+        progress?.Report(string.Create(
+            CultureInfo.InvariantCulture,
+            $"正在复制安装映像到 {mediaRoot}（{size / (1024d * 1024 * 1024):F1} GB）…"));
+        Directory.CreateDirectory(mediaRoot + "\\sources");
+        var tempFile = destinationFile + ".tmp";
+        File.Copy(sourceImageFile, tempFile, overwrite: true);
+        File.Move(tempFile, destinationFile, overwrite: true);
+        return new MediaStageResult(true, mediaRoot, relative, destinationFile, size, Reused: false, []);
+    }
+
+    private static MediaStageResult Fail(string error)
+        => new(false, string.Empty, string.Empty, null, 0, false, [error]);
+}

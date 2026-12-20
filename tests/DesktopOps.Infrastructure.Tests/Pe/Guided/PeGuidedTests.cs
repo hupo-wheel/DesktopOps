@@ -508,6 +508,35 @@ public sealed class PeGuidedOrchestratorTests
     }
 
     [Fact]
+    public async Task Existing_Result_In_Plan_Directory_Blocks_Without_Process()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            File.WriteAllText(Path.Combine(staging, PeGuidedPlanStore.ResultFileName), "{}");
+            var capture = new DeployCapture();
+            var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+            var orchestrator = new PeGuidedOrchestrator(
+                runner.Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("已存在部署结果标记");
+            capture.Calls.Should().Be(0);
+            runner.VerifyNoOtherCalls();
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Prepare_Writes_Plan_And_Templates_Rejecting_Invalid()
     {
         var workspace = new TestWorkspace();

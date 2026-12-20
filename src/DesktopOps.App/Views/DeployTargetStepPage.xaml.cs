@@ -20,6 +20,9 @@ public sealed partial class DeployTargetStepPage : Page
             new LocalDiskProbe(services.ProcessRunner),
             services.Logger);
         InitializeComponent();
+        var novice = services.Settings.WizardMode == WizardMode.Novice;
+        StepTitle.Text = novice ? "第 2 步：装到哪（目标与分区）" : "第 3 步：目标与分区";
+        NextButton.Content = novice ? "下一步：用户名设置" : "下一步：账户配置";
         _initializingMode = true;
         ModeButtons.SelectedIndex = services.Wizard.DeployTarget.ManualMode ? 1 : 0;
         _initializingMode = false;
@@ -53,8 +56,8 @@ public sealed partial class DeployTargetStepPage : Page
             return;
         }
 
-        // 新手模式：目标分区后直接进入“确认执行”，跳过账户/设备名/域/网络/优化。
+        // 新手模式：目标分区后进入“用户名设置”；专家模式进入账户步骤。
         var novice = ((App)Application.Current).Services.Settings.WizardMode == WizardMode.Novice;
-        Frame?.Navigate(novice ? typeof(ReviewExportPage) : typeof(AccountStepPage));
+        Frame?.Navigate(novice ? typeof(NoviceAccountPage) : typeof(AccountStepPage));
     }
 }

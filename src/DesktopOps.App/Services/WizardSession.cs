@@ -20,6 +20,14 @@ public sealed class WizardSession
     /// <summary>用户选择的镜像索引。</summary>
     public ImageIndexInfo? SelectedIndex { get; set; }
 
+    /// <summary>当前所选镜像是否为 Windows Server（由镜像版本信息或所选索引名称判定）。</summary>
+    public bool IsServerImage
+        => ImageOs?.IsServer == true
+            || (SelectedIndex is not null && ServerImageDetector.IsServerIndex(SelectedIndex));
+
+    /// <summary>已检查/提示过服务器硬件警告的镜像 SHA256（同一镜像只处理一次）。</summary>
+    public string? ServerHardwareWarningSha256 { get; set; }
+
     /// <summary>账户至网络步骤收集的配置草稿。</summary>
     public WizardConfiguration Configuration { get; private set; } = new();
 
@@ -41,6 +49,7 @@ public sealed class WizardSession
         AcquiredImage = null;
         ImageOs = null;
         SelectedIndex = null;
+        ServerHardwareWarningSha256 = null;
         Configuration = new WizardConfiguration();
         LastGeneratedXml = null;
         DeployTarget.Reset();

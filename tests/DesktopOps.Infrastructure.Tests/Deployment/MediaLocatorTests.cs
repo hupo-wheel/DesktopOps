@@ -59,6 +59,33 @@ public sealed class MediaLocatorTests : IDisposable
         imagePath.Should().BeEmpty();
     }
 
+    [Fact]
+    public void TryLocate_Finds_DesktopOpsMedia_Directory_Under_Candidate_Root()
+    {
+        var mediaSources = Path.Combine(_root, MediaLocator.MediaDirectoryName, "sources");
+        Directory.CreateDirectory(mediaSources);
+        File.WriteAllText(Path.Combine(mediaSources, "install.wim"), "stub");
+
+        MediaLocator.TryLocate([_root], out var root, out var format).Should().BeTrue();
+
+        root.Should().Be(Path.Combine(_root, MediaLocator.MediaDirectoryName));
+        format.Should().Be(ImageFileFormat.Wim);
+    }
+
+    [Fact]
+    public void TryLocate_Prefers_Root_Sources_Over_DesktopOpsMedia()
+    {
+        WriteImage("install.esd");
+        var mediaSources = Path.Combine(_root, MediaLocator.MediaDirectoryName, "sources");
+        Directory.CreateDirectory(mediaSources);
+        File.WriteAllText(Path.Combine(mediaSources, "install.wim"), "stub");
+
+        MediaLocator.TryLocate([_root], out var root, out var format).Should().BeTrue();
+
+        root.Should().Be(_root.TrimEnd('\\'));
+        format.Should().Be(ImageFileFormat.Esd);
+    }
+
     private void WriteImage(string fileName)
     {
         var sources = Path.Combine(_root, "sources");

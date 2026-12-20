@@ -13,6 +13,7 @@
 
         <StackPanel Spacing="4">
             <TextBlock
+                x:Name="StepTitle"
                 Style="{StaticResource SubtitleTextBlockStyle}"
                 Text="第 3 步：目标与分区" />
             <TextBlock
@@ -174,6 +175,7 @@
                 Click="OnBackClick"
                 Content="上一步：选择映像" />
             <Button
+                x:Name="NextButton"
                 Grid.Column="1"
                 Click="OnNextClick"
                 Content="下一步：账户配置"

@@ -20,7 +20,7 @@
                     Text="部署向导" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="第 1–2 步获取并选择镜像；第 3 步选择本机安装与引导分区；第 4–7 步配置账户、设备名、加域与网络；第 8 步选择系统优化（首登执行）；第 9 步生成并审阅 unattend.xml 与部署计划。来源地址由你提供，工具不内置任何下载站点。"
+                    Text="新手模式只需四步：选系统 → 装到哪 → 用户名设置 → 确认开始；设备名、加域、网络、系统优化等选项收在“高级设置”。专家模式显示全部步骤：获取/选择镜像、目标分区、账户、设备名、加域、网络、优化、生成与审阅。来源地址由你提供，工具不内置任何下载站点。"
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel
@@ -50,6 +50,87 @@
             Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
             CornerRadius="11">
             <StackPanel Orientation="Horizontal" Spacing="2">
+                <!-- 新手四步（仅在“新手模式”显示；专家模式显示原 9 步） -->
+                <Button
+                    x:Name="NoviceChip1"
+                    Click="OnNoviceChipClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    Tag="1"
+                    ToolTipService.ToolTip="第 1 步：选系统（获取镜像并选择版本）"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Opacity="0.55"
+                            Text="1" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="选系统" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="NoviceChip2"
+                    Click="OnNoviceChipClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    Tag="2"
+                    ToolTipService.ToolTip="第 2 步：装到哪（选择要安装到的分区）"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Opacity="0.55"
+                            Text="2" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="装到哪" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="NoviceChip3"
+                    Click="OnNoviceChipClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    Tag="3"
+                    ToolTipService.ToolTip="第 3 步：用户名设置（设置新系统的登录用户名与可选密码）"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Opacity="0.55"
+                            Text="3" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="用户名设置" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="NoviceChip4"
+                    Click="OnNoviceChipClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    Tag="4"
+                    ToolTipService.ToolTip="第 4 步：确认开始（核对摘要并开始重装）"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Opacity="0.55"
+                            Text="4" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="确认开始" />
+                    </StackPanel>
+                </Button>
                 <Button
                     x:Name="StepChip1"
                     Click="OnStepChipClick"

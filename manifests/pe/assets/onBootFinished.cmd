@@ -14,7 +14,8 @@ PECMD.exe MESS "DesktopOps PE hook OK. Probe mode, payload not injected." @Deskt
 goto end
 :payload
 echo %DATE% %TIME% payload=present hook=done >> X:\DesktopOps\hook.log
-start "" "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" pe-guided --auto
+rem Foreground visible console: auto reboot on success; window stays open on failure to show errors.
+start "DesktopOps PE deploy" cmd /k ""%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" pe-guided --auto"
 goto end
 :write
 if exist %1:\DesktopOpsPE\marker.txt echo %DATE% %TIME% stage=onBootFinished drive=%1 probe-mode hook=done >> %1:\DesktopOpsPE\hook-result.log

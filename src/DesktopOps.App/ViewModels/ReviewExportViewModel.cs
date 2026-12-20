@@ -228,6 +228,13 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     public bool Generate()
     {
         var configuration = _session.Configuration;
+        if (_session.IsServerImage)
+        {
+            // 服务器镜像不创建新用户：固定使用内置 Administrator。
+            configuration.Account.UserName = string.Empty;
+            configuration.Account.AddToAdministrators = true;
+        }
+
         var issues = UnattendValidator.Validate(configuration, _dnsPresets.GetPresets());
         if (issues.Count > 0)
         {
@@ -238,6 +245,22 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             StatusMessage = _strings.Get("Review.ValidationFailed")
                 + string.Join(" ", issues.Select(issue => _strings.Get(issue.ResourceKey)));
             return false;
+        }
+
+        if (_session.IsServerImage && !string.IsNullOrEmpty(configuration.Account.Password))
+        {
+            var passwordIssues = WindowsPasswordComplexity.Validate(
+                configuration.Account.Password,
+                configuration.Account.EffectiveUserName);
+            if (passwordIssues.Count > 0)
+            {
+                PreviewText = string.Empty;
+                DiffLines.Clear();
+                PlanLines.Clear();
+                StatusSeverity = InfoBarSeverity.Error;
+                StatusMessage = "密码不符合 Windows 密码复杂度要求：" + string.Join("；", passwordIssues) + "。";
+                return false;
+            }
         }
 
         var servers = ResolveDnsServers();

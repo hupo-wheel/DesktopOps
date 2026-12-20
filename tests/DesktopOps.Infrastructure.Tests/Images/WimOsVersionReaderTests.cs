@@ -173,4 +173,49 @@ public sealed class WimOsVersionReaderTests : IDisposable
     [Fact]
     public void Missing_File_Returns_Null()
         => WimOsVersionReader.TryRead(Path.Combine(_root, "missing.wim")).Should().BeNull();
+
+    [Fact]
+    public void Server_Image_Is_Detected_By_Name()
+    {
+        var info = WimOsVersionReader.TryRead(WriteWim(
+            "<WIM><IMAGE INDEX=\"1\"><WINDOWS><VERSION><MAJOR>10</MAJOR><MINOR>0</MINOR>"
+            + "<BUILD>20348</BUILD></VERSION></WINDOWS>"
+            + "<NAME>Windows Server 2022 Datacenter</NAME></IMAGE></WIM>"));
+
+        info.Should().NotBeNull();
+        info!.IsServer.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Server_Image_Is_Detected_By_Edition_Id()
+    {
+        var info = WimOsVersionReader.TryRead(WriteWim(
+            "<WIM><IMAGE INDEX=\"1\"><WINDOWS><VERSION><MAJOR>10</MAJOR><MINOR>0</MINOR>"
+            + "<BUILD>20348</BUILD></VERSION><EDITIONID>ServerStandard</EDITIONID><INSTALLATIONTYPE>Server</INSTALLATIONTYPE>"
+            + "</WINDOWS><NAME>Microsoft Windows Operating System</NAME></IMAGE></WIM>"));
+
+        info!.IsServer.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Multi_Image_Wim_With_Server_Second_Image_Is_Server()
+    {
+        var info = WimOsVersionReader.TryRead(WriteWim(
+            "<WIM><IMAGE INDEX=\"1\"><WINDOWS><VERSION><MAJOR>10</MAJOR><MINOR>0</MINOR>"
+            + "<BUILD>22000</BUILD></VERSION></WINDOWS><NAME>Windows 11 Pro</NAME></IMAGE>"
+            + "<IMAGE INDEX=\"2\"><WINDOWS><VERSION><MAJOR>10</MAJOR><MINOR>0</MINOR>"
+            + "<BUILD>20348</BUILD></VERSION></WINDOWS><NAME>Windows Server 2022 Standard</NAME></IMAGE></WIM>"));
+
+        info!.IsServer.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Client_Image_Is_Not_Server()
+    {
+        var info = WimOsVersionReader.TryRead(WriteWim(
+            "<WIM><IMAGE INDEX=\"1\"><WINDOWS><VERSION><MAJOR>10</MAJOR><MINOR>0</MINOR>"
+            + "<BUILD>28000</BUILD></VERSION></WINDOWS><DISPLAYNAME>Windows 11 Pro</DISPLAYNAME></IMAGE></WIM>"));
+
+        info!.IsServer.Should().BeFalse();
+    }
 }

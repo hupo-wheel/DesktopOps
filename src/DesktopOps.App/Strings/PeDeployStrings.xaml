@@ -25,13 +25,13 @@
     <x:String x:Key="PeDeploy.ModeManual">手动确认（manual）</x:String>
     <x:String x:Key="PeDeploy.ModeProbe">探针 dry-run（probe）</x:String>
     <x:String x:Key="PeDeploy.ModeAuto">自动确认（auto）</x:String>
-    <x:String x:Key="PeDeploy.ModeManualHint">推荐。PE 内需人工键入四要素确认串与 BCD 覆盖确认串后才会执行部署链。</x:String>
+    <x:String x:Key="PeDeploy.ModeManualHint">PE 内需人工键入四要素确认串与 BCD 覆盖确认串后才会执行部署链；需要人守在电脑前。</x:String>
     <x:String x:Key="PeDeploy.ModeProbeHint">PE 内只渲染部署计划并回写结果，不做任何写盘与重启；用于演练确认。</x:String>
-    <x:String x:Key="PeDeploy.ModeAutoHint">确认串固化在计划内，PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
+    <x:String x:Key="PeDeploy.ModeAutoHint">默认。确认串随计划自动固化（绑定计划哈希与人工授权），PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
     <x:String x:Key="PeDeploy.ConfirmToken">四要素主确认串（auto 必需）</x:String>
-    <x:String x:Key="PeDeploy.ConfirmTokenHint">如 DEPLOY-R-0-3-WINDOWS-63；须与上方“期望确认串”完全一致</x:String>
+    <x:String x:Key="PeDeploy.ConfirmTokenHint">留空 = 按当前目标自动生成并固化（如 DEPLOY-R-0-3-WINDOWS-63）；仅专家需要手动覆盖</x:String>
     <x:String x:Key="PeDeploy.BcdToken">BCD 覆盖确认串（auto 必需）</x:String>
-    <x:String x:Key="PeDeploy.BcdTokenHint">BCD-OVERWRITE-OK</x:String>
+    <x:String x:Key="PeDeploy.BcdTokenHint">留空 = 自动填入 BCD-OVERWRITE-OK</x:String>
     <x:String x:Key="PeDeploy.RebootOnSuccess">部署成功后自动重启（仅 auto）</x:String>
     <x:String x:Key="PeDeploy.FirstBootEvidence">首次登录后回写“已到桌面”证据标记（SYSTEM onlogon 任务）</x:String>
     <x:String x:Key="PeDeploy.Force">覆盖冲突（已有待执行 bootsequence、暂存内容不同或 ramdiskoptions 指向他处）</x:String>
@@ -95,7 +95,7 @@
     <x:String x:Key="PeDeploy.CarrierRequired">请先填写 FirPE 载体路径。</x:String>
     <x:String x:Key="PeDeploy.PayloadLabel">DesktopOps 载荷目录（可选）</x:String>
     <x:String x:Key="PeDeploy.PayloadHint">留空则仅注入钩子（探针模式）；填写则注入 DesktopOps 运行时与部署计划。</x:String>
-    <x:String x:Key="PeDeploy.StartDeployment">一键部署</x:String>
+    <x:String x:Key="PeDeploy.StartDeployment">开始重装（准备安装环境）</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegister">确认写入 BCD</x:String>
     <x:String x:Key="PeDeploy.Retry">重试</x:String>
     <x:String x:Key="PeDeploy.LoopProbeCarrier">正在校验 FirPE 载体结构…</x:String>
@@ -107,13 +107,35 @@
     <x:String x:Key="PeDeploy.LoopPreparePlan">正在生成部署计划…</x:String>
     <x:String x:Key="PeDeploy.LoopAwaitConfirm">载体已就绪，请确认写入一次性 PE 引导（即将修改本机 BCD）。</x:String>
     <x:String x:Key="PeDeploy.LoopRegisterBoot">正在写入一次性 PE 引导…</x:String>
-    <x:String x:Key="PeDeploy.LoopRebootPending">PE 引导已写入。请手动重启进入 FirPE 完成系统安装。</x:String>
+    <x:String x:Key="PeDeploy.LoopRebootPending">自动安装环境已就绪。点击“立即重启开始安装”开始安装，或稍后自行重启。</x:String>
     <x:String x:Key="PeDeploy.LoopMissingWim">注入未产出 WIM，无法注册引导。</x:String>
     <x:String x:Key="PeDeploy.LoopStateIdle">就绪，可开始一键部署</x:String>
     <x:String x:Key="PeDeploy.LoopStateRunning">部署进行中</x:String>
     <x:String x:Key="PeDeploy.LoopStateRebootPending">等待重启</x:String>
     <x:String x:Key="PeDeploy.LoopStateFailed">部署失败</x:String>
     <x:String x:Key="PeDeploy.AdvancedSettings">高级设置</x:String>
+
+    <!-- 执行中心四态 -->
+    <x:String x:Key="PeDeploy.SetBoot">设置重启后自动安装</x:String>
+    <x:String x:Key="PeDeploy.RebootNow">立即重启开始安装</x:String>
+    <x:String x:Key="PeDeploy.CancelBoot">取消本次引导</x:String>
+    <x:String x:Key="PeDeploy.ReportButton">查看重装报告</x:String>
+    <x:String x:Key="PeDeploy.Rebooting">正在重启…请稍候，电脑将进入自动安装环境。</x:String>
+    <x:String x:Key="PeDeploy.RebootFailed">重启命令失败：{Message}</x:String>
+    <x:String x:Key="PeDeploy.ReportTitle">重装报告</x:String>
+    <x:String x:Key="PeDeploy.Close">关闭</x:String>
+    <x:String x:Key="PeDeploy.ErrorDetailHeader">技术细节</x:String>
+    <x:String x:Key="PeDeploy.ConfirmRebootTitle">确认立即重启</x:String>
+    <x:String x:Key="PeDeploy.ConfirmRebootBody">电脑将立即重启（5 秒倒计时）并进入自动安装环境，开始清空所选分区并写入新系统。此操作不可恢复，请先保存所有工作。</x:String>
+    <x:String x:Key="PeDeploy.ConfirmRebootPrimary">立即重启</x:String>
+    <x:String x:Key="PeDeploy.ConfirmSetBootTitle">设置重启后自动安装</x:String>
+    <x:String x:Key="PeDeploy.ConfirmSetBootBody">即将修改本机开机启动项（需管理员权限）：下次启动会进入自动安装环境，先清空所选分区，再写入新系统。写入后可在本页点击“取消本次引导”撤销。</x:String>
+    <x:String x:Key="PeDeploy.ConfirmSetBootPrimary">确认设置</x:String>
+    <x:String x:Key="PeDeploy.StateDraft">① 未开始：点“开始重装”自动准备安装环境与安装文件</x:String>
+    <x:String x:Key="PeDeploy.StatePrepared">② 已就绪：点“设置重启后自动安装”写入一次性开机启动项</x:String>
+    <x:String x:Key="PeDeploy.StateBootRegistered">③ 已设置：点“立即重启开始安装”进入自动安装环境</x:String>
+    <x:String x:Key="PeDeploy.StateCompleted">④ 已安装完成：可查看重装报告</x:String>
+    <x:String x:Key="PeDeploy.StateFailed">④ 未完成：可点“重试安装”重新准备</x:String>
 
     <!-- 闭环预检 -->
     <x:String x:Key="PeDeploy.PreflightFailed">预检未通过：{Message}</x:String>

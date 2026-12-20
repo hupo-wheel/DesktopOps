@@ -285,6 +285,21 @@ public sealed class DeployStageExecutorTests
     }
 
     [Fact]
+    public async Task DryRun_Invokes_StepCompleted_For_Recorded_Steps()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var observed = new List<StageStepResult>();
+        var options = new StageExecutionOptions { StepCompleted = observed.Add };
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), options);
+
+        observed.Select(step => step.StepId).Should().Equal(report.Steps.Select(step => step.StepId));
+        observed.Should().NotBeEmpty();
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Real_Preflight_NonPe_Blocks_Before_Any_Process()
     {
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
@@ -313,6 +328,46 @@ public sealed class DeployStageExecutorTests
             "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens");
         report.Steps[^1].Outcome.Should().Be(StageStepOutcome.Blocked);
         runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Missing_Media_Blocks_Before_Format()
+    {
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(
+                It.IsAny<ProcessRequest>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "ipconfig.exe"
+                        ? "IPv4 Address. . . . . . . . . . . : 172.16.20.10"
+                        : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Environment);
+        report.Steps.Select(step => step.StepId).Should().Contain("G04.preflight-media");
+        report.Steps.Should().NotContain(step => step.StepId == "D07.verify-layout");
+        report.Steps.Should().NotContain(step => step.StepId == "D08.format");
+        report.Steps.Should().NotContain(step => step.StepId == "D09.apply-image");
+        runner.Verify(
+            item => item.RunAsync(
+                It.Is<ProcessRequest>(request => request.FileName == "diskpart.exe"),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

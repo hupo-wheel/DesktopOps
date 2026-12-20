@@ -121,6 +121,29 @@ public static class PeGuidedPlanFactory
         return PeGuidedPlanValidator.TryBuildExpectedToken(Build(input));
     }
 
+    /// <summary>
+    /// auto 模式下按当前四要素自动补齐确认串（仅界面授权闭环使用：计划哈希 + 人工授权负责绑定；
+    /// <see cref="Build"/> 本身仍不自动填充，保持库级 fail-closed）。
+    /// </summary>
+    /// <param name="input">输入参数。</param>
+    /// <returns>补齐确认串后的输入（非 auto 模式原样返回）。</returns>
+    public static PeGuidedPlanInput WithAutoTokens(PeGuidedPlanInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (input.Mode != PeGuidedMode.Auto)
+        {
+            return input;
+        }
+
+        var confirm = string.IsNullOrWhiteSpace(input.ConfirmToken)
+            ? TryBuildExpectedToken(input)
+            : input.ConfirmToken;
+        var bcd = string.IsNullOrWhiteSpace(input.BcdToken)
+            ? DeployConfirmTokens.BcdOverwriteToken
+            : input.BcdToken;
+        return input with { ConfirmToken = confirm, BcdToken = bcd };
+    }
+
     private static string? TrimOrNull(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 

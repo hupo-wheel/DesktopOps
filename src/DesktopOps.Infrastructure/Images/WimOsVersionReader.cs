@@ -1,11 +1,14 @@
 namespace DesktopOps.Infrastructure.Images;
 
+using DesktopOps.Core.Images;
+
 /// <summary>install.wim / install.esd 中记录的 Windows 版本。</summary>
 /// <param name="Major">主版本号。</param>
 /// <param name="Minor">次版本号。</param>
 /// <param name="Build">内部版本号。</param>
 /// <param name="DisplayName">镜像显示名（可选）。</param>
-public sealed record ImageOsInfo(int Major, int Minor, int Build, string? DisplayName = null)
+/// <param name="IsServer">是否为 Windows Server 镜像（按全部索引的名称/版本类别判定）。</param>
+public sealed record ImageOsInfo(int Major, int Minor, int Build, string? DisplayName = null, bool IsServer = false)
 {
     /// <summary>可读的系统名称，如 Windows 7、Windows 11。</summary>
     public string FriendlyName => (Major, Minor) switch
@@ -148,7 +151,8 @@ public static class WimOsVersionReader
             return null;
         }
 
-        var image = document.Root?.Elements("IMAGE").FirstOrDefault();
+        var images = document.Root?.Elements("IMAGE").ToList() ?? [];
+        var image = images.FirstOrDefault();
         var windows = image?.Element("WINDOWS");
         // 真实镜像（DISM/WIMBoot 封盘）把版本号嵌在 <WINDOWS><VERSION> 下；直接子元素仅作兼容回退。
         var version = windows?.Element("VERSION") ?? windows;
@@ -161,11 +165,27 @@ public static class WimOsVersionReader
         // BUILD 缺失时视为 0（仍可给出主次版本判断）。
         _ = TryParseInt(version.Element("BUILD"), out var build);
         var displayName = image!.Element("DISPLAYNAME")?.Value ?? image.Element("NAME")?.Value;
+        var isServer = images.Any(IsServerImageElement);
         return new ImageOsInfo(
             major,
             minor,
             build,
-            string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim());
+            string.IsNullOrWhiteSpace(displayName) ? null : displayName.Trim(),
+            isServer);
+    }
+
+    private static bool IsServerImageElement(System.Xml.Linq.XElement image)
+    {
+        var windows = image.Element("WINDOWS");
+        var edition = windows?.Element("EDITIONID")?.Value;
+        var installationType = windows?.Element("INSTALLATIONTYPE")?.Value;
+        if (string.Equals(installationType, "Server", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var name = image.Element("DISPLAYNAME")?.Value ?? image.Element("NAME")?.Value;
+        return ServerImageDetector.IsServerName(name, edition);
     }
 
     private static bool TryParseInt(System.Xml.Linq.XElement? element, out int value)

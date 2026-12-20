@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Security.Principal;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
@@ -66,16 +65,26 @@ public sealed partial class PeDeployViewModel : ObservableObject
 {
     private readonly StringResources _strings;
     private readonly PeDeployService _service;
+    private readonly DeploymentDraft _draft;
+    private readonly Func<(bool Succeeded, string? Error)>? _ensureUnattend;
+    private bool _initializing;
 
     /// <summary>创建显示模型。</summary>
     /// <param name="strings">资源文案。</param>
     /// <param name="service">PE 引导部署服务。</param>
-    public PeDeployViewModel(StringResources strings, PeDeployService service)
+    /// <param name="ensureUnattend">可选：开始重装前按当前向导会话重新生成 unattend.xml 的回调。</param>
+    public PeDeployViewModel(
+        StringResources strings,
+        PeDeployService service,
+        Func<(bool Succeeded, string? Error)>? ensureUnattend = null)
     {
         ArgumentNullException.ThrowIfNull(strings);
         ArgumentNullException.ThrowIfNull(service);
         _strings = strings;
         _service = service;
+        _ensureUnattend = ensureUnattend;
+        _draft = service.LoadDraft();
+        _initializing = true;
         ModeOptions =
         [
             strings.Get("PeDeploy.ModeManual"),
@@ -88,22 +97,36 @@ public sealed partial class PeDeployViewModel : ObservableObject
             strings.Get("PeDeploy.CarrierKindIso"),
             strings.Get("PeDeploy.CarrierKindInjectedIso")
         ];
-        StagingDirectory = PeBootOrchestrator.DefaultStagingDirectory;
-        Description = PeBootOrchestrator.DefaultDescription;
+        CarrierKindIndex = _draft.CarrierKindIndex;
+        CarrierPath = _draft.CarrierPath;
+        PayloadDirectory = _draft.PayloadDirectory;
+        StagingDirectory = string.IsNullOrWhiteSpace(_draft.StagingDirectory)
+            ? PeBootOrchestrator.DefaultStagingDirectory
+            : _draft.StagingDirectory;
+        Description = string.IsNullOrWhiteSpace(_draft.Description)
+            ? PeBootOrchestrator.DefaultDescription
+            : _draft.Description;
+        ConfirmToken = _draft.ConfirmToken;
+        BcdToken = _draft.BcdToken;
+
+        // 闭环默认：auto 模式（确认串留空时由服务按当前目标自动固化）+ 部署成功后自动重启进入新系统（仍由授权绑定）。
+        ModeIndex = _draft.ModeIndex;
+        RebootOnSuccess = _draft.RebootOnSuccess;
+        EmitFirstBootEvidence = _draft.EmitFirstBootEvidence;
+        Force = _draft.Force;
         WimPath = string.Empty;
         SdiPath = string.Empty;
-        ConfirmToken = string.Empty;
-        BcdToken = string.Empty;
-        EmitFirstBootEvidence = true;
+        _injectedWimPath = string.IsNullOrWhiteSpace(_draft.InjectedWimPath) ? null : _draft.InjectedWimPath;
+        _injectedSdiPath = string.IsNullOrWhiteSpace(_draft.InjectedSdiPath) ? null : _draft.InjectedSdiPath;
         TargetText = strings.Get("PeDeploy.TargetLoading");
         BootStatusText = string.Empty;
         StatusMessage = string.Empty;
         StatusSeverity = InfoBarSeverity.Informational;
-        CarrierPath = string.Empty;
-        PayloadDirectory = string.Empty;
+        ReportText = string.Empty;
         LoopStage = ClosedLoopStage.None;
         LoopStatusText = string.Empty;
         LoopStatusSeverity = InfoBarSeverity.Informational;
+        _initializing = false;
     }
 
     private string? _injectedWimPath;
@@ -249,6 +272,52 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>失败重试可见性。</summary>
     public Visibility LoopFailedVisibility => IsLoopFailed ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>执行中心四态（来自作业状态机 + 引导状态 + 结果回读）。</summary>
+    [ObservableProperty]
+    public partial DeploymentCenterState CenterState { get; set; }
+
+    /// <summary>「重装报告」对话框全文。</summary>
+    [ObservableProperty]
+    public partial string ReportText { get; set; }
+
+    /// <summary>当前错误卡片（说人话 + 修复建议；无错误时为 null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasErrorCard))]
+    [NotifyPropertyChangedFor(nameof(ErrorCardVisibility))]
+    public partial UserErrorCard? ErrorCard { get; set; }
+
+    /// <summary>是否存在错误卡片。</summary>
+    public bool HasErrorCard => ErrorCard is not null;
+
+    /// <summary>错误卡片可见性。</summary>
+    public Visibility ErrorCardVisibility => ErrorCard is not null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>主按钮①「开始重装（准备安装环境）」可见性。</summary>
+    public Visibility StartDeployVisibility
+        => IsLoopIdle && CenterState == DeploymentCenterState.Draft ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>主按钮②「设置重启后自动安装」可见性（本次会话已就绪或上次已准备）。</summary>
+    public Visibility SetBootVisibility
+        => IsLoopAwaitingConfirm || (IsLoopIdle && CenterState == DeploymentCenterState.Prepared)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    /// <summary>主按钮③「立即重启开始安装」与「取消本次引导」可见性。</summary>
+    public Visibility RebootVisibility
+        => IsLoopRebootPending || (IsLoopIdle && CenterState == DeploymentCenterState.BootRegistered)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    /// <summary>主按钮④a「查看重装报告」可见性。</summary>
+    public Visibility ReportVisibility
+        => IsLoopIdle && CenterState == DeploymentCenterState.Completed ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>主按钮④b「重试安装」可见性。</summary>
+    public Visibility RetryVisibility
+        => IsLoopFailed || (IsLoopIdle && CenterState == DeploymentCenterState.Failed)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
     /// <summary>过程输出行。</summary>
     public ObservableCollection<string> Lines { get; } = [];
 
@@ -292,10 +361,26 @@ public sealed partial class PeDeployViewModel : ObservableObject
         {
             UpdateTargetText();
             await UpdateBootStatusAsync().ConfigureAwait(true);
+            await RefreshCenterStateAsync().ConfigureAwait(true);
         }
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    private async Task RefreshCenterStateAsync()
+    {
+        try
+        {
+            var snapshot = await _service.GetCenterSnapshotAsync().ConfigureAwait(true);
+            CenterState = snapshot.State;
+            ReportText = snapshot.ReportText;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // 状态回读失败不阻断界面刷新。
         }
     }
 
@@ -450,7 +535,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
             return;
         }
 
-        var failures = RunPreflight().Where(item => !item.Passed).ToList();
+        ErrorCard = null;
+        var failures = (await RunPreflightAsync().ConfigureAwait(true)).Where(item => !item.Passed).ToList();
         if (failures.Count > 0)
         {
             FailLoop(_strings.Format(
@@ -464,6 +550,17 @@ public sealed partial class PeDeployViewModel : ObservableObject
         {
             FailLoop(error!);
             return;
+        }
+
+        // 按当前向导会话（用户名/密码/优化等）重新生成真实 unattend.xml，确保进入 v2 计划与暂存目录。
+        if (_ensureUnattend is not null)
+        {
+            var generated = _ensureUnattend();
+            if (!generated.Succeeded)
+            {
+                FailLoop("生成自动安装配置文件失败：" + (generated.Error ?? "未知原因"));
+                return;
+            }
         }
 
         _injectedWimPath = null;
@@ -500,28 +597,32 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
             _injectedWimPath = inject.WimPath;
             _injectedSdiPath = inject.SdiPath;
+            PersistDraft();
 
             LoopStage = ClosedLoopStage.PreparePlan;
             LoopStatusText = _strings.Get("PeDeploy.LoopPreparePlan");
-            var prepare = await _service.PrepareDeploymentAsync(new PeDeployPlanOptions
-            {
-                Mode = SelectedMode,
-                StagingDirectory = StagingDirectory,
-                Description = Description,
-                ConfirmToken = ConfirmToken,
-                BcdToken = BcdToken,
-                RebootOnSuccess = RebootOnSuccess,
-                EmitFirstBootEvidence = EmitFirstBootEvidence,
-                WimPath = _injectedWimPath,
-                SdiPath = _injectedSdiPath,
-                CarrierKind = source.Kind
-            }).ConfigureAwait(true);
+            var prepare = await _service.PrepareDeploymentAsync(
+                new PeDeployPlanOptions
+                {
+                    Mode = SelectedMode,
+                    StagingDirectory = StagingDirectory,
+                    Description = Description,
+                    ConfirmToken = ConfirmToken,
+                    BcdToken = BcdToken,
+                    RebootOnSuccess = RebootOnSuccess,
+                    EmitFirstBootEvidence = EmitFirstBootEvidence,
+                    WimPath = _injectedWimPath,
+                    SdiPath = _injectedSdiPath,
+                    CarrierKind = source.Kind
+                },
+                progress: new Progress<string>(text => LoopStatusText = text)).ConfigureAwait(true);
             if (!prepare.Succeeded)
             {
                 FailLoop(string.Join("；", prepare.Errors));
                 return;
             }
 
+            CenterState = DeploymentCenterState.Prepared;
             LoopStage = ClosedLoopStage.AwaitingConfirm;
             LoopStatusSeverity = InfoBarSeverity.Warning;
             LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
@@ -540,7 +641,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>二次确认后写入一次性 PE 引导（用注入后的 WIM/BOOT.SDI）。</summary>
     public async Task ConfirmRegisterAsync()
     {
-        if (!IsLoopAwaitingConfirm)
+        if (!IsLoopAwaitingConfirm && !(IsLoopIdle && CenterState == DeploymentCenterState.Prepared))
         {
             return;
         }
@@ -549,6 +650,12 @@ public sealed partial class PeDeployViewModel : ObservableObject
         {
             FailLoop(_strings.Get("PeDeploy.LoopMissingWim"));
             return;
+        }
+
+        ErrorCard = null;
+        if (IsLoopIdle)
+        {
+            LoopState = ClosedLoopState.Running;
         }
 
         LoopStage = ClosedLoopStage.RegisterBoot;
@@ -572,8 +679,10 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
             LoopStage = ClosedLoopStage.WaitReboot;
             LoopState = ClosedLoopState.RebootPending;
+            CenterState = DeploymentCenterState.BootRegistered;
             LoopStatusSeverity = InfoBarSeverity.Success;
             LoopStatusText = _strings.Get("PeDeploy.LoopRebootPending");
+            await UpdateBootStatusAsync().ConfigureAwait(true);
         }
         catch (Exception exception) when (
             exception is BcdException
@@ -587,10 +696,75 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
     }
 
+    /// <summary>立即重启进入自动安装环境（调用方须先完成人工确认；重启失败仅显示错误，不改状态）。</summary>
+    public async Task RebootNowAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            StatusSeverity = InfoBarSeverity.Informational;
+            StatusMessage = _strings.Get("PeDeploy.Rebooting");
+            var result = await _service.RebootForInstallAsync().ConfigureAwait(true);
+            if (result.Succeeded)
+            {
+                StatusSeverity = InfoBarSeverity.Success;
+                StatusMessage = _strings.Get("PeDeploy.Rebooting");
+            }
+            else
+            {
+                Fail(_strings.Format("PeDeploy.RebootFailed", result.Error ?? string.Empty));
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>取消本次一次性引导（按归属卸载并回到“已就绪未注册”）。</summary>
+    public async Task CancelBootAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        StatusSeverity = InfoBarSeverity.Informational;
+        StatusMessage = _strings.Format("PeDeploy.Running", _strings.Get("PeDeploy.UnregisterApply"));
+        try
+        {
+            var outcome = await _service.UnregisterBootAsync(apply: true).ConfigureAwait(true);
+            ApplyBootOutcome(outcome, apply: true, register: false);
+            if (outcome.Succeeded)
+            {
+                LoopStage = ClosedLoopStage.None;
+                LoopState = ClosedLoopState.Idle;
+                LoopStatusText = string.Empty;
+                await UpdateBootStatusAsync().ConfigureAwait(true);
+                await RefreshCenterStateAsync().ConfigureAwait(true);
+            }
+        }
+        catch (Exception exception) when (
+            exception is BcdException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Fail(_strings.Format("PeDeploy.UnregisterFailed", exception.Message));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     /// <summary>失败/待重启后重置回未开始（供重试）。</summary>
     public void ResetLoop()
     {
-        if (IsLoopRunning || IsLoopIdle)
+        if (IsLoopRunning || (IsLoopIdle && CenterState != DeploymentCenterState.Failed))
         {
             return;
         }
@@ -598,52 +772,88 @@ public sealed partial class PeDeployViewModel : ObservableObject
         LoopStage = ClosedLoopStage.None;
         LoopState = ClosedLoopState.Idle;
         LoopStatusText = string.Empty;
+        ErrorCard = null;
+        CenterState = DeploymentCenterState.Draft;
         _injectedWimPath = null;
         _injectedSdiPath = null;
+        PersistDraft();
     }
 
-    /// <summary>闭环部署前的轻量预检：管理员权限、目标分区、载体路径、暂存目录。</summary>
-    /// <returns>预检项列表（任一未通过即应阻断执行）。</returns>
-    public IReadOnlyList<PreflightItem> RunPreflight()
+    /// <summary>闭环部署前的只读预检：管理员、系统版本、镜像、目标、载体、暂存、引导与残留。</summary>
+    /// <returns>预检项列表（Fail 项阻断执行，Warning 允许继续）。</returns>
+    public async Task<IReadOnlyList<PreflightItem>> RunPreflightAsync()
     {
-        var items = new List<PreflightItem>();
-
-        var elevated = IsElevated();
-        items.Add(new PreflightItem(
-            _strings.Get("PeDeploy.PreflightElevation"),
-            elevated,
-            _strings.Get(elevated ? "PeDeploy.PreflightElevationOk" : "PeDeploy.PreflightElevationFail")));
-
-        var target = _service.DescribeTarget();
-        items.Add(new PreflightItem(_strings.Get("PeDeploy.PreflightTarget"), target.Ready, target.Message));
-
-        var carrierOk = !string.IsNullOrWhiteSpace(CarrierPath);
-        items.Add(new PreflightItem(
-            _strings.Get("PeDeploy.PreflightCarrier"),
-            carrierOk,
-            carrierOk ? CarrierPath.Trim() : _strings.Get("PeDeploy.PreflightCarrierMissing")));
-
-        var stagingOk = !string.IsNullOrWhiteSpace(StagingDirectory);
-        items.Add(new PreflightItem(
-            _strings.Get("PeDeploy.PreflightStaging"),
-            stagingOk,
-            stagingOk ? StagingDirectory.Trim() : _strings.Get("PeDeploy.PreflightStagingMissing")));
-
-        return items;
+        var checks = await _service.EvaluatePreflightAsync(CarrierPath, StagingDirectory, bootConflict: false)
+            .ConfigureAwait(true);
+        return checks.Select(check => new PreflightItem(
+            check.Title,
+            check.Severity != PreflightSeverity.Fail,
+            check.Severity == PreflightSeverity.Pass
+                ? check.Message
+                : check.Message + (string.IsNullOrWhiteSpace(check.FixHint) ? string.Empty : "（" + check.FixHint + "）"))).ToList();
     }
 
-    private static bool IsElevated()
+    private void PersistDraft()
     {
-        try
+        if (_initializing)
         {
-            using var identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            return;
         }
-        catch (Exception exception) when (
-            exception is System.Security.SecurityException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+
+        _draft.CarrierKindIndex = CarrierKindIndex;
+        _draft.CarrierPath = CarrierPath ?? string.Empty;
+        _draft.PayloadDirectory = PayloadDirectory ?? string.Empty;
+        _draft.StagingDirectory = StagingDirectory ?? string.Empty;
+        _draft.Description = Description ?? string.Empty;
+        _draft.ConfirmToken = ConfirmToken ?? string.Empty;
+        _draft.BcdToken = BcdToken ?? string.Empty;
+        _draft.ModeIndex = ModeIndex;
+        _draft.RebootOnSuccess = RebootOnSuccess;
+        _draft.EmitFirstBootEvidence = EmitFirstBootEvidence;
+        _draft.Force = Force;
+        _draft.InjectedWimPath = _injectedWimPath;
+        _draft.InjectedSdiPath = _injectedSdiPath;
+        _service.SaveDraft(_draft);
+    }
+
+    partial void OnCarrierKindIndexChanged(int value) => PersistDraft();
+
+    partial void OnCarrierPathChanged(string value) => PersistDraft();
+
+    partial void OnPayloadDirectoryChanged(string value) => PersistDraft();
+
+    partial void OnStagingDirectoryChanged(string value) => PersistDraft();
+
+    partial void OnDescriptionChanged(string value) => PersistDraft();
+
+    partial void OnModeIndexChanged(int value) => PersistDraft();
+
+    partial void OnRebootOnSuccessChanged(bool value) => PersistDraft();
+
+    partial void OnEmitFirstBootEvidenceChanged(bool value) => PersistDraft();
+
+    partial void OnForceChanged(bool value) => PersistDraft();
+
+    partial void OnConfirmTokenChanged(string value) => PersistDraft();
+
+    partial void OnBcdTokenChanged(string value) => PersistDraft();
+
+    partial void OnCenterStateChanged(DeploymentCenterState value) => NotifyCenterButtons();
+
+    partial void OnLoopStateChanged(ClosedLoopState value) => NotifyCenterButtons();
+
+    partial void OnLoopStageChanged(ClosedLoopStage value) => NotifyCenterButtons();
+
+    private void NotifyCenterButtons()
+    {
+        OnPropertyChanged(nameof(StartDeployVisibility));
+        OnPropertyChanged(nameof(SetBootVisibility));
+        OnPropertyChanged(nameof(RebootVisibility));
+        OnPropertyChanged(nameof(ReportVisibility));
+        OnPropertyChanged(nameof(RetryVisibility));
+        OnPropertyChanged(nameof(LoopIdleVisibility));
+        OnPropertyChanged(nameof(LoopRebootPendingVisibility));
+        OnPropertyChanged(nameof(LoopFailedVisibility));
     }
 
     private FirpeCarrierSource? BuildCarrierSource(out string? error)
@@ -685,6 +895,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
         LoopState = ClosedLoopState.Failed;
         LoopStatusSeverity = InfoBarSeverity.Error;
         LoopStatusText = message;
+        ErrorCard = UserErrorCatalog.FromFailure(message);
     }
 
     private string? ValidateBootInputs()

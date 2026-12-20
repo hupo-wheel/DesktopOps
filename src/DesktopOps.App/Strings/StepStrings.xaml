@@ -10,7 +10,7 @@
 
     <x:String x:Key="Mode.Novice">新手模式</x:String>
     <x:String x:Key="Mode.Expert">专家模式</x:String>
-    <x:String x:Key="Mode.NoviceTip">只显示必要步骤，加域与静态 IP 默认跳过。</x:String>
+    <x:String x:Key="Mode.NoviceTip">只显示四个必要步骤：选系统 → 装到哪 → 用户名设置 → 确认开始；更多选项收在“高级设置”。</x:String>
     <x:String x:Key="Mode.ExpertTip">显示全部配置项与写入位置，适合熟练运维人员。</x:String>
 
     <x:String x:Key="Join.StepTitle">加入公司域（可选）</x:String>

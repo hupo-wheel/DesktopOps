@@ -237,12 +237,12 @@
                         PlaceholderText="{StaticResource PeDeploy.PayloadHint}"
                         Text="{x:Bind PeViewModel.PayloadDirectory, Mode=TwoWay}" />
 
-                    <!-- 单按钮·四状态 -->
+                    <!-- 四态主按钮：① 未准备 → ② 已就绪 → ③ 已注册待重启 → ④ 有结果 -->
                     <Button
                         Click="OnStartDeploymentClick"
                         Content="{StaticResource PeDeploy.StartDeployment}"
                         Style="{StaticResource AccentButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.LoopIdleVisibility, Mode=OneWay}" />
+                        Visibility="{x:Bind PeViewModel.StartDeployVisibility, Mode=OneWay}" />
                     <StackPanel
                         Orientation="Horizontal"
                         Spacing="12"
@@ -258,21 +258,61 @@
                     </StackPanel>
                     <Button
                         Click="OnConfirmRegisterClick"
-                        Content="{StaticResource PeDeploy.ConfirmRegister}"
+                        Content="{StaticResource PeDeploy.SetBoot}"
                         Style="{StaticResource AccentButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.LoopAwaitConfirmVisibility, Mode=OneWay}" />
-                    <InfoBar
-                        CornerRadius="12"
-                        IsClosable="False"
-                        IsOpen="True"
-                        Message="{StaticResource PeDeploy.LoopRebootPending}"
-                        Severity="Success"
-                        Title="{StaticResource PeDeploy.LoopStateRebootPending}"
-                        Visibility="{x:Bind PeViewModel.LoopRebootPendingVisibility, Mode=OneWay}" />
+                        Visibility="{x:Bind PeViewModel.SetBootVisibility, Mode=OneWay}" />
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="12"
+                        Visibility="{x:Bind PeViewModel.RebootVisibility, Mode=OneWay}">
+                        <Button
+                            Click="OnRebootNowClick"
+                            Content="{StaticResource PeDeploy.RebootNow}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            Click="OnCancelBootClick"
+                            Content="{StaticResource PeDeploy.CancelBoot}" />
+                    </StackPanel>
+                    <Button
+                        Click="OnReportClick"
+                        Content="{StaticResource PeDeploy.ReportButton}"
+                        Visibility="{x:Bind PeViewModel.ReportVisibility, Mode=OneWay}" />
                     <Button
                         Click="OnRetryClick"
                         Content="{StaticResource PeDeploy.Retry}"
-                        Visibility="{x:Bind PeViewModel.LoopFailedVisibility, Mode=OneWay}" />
+                        Visibility="{x:Bind PeViewModel.RetryVisibility, Mode=OneWay}" />
+
+                    <!-- 错误卡片：说人话 + 影响 + 修复建议 + 折叠技术细节 -->
+                    <Border
+                        Padding="16"
+                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                        CornerRadius="12"
+                        Visibility="{x:Bind PeViewModel.ErrorCardVisibility, Mode=OneWay}">
+                        <StackPanel Spacing="6">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{x:Bind PeViewModel.ErrorCard.Title, Mode=OneWay}" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Cause, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Impact, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Suggestion, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <Expander HorizontalAlignment="Stretch">
+                                <Expander.Header>
+                                    <TextBlock Text="{StaticResource PeDeploy.ErrorDetailHeader}" />
+                                </Expander.Header>
+                                <TextBlock
+                                    FontFamily="Consolas"
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Detail, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
 
                     <InfoBar
                         CornerRadius="12"

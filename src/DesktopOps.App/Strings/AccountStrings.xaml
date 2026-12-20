@@ -13,6 +13,7 @@
     <x:String x:Key="Account.AdminGroupHint">建议保留，便于后续维护与部署。</x:String>
     <x:String x:Key="Account.UserNameInvalid">用户名不能包含 \ / [ ] : ; | = , + * ? &lt; &gt; @ " 这些字符，且不超过 20 个字符。</x:String>
     <x:String x:Key="Account.PasswordMismatch">两次输入的密码不一致。</x:String>
+    <x:String x:Key="Account.ServerAccountNote">当前为 Windows Server 镜像：不创建新用户，使用内置 Administrator 账户（自动启用）。</x:String>
     <x:String x:Key="Account.Back">上一步：目标与分区</x:String>
     <x:String x:Key="Account.Next">下一步：设备名</x:String>
 

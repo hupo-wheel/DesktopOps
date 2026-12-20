@@ -1,0 +1,224 @@
+<Page
+    x:Class="DesktopOps.App.Views.NoviceConfirmPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:DesktopOps.App.ViewModels">
+    <ScrollViewer Padding="0,0,0,24">
+        <StackPanel
+            MaxWidth="1000"
+            HorizontalAlignment="Center"
+            Spacing="20">
+            <StackPanel Spacing="4">
+                <TextBlock
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    Text="第 4 步：确认开始" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="核对下面的安装内容后点“开始重装”：程序会自动准备自动安装环境和安装文件，在写入开机启动项前还会再请你确认一次。"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <Border
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12">
+                <StackPanel Spacing="10">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="确认要安装的内容" />
+                    <TextBlock
+                        Text="{x:Bind SummaryImage, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Text="{x:Bind SummaryTarget, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Text="{x:Bind AccountSummary, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="除了上面标出的“将清空”的分区外，其他磁盘和分区不会被改动。"
+                        TextWrapping="Wrap" />
+                    <ComboBox
+                        Header="安装环境来源"
+                        ItemsSource="{x:Bind PeViewModel.CarrierKindOptions}"
+                        SelectedIndex="{x:Bind PeViewModel.CarrierKindIndex, Mode=TwoWay}" />
+                    <TextBox
+                        Header="自动安装环境（FirPE 来源：解压目录或 ISO 文件）"
+                        LostFocus="OnCarrierLostFocus"
+                        PlaceholderText="{x:Bind PeViewModel.CarrierPathHint, Mode=OneWay}"
+                        Text="{x:Bind PeViewModel.CarrierPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </StackPanel>
+            </Border>
+
+            <Border
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12">
+                <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="准备工作检查" />
+                        <Button
+                            Grid.Column="1"
+                            Click="OnRecheckClick"
+                            Content="重新检查" />
+                    </Grid>
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind PreflightSummary, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{x:Bind PreflightItems}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PreflightCheckItemViewModel">
+                                <Grid
+                                    Padding="0,10"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="0,1,0,0"
+                                    ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="{x:Bind Title}" />
+                                        <TextBlock
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind Detail}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Text="{x:Bind SeverityText}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <Border
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="12">
+                <StackPanel Spacing="10">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="开始安装" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="“开始重装”只做准备工作（生成安装文件与开机启动项），不会立刻重启；重启由你点击“立即重启开始安装”决定。"
+                        TextWrapping="Wrap" />
+
+                    <Button
+                        Click="OnStartDeploymentClick"
+                        Content="{StaticResource PeDeploy.StartDeployment}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{x:Bind PeViewModel.StartDeployVisibility, Mode=OneWay}" />
+
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="12"
+                        Visibility="{x:Bind PeViewModel.LoopProgressVisibility, Mode=OneWay}">
+                        <ProgressRing
+                            Width="20"
+                            Height="20"
+                            IsActive="True" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Text="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Button
+                        Click="OnSetBootClick"
+                        Content="{StaticResource PeDeploy.SetBoot}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{x:Bind PeViewModel.SetBootVisibility, Mode=OneWay}" />
+
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="12"
+                        Visibility="{x:Bind PeViewModel.RebootVisibility, Mode=OneWay}">
+                        <Button
+                            Click="OnRebootNowClick"
+                            Content="{StaticResource PeDeploy.RebootNow}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            Click="OnCancelBootClick"
+                            Content="{StaticResource PeDeploy.CancelBoot}" />
+                    </StackPanel>
+
+                    <Button
+                        Click="OnReportClick"
+                        Content="{StaticResource PeDeploy.ReportButton}"
+                        Visibility="{x:Bind PeViewModel.ReportVisibility, Mode=OneWay}" />
+
+                    <Button
+                        Click="OnRetryClick"
+                        Content="{StaticResource PeDeploy.Retry}"
+                        Visibility="{x:Bind PeViewModel.RetryVisibility, Mode=OneWay}" />
+
+                    <!-- 错误卡片：说人话 + 影响 + 修复建议 + 折叠技术细节 -->
+                    <Border
+                        Padding="16"
+                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                        CornerRadius="12"
+                        Visibility="{x:Bind PeViewModel.ErrorCardVisibility, Mode=OneWay}">
+                        <StackPanel Spacing="6">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{x:Bind PeViewModel.ErrorCard.Title, Mode=OneWay}" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Cause, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Impact, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="{x:Bind PeViewModel.ErrorCard.Suggestion, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <Expander HorizontalAlignment="Stretch">
+                                <Expander.Header>
+                                    <TextBlock Text="{StaticResource PeDeploy.ErrorDetailHeader}" />
+                                </Expander.Header>
+                                <TextBlock
+                                    FontFamily="Consolas"
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Detail, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+
+                    <InfoBar
+                        CornerRadius="12"
+                        IsClosable="False"
+                        IsOpen="{x:Bind PeViewModel.IsLoopStatusOpen, Mode=OneWay}"
+                        Message="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
+                        Severity="{x:Bind PeViewModel.LoopStatusSeverity, Mode=OneWay}" />
+                </StackPanel>
+            </Border>
+
+            <Button
+                HorizontalAlignment="Left"
+                Click="OnBackClick"
+                Content="上一步：用户名设置" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -21,7 +21,7 @@ public sealed partial class DeployCenterPage : Page
             services.ProcessRunner,
             services.Paths.DeployDirectory,
             services.Paths.DeployPlansDirectory);
-        PeViewModel = new PeDeployViewModel(services.Strings, services.PeDeploy);
+        PeViewModel = new PeDeployViewModel(services.Strings, services.PeDeploy, services.GenerateUnattendForSession);
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -167,9 +167,67 @@ public sealed partial class DeployCenterPage : Page
         }
     }
 
+    private async void OnRebootNowClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ConfirmRebootTitle"),
+            Content = _strings.Get("PeDeploy.ConfirmRebootBody"),
+            PrimaryButtonText = _strings.Get("PeDeploy.ConfirmRebootPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await PeViewModel.RebootNowAsync();
+        }
+    }
+
+    private async void OnCancelBootClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ConfirmUnregisterTitle"),
+            Content = _strings.Get("PeDeploy.ConfirmUnregisterBody"),
+            PrimaryButtonText = _strings.Get("PeDeploy.ConfirmUnregisterPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            await PeViewModel.CancelBootAsync();
+        }
+    }
+
+    private async void OnReportClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ReportTitle"),
+            Content = new ScrollViewer
+            {
+                MaxHeight = 420,
+                Content = new TextBlock
+                {
+                    IsTextSelectionEnabled = true,
+                    Text = string.IsNullOrWhiteSpace(PeViewModel.ReportText)
+                        ? _strings.Get("PeDeploy.None")
+                        : PeViewModel.ReportText,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            },
+            CloseButtonText = _strings.Get("PeDeploy.Close")
+        };
+        await dialog.ShowAsync();
+    }
+
     private void OnRetryClick(object sender, RoutedEventArgs e)
     {
         PeViewModel.ResetLoop();
+        _ = PeViewModel.RefreshAsync();
     }
 
     private StackPanel BuildRegisterConfirmPanel()

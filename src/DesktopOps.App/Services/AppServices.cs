@@ -3,6 +3,7 @@ using DesktopOps.App.ViewModels;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.SelfCheck;
+using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Imaging;
@@ -48,6 +49,7 @@ public sealed class AppServices : IDisposable
         ProcessRunner = new ProcessRunner(Logger);
         IsoMedia = new IsoMediaMounter(ProcessRunner);
         Processor = new ProcessorProbe(ProcessRunner);
+        ServerHardware = new ServerHardwareProbe(ProcessRunner);
         DismService = new DismService(ProcessRunner, logger: Logger);
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
@@ -66,13 +68,15 @@ public sealed class AppServices : IDisposable
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
         Wizard = new WizardSession();
+        DeploymentDrafts = new DeploymentDraftStore(Paths.JobsDirectory);
         DeployPlans = new DeployPlanService(Wizard, Paths, ProcessRunner, Logger);
+        var isoMounter = new PowerShellIsoMounter(ProcessRunner);
         FirpeInjector = new FirpeInjector(
-            new PowerShellIsoMounter(ProcessRunner),
+            isoMounter,
             new FirPeSourceProvider(),
             new PeWimBuilder(DismService, Logger),
             Logger);
-        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, FirpeInjector, Logger, Settings);
+        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, FirpeInjector, Logger, Settings, isoMounter);
     }
 
     /// <summary>UI 线程调度队列。</summary>
@@ -98,6 +102,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>本机处理器探测（旧版 Windows 镜像的处理器兼容提示）。</summary>
     public ProcessorProbe Processor { get; }
+
+    /// <summary>本机硬件平台探测（服务器镜像安装前的处理器/主板复核）。</summary>
+    public ServerHardwareProbe ServerHardware { get; }
 
     /// <summary>DISM 服务。</summary>
     public IDismService DismService { get; }
@@ -132,6 +139,9 @@ public sealed class AppServices : IDisposable
     /// <summary>向导共享状态；不持久化源地址或凭据。</summary>
     public WizardSession Wizard { get; }
 
+    /// <summary>部署草稿持久化（jobs\{jobId}\draft.json；向导与执行中心共用）。</summary>
+    public DeploymentDraftStore DeploymentDrafts { get; }
+
     /// <summary>部署计划（dry-run）服务。</summary>
     public DeployPlanService DeployPlans { get; }
 
@@ -140,6 +150,22 @@ public sealed class AppServices : IDisposable
 
     /// <summary>FirPE 载体注入编排（探测、注入、回滚）。</summary>
     public IFirpeInjector FirpeInjector { get; }
+
+    /// <summary>按当前向导会话重新生成 unattend.xml 并写入会话（供一键闭环在 prepare 前调用）。</summary>
+    /// <returns>是否成功与失败说明。</returns>
+    public (bool Succeeded, string? Error) GenerateUnattendForSession()
+    {
+        var review = new ReviewExportViewModel(
+            Wizard,
+            Strings,
+            DnsPresets,
+            RegistryManifests,
+            OfflineRegistry,
+            ProcessRunner,
+            DeployPlans,
+            Paths.DeployDirectory);
+        return review.Generate() ? (true, null) : (false, review.StatusMessage);
+    }
 
     /// <summary>释放文件日志与 HTTP 客户端。</summary>
     public void Dispose()

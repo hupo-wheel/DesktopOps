@@ -144,6 +144,8 @@ public sealed class DeployStageExecutor
                     exitCode = failCode;
                 }
             }
+
+            options.StepCompleted?.Invoke(step);
         }
 
         var expectedToken = DeployConfirmTokens.BuildRToken(
@@ -294,6 +296,27 @@ public sealed class DeployStageExecutor
         if (!options.DryRun && shareStep.IsBlocking)
         {
             return Finish();
+        }
+
+        // G04 介质前置守门（fail-closed）：真实执行必须在任何格式化前解析到安装介质。
+        // 共享挂载（D02）后复测一次，兼容 MediaRoot 位于共享盘符（Z:\…）的场景。
+        if (!options.DryRun)
+        {
+            if (!mediaResolved)
+            {
+                mediaResolved = ResolveMedia(request, out mediaRoot, out mediaFormat, out mediaNote);
+                mediaDisplay = mediaResolved ? mediaRoot : "<MEDIA_ROOT>";
+            }
+
+            if (!mediaResolved)
+            {
+                var mediaGuard = new StageStepResult(
+                    "G04.preflight-media", "预检：安装介质", "（MediaRoot/自动探测）",
+                    StageStepOutcome.Blocked, null,
+                    "无法定位安装介质：" + mediaNote + "；已中止，未格式化任何分区。", null);
+                Record(mediaGuard, StageExitCodes.Environment);
+                return Finish();
+            }
         }
 
         // D03 盘符分配（幂等：真实模式所需盘符均已存在则跳过，不重分配）

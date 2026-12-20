@@ -35,11 +35,18 @@
                             <TextBlock
                                 Style="{StaticResource BodyStrongTextBlockStyle}"
                                 Text="{StaticResource Account.UserNameLabel}" />
-                            <TextBox Text="{x:Bind ViewModel.UserName, Mode=TwoWay}" />
+                            <TextBox
+                                Text="{x:Bind ViewModel.UserName, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.IsUserNameEditable, Mode=OneWay}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{StaticResource Account.UserNameHint}"
                                 TextWrapping="Wrap" />
+                            <TextBlock
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{StaticResource Account.ServerAccountNote}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.ServerAccountVisibility, Mode=OneWay}" />
                             <TextBlock
                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                                 Text="{x:Bind ViewModel.UserNameError, Mode=OneWay}"
@@ -54,7 +61,7 @@
                             <PasswordBox PasswordChanged="OnPasswordChanged" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{StaticResource Account.PasswordHint}"
+                                Text="{x:Bind ViewModel.PasswordHint, Mode=OneWay}"
                                 TextWrapping="Wrap" />
                         </StackPanel>
 
@@ -73,7 +80,8 @@
                         <StackPanel Spacing="4">
                             <CheckBox
                                 Content="{StaticResource Account.AdminGroupLabel}"
-                                IsChecked="{x:Bind ViewModel.AddToAdministrators, Mode=TwoWay}" />
+                                IsChecked="{x:Bind ViewModel.AddToAdministrators, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.IsUserNameEditable, Mode=OneWay}" />
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Text="{StaticResource Account.AdminGroupHint}"
