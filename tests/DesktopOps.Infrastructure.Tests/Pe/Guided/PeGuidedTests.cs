@@ -442,11 +442,16 @@ public sealed class PeGuidedOrchestratorTests
             var staging = PrepareStaging(workspace, plan);
             var capture = new DeployCapture();
             var calls = new List<string>();
+            ProcessRequest? mountRequest = null;
             var runner = new Mock<IProcessRunner>();
             runner.Setup(item => item.RunAsync(
                     It.Is<ProcessRequest>(request => request.FileName == "net.exe"),
                     It.IsAny<CancellationToken>()))
-                .Callback(() => calls.Add("net"))
+                .Callback<ProcessRequest, CancellationToken>((request, _) =>
+                {
+                    mountRequest = request;
+                    calls.Add("net");
+                })
                 .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
             runner.Setup(item => item.RunAsync(
                     It.Is<ProcessRequest>(request => request.FileName == "powershell.exe"),
@@ -467,6 +472,8 @@ public sealed class PeGuidedOrchestratorTests
 
             outcome.Succeeded.Should().BeTrue();
             calls.Should().Equal("net", "deploy");
+            mountRequest!.Arguments.Should().Equal("use", "Z:", @"\\172.16.20.1\VM_Share", "/persistent:no");
+            mountRequest.Arguments.Should().NotContain("/user:guest");
             capture.Request!.ShareUnc.Should().Be(@"\\172.16.20.1\VM_Share");
             capture.Request.MediaRoot.Should().Be(@"Z:\win10");
         }
@@ -578,6 +585,232 @@ public sealed class PeGuidedOrchestratorTests
             capture.Request!.JobId.Should().Be("job-1");
             capture.Request!.FirstLogonCleanup.Should().NotBeNull();
             capture.Request!.FirstLogonCleanup!.FirstLogon.Should().NotBeEmpty();
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    private static DeploymentPlan V2Plan(DeploymentPlanMode mode)
+    {
+        var auto = mode == DeploymentPlanMode.Auto;
+        var v1Mode = mode switch
+        {
+            DeploymentPlanMode.Auto => PeGuidedMode.Auto,
+            DeploymentPlanMode.Probe => PeGuidedMode.Probe,
+            _ => PeGuidedMode.Manual
+        };
+        return DeploymentPlanFactory.Build(new DeploymentPlanInput
+        {
+            Base = new PeGuidedPlanInput
+            {
+                Mode = v1Mode,
+                DiskNumber = 0,
+                WindowsPartitionNumber = 3,
+                EspPartitionNumber = 1,
+                WindowsPartitionSizeBytes = 63L * 1024 * 1024 * 1024,
+                WindowsVolumeLabel = "WINDOWS",
+                InstallIndex = 2,
+                BootMode = DeployBootMode.Uefi,
+                ConfirmToken = auto ? "DEPLOY-R-0-3-WINDOWS-63" : null,
+                BcdToken = auto ? "BCD-OVERWRITE-OK" : null
+            },
+            JobId = "job-v2-auth",
+            Boot = new DeploymentBoot("DesktopOps PE 部署", true, true)
+        });
+    }
+
+    [Fact]
+    public async Task V2_Auto_Plan_Without_Authorization_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            DeploymentPlanStore.Save(V2Plan(DeploymentPlanMode.Auto), workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("授权"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Auto_Plan_With_Authorization_Executes()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var authorized = DeploymentPlanHasher.Authorize(
+                V2Plan(DeploymentPlanMode.Auto), AuthorizationSource.ExpertFinal, DateTimeOffset.UtcNow);
+            DeploymentPlanStore.Save(authorized, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+            capture.Request!.JobId.Should().Be("job-v2-auth");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Tampered_Plan_After_Authorization_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var authorized = DeploymentPlanHasher.Authorize(
+                V2Plan(DeploymentPlanMode.Auto), AuthorizationSource.ExpertFinal, DateTimeOffset.UtcNow);
+            DeploymentPlanStore.Save(authorized with { WindowsLabel = "TAMPERED" }, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("哈希不匹配"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Staging_Check_Blocks_When_Expected_File_Missing()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Staging = new DeploymentStaging(workspace.Root,
+                [
+                    new DeploymentExpectedFile(DeploymentPlanStore.PlanFileName, null, 0),
+                    new DeploymentExpectedFile("templates\\diskpart\\assign-letters.tpl", null, 5),
+                    new DeploymentExpectedFile("templates\\diskpart\\missing.tpl", null, 0)
+                ])
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("暂存目录自检失败");
+            outcome.Errors.Should().Contain(error => error.Contains("缺少暂存文件"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Staging_Check_Blocks_When_Size_Mismatches()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Staging = new DeploymentStaging(workspace.Root,
+                [
+                    new DeploymentExpectedFile("templates\\diskpart\\assign-letters.tpl", null, 999)
+                ])
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("大小不一致"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Staging_Check_Passes_When_Expected_Files_Match()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Staging = new DeploymentStaging(workspace.Root,
+                [
+                    new DeploymentExpectedFile(DeploymentPlanStore.PlanFileName, null, 0),
+                    new DeploymentExpectedFile("templates\\diskpart\\assign-letters.tpl", null, 5)
+                ])
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
         }
         finally
         {

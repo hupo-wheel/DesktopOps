@@ -55,7 +55,7 @@ public static class DeploymentPlanFactory
 
         var v1 = PeGuidedPlanFactory.Build(input.Base);
         var plan = DeploymentPlan.FromPeGuidedPlan(v1, input.JobId);
-        return plan with
+        var built = plan with
         {
             PlanId = string.IsNullOrWhiteSpace(input.PlanId) ? plan.PlanId : input.PlanId!,
             PlanSha256 = input.PlanSha256,
@@ -68,5 +68,10 @@ public static class DeploymentPlanFactory
             Cleanup = input.Cleanup,
             Progress = input.Progress
         };
+
+        // 未显式提供哈希时按计划内容自动计算（授权绑定与 PE 侧防篡改复核用）。
+        return string.IsNullOrWhiteSpace(input.PlanSha256)
+            ? DeploymentPlanHasher.WithComputedHash(built)
+            : built;
     }
 }

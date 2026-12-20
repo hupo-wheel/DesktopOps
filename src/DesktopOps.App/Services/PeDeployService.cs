@@ -1,4 +1,5 @@
 using DesktopOps.Core.Logging;
+using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Paths;
@@ -96,7 +97,9 @@ public sealed class PeDeployService
     private readonly IFirpeInjector _injector;
     private readonly IStructuredLogger _logger;
     private readonly DeploymentJobCoordinator _jobs;
+    private readonly SettingsService? _settings;
     private string? _currentJobId;
+    private string? _currentPlanFile;
 
     /// <summary>创建服务。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -104,12 +107,14 @@ public sealed class PeDeployService
     /// <param name="runner">进程执行器（bcdedit 经 IProcessRunner）。</param>
     /// <param name="injector">FirPE 载体注入编排（探测/注入/回滚）。</param>
     /// <param name="logger">结构化日志。</param>
+    /// <param name="settings">设置服务（读取向导模式，决定授权来源；可选）。</param>
     public PeDeployService(
         WizardSession session,
         DesktopOpsPaths paths,
         IProcessRunner runner,
         IFirpeInjector injector,
-        IStructuredLogger logger)
+        IStructuredLogger logger,
+        SettingsService? settings = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -122,6 +127,7 @@ public sealed class PeDeployService
         _injector = injector;
         _logger = logger;
         _jobs = new DeploymentJobCoordinator(_paths.JobsDirectory);
+        _settings = settings;
     }
 
     /// <summary>引导工件目录（计划/报告/状态）。</summary>
@@ -286,6 +292,7 @@ public sealed class PeDeployService
         if (outcome.Succeeded)
         {
             _currentJobId = jobId;
+            _currentPlanFile = outcome.PlanFile;
             try
             {
                 _jobs.BeginStaged(jobId, outcome.PlanFile);
@@ -486,6 +493,16 @@ public sealed class PeDeployService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Apply)
+        {
+            // 真实写 BCD 前先把人工确认落进 v2 计划的授权记录（绑定计划内容哈希）。
+            var authError = TryAuthorizeStagedPlan(request.StagingDirectory);
+            if (authError is not null)
+            {
+                return new PeBootOutcome(null, null, null, null, [authError]);
+            }
+        }
+
         var outcome = await CreateBootOrchestrator().RegisterAsync(request, cancellationToken).ConfigureAwait(false);
         if (request.Apply && outcome.Succeeded)
         {
@@ -493,6 +510,70 @@ public sealed class PeDeployService
         }
 
         return outcome;
+    }
+
+    /// <summary>给暂存目录的 v2 计划写入一次性授权（v1 计划或无计划时跳过；已授权时幂等保留）。</summary>
+    private string? TryAuthorizeStagedPlan(string stagingDirectory)
+    {
+        try
+        {
+            var planFile = ResolveStagedPlanFile(stagingDirectory);
+            if (planFile is null)
+            {
+                return null;
+            }
+
+            var plan = DeploymentPlanStore.TryLoad(planFile, out var loadError);
+            if (plan is null)
+            {
+                return "读取待授权部署计划失败：" + loadError;
+            }
+
+            if (plan.SchemaVersion < DeploymentPlan.CurrentSchemaVersion
+                || !string.Equals(plan.Kind, DeploymentPlan.PlanKind, StringComparison.Ordinal))
+            {
+                return null; // v1 计划（pe-guided v1）：无 v2 授权节点，保持原行为。
+            }
+
+            if (plan.Authorization is not null)
+            {
+                return null; // 已授权：幂等保留首次授权记录。
+            }
+
+            var source = _settings?.WizardMode == WizardMode.Expert
+                ? AuthorizationSource.ExpertFinal
+                : AuthorizationSource.NoviceStep3;
+            var authorized = DeploymentPlanHasher.Authorize(plan, source, DateTimeOffset.UtcNow);
+            var errors = DeploymentPlanValidator.Validate(authorized);
+            if (errors.Count > 0)
+            {
+                return "部署计划授权校验失败：" + string.Join("；", errors);
+            }
+
+            DeploymentPlanStore.Save(authorized, Path.GetDirectoryName(planFile)!);
+            return null;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "写入部署计划授权失败：" + exception.Message;
+        }
+    }
+
+    private string? ResolveStagedPlanFile(string stagingDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(stagingDirectory))
+        {
+            var candidate = Path.Combine(Path.GetFullPath(stagingDirectory.Trim()), DeploymentPlanStore.PlanFileName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return !string.IsNullOrWhiteSpace(_currentPlanFile) && File.Exists(_currentPlanFile)
+            ? _currentPlanFile
+            : null;
     }
 
     private void AdvanceCurrentJob(DeploymentJobState target, string? resultPath = null)

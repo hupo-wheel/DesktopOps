@@ -188,15 +188,8 @@ public sealed class DeploymentPlanTests
     [Fact]
     public void MissingForClosedLoop_CompletePlan_IsEmpty()
     {
-        var plan = ValidAutoPlan() with
+        var basePlan = ValidAutoPlan() with
         {
-            PlanSha256 = "a".PadLeft(64, 'a'),
-            Authorization = new DeploymentAuthorization(
-                AuthorizationSource.NoviceStep3,
-                DateTimeOffset.UtcNow,
-                "a".PadLeft(64, 'a'),
-                null,
-                "nonce-1"),
             Image = new DeploymentImage(
                 "win11.iso", ImageSourceFormat.Iso, "b".PadLeft(64, 'b'), 5L * OneGb, "media", "sources\\install.wim", null),
             Unattend = new DeploymentUnattend("unattend.xml", null, true),
@@ -206,9 +199,25 @@ public sealed class DeploymentPlanTests
             Boot = new DeploymentBoot("DesktopOps PE", true, true),
             Cleanup = new DeploymentCleanup([], "first-boot-report.json")
         };
+        var plan = DeploymentPlanHasher.Authorize(basePlan, AuthorizationSource.NoviceStep3, DateTimeOffset.UtcNow);
 
+        plan.PlanSha256.Should().Be(DeploymentPlanHasher.Compute(basePlan));
         DeploymentPlanValidator.Validate(plan).Should().BeEmpty();
         DeploymentPlanValidator.MissingForClosedLoop(plan).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_StagingExpectedFile_PathTraversal_IsRejected()
+    {
+        var plan = ValidManualPlan() with
+        {
+            Staging = new DeploymentStaging(
+                @"C:\DesktopOpsPE",
+                [new DeploymentExpectedFile("..\\evil.txt", null, 0)])
+        };
+
+        DeploymentPlanValidator.Validate(plan)
+            .Should().Contain(error => error.Contains("期望文件路径非法"));
     }
 
     [Fact]
@@ -263,6 +272,10 @@ public sealed class DeploymentPlanTests
         plan.Discriminator.Should().Be("Win10");
         plan.InstallIndex.Should().Be(2);
         plan.BootMode.Should().Be(DeployBootMode.Uefi);
+
+        // 工厂自动回填内容哈希（授权绑定与 PE 防篡改复核用）。
+        plan.PlanSha256.Should().NotBeNullOrWhiteSpace();
+        plan.PlanSha256.Should().Be(DeploymentPlanHasher.Compute(plan));
 
         DeploymentPlanValidator.Validate(plan).Should().BeEmpty();
     }

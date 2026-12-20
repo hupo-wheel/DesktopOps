@@ -72,7 +72,7 @@ public sealed class AppServices : IDisposable
             new FirPeSourceProvider(),
             new PeWimBuilder(DismService, Logger),
             Logger);
-        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, FirpeInjector, Logger);
+        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, FirpeInjector, Logger, Settings);
     }
 
     /// <summary>UI 线程调度队列。</summary>

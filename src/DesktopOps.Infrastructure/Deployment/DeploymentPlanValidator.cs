@@ -38,6 +38,7 @@ public static class DeploymentPlanValidator
         ValidateStaging(plan.Staging, errors);
         ValidateBoot(plan.Boot, errors);
         ValidateCleanup(plan.Cleanup, errors);
+        errors.AddRange(DeploymentPlanHasher.Verify(plan));
 
         return errors;
     }
@@ -194,6 +195,32 @@ public static class DeploymentPlanValidator
         if (string.IsNullOrWhiteSpace(staging.Directory))
         {
             errors.Add("staging.directory 不能为空。");
+        }
+
+        foreach (var file in staging.ExpectedFiles)
+        {
+            var relative = file.RelativePath?.Trim() ?? string.Empty;
+            if (relative.Length == 0)
+            {
+                errors.Add("staging 期望文件 relativePath 不能为空。");
+                continue;
+            }
+
+            if (Path.IsPathRooted(relative)
+                || relative.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Any(segment => segment == ".."))
+            {
+                errors.Add("staging 期望文件路径非法：" + relative + "。");
+            }
+
+            if (file.SizeBytes < 0)
+            {
+                errors.Add("staging 期望文件 sizeBytes 不能为负数：" + relative + "。");
+            }
+
+            if (file.Sha256 is not null && !IsHexSha256(file.Sha256))
+            {
+                errors.Add("staging 期望文件 sha256 必须是 64 位十六进制：" + relative + "。");
+            }
         }
     }
 

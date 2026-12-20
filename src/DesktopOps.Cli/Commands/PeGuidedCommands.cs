@@ -147,16 +147,37 @@ internal static class PeGuidedCommands
         PeGuidedMode mode)
     {
         var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var stagingFull = Path.GetFullPath(staging);
+        var expectedFiles = new List<DeploymentExpectedFile>
+        {
+            new(DeploymentPlanStore.PlanFileName, null, 0)
+        };
+        foreach (var file in Directory.EnumerateFiles(templatesRoot, "*.tpl")
+                     .OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+        {
+            expectedFiles.Add(new DeploymentExpectedFile(
+                "templates\\diskpart\\" + Path.GetFileName(file),
+                null,
+                new FileInfo(file).Length));
+        }
+
         var v2Plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             Base = input,
             JobId = jobId,
+            Staging = new DeploymentStaging(stagingFull, expectedFiles),
             Boot = new DeploymentBoot(
                 string.IsNullOrWhiteSpace(input.Description) ? "DesktopOps PE 部署" : input.Description!.Trim(),
                 OneShot: true,
                 ClearEspBootSequenceOnSuccess: true),
             Cleanup = DeploymentCleanupDefaults.CreateDefault()
         });
+        if (mode == PeGuidedMode.Auto)
+        {
+            // 命令行显式给出 auto 确认串 = 准备端人工审批：写入一次性授权并绑定计划内容哈希。
+            v2Plan = DeploymentPlanHasher.Authorize(v2Plan, AuthorizationSource.ExpertFinal, DateTimeOffset.UtcNow);
+        }
+
         var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
         {
             StagingDirectory = staging,
@@ -178,6 +199,10 @@ internal static class PeGuidedCommands
         Console.WriteLine("pe-guided prepare-v2 完成：");
         Console.WriteLine("  作业：" + jobId);
         Console.WriteLine("  模式：" + mode);
+        Console.WriteLine("  计划哈希：" + (v2Plan.PlanSha256 ?? "（无）"));
+        Console.WriteLine("  授权：" + (v2Plan.Authorization is null
+            ? "未写入（仅 auto 模式需要）"
+            : v2Plan.Authorization.Source + " @ " + v2Plan.Authorization.ConfirmedAtUtc.ToString("o", CultureInfo.InvariantCulture)));
         Console.WriteLine("  计划文件：" + outcome.PlanFile);
         Console.WriteLine("  模板目录：" + outcome.TemplatesDirectory + "（" + outcome.CopiedTemplates.ToString(CultureInfo.InvariantCulture) + " 个模板）");
         Console.WriteLine(mode == PeGuidedMode.Auto
@@ -273,6 +298,7 @@ internal static class PeGuidedCommands
         Console.WriteLine("            [--share-unc <unc> --share-letter <x:>] [--windows-letter W:] [--esp-letter S:] [--windows-label WINDOWS]");
         Console.WriteLine("            [--driver-dirs a;b] [--driver-packages a;b] [--description <text>] [--templates-root <dir>]");
         Console.WriteLine("            [--confirm-token <DEPLOY-R-...> --bcd-token BCD-OVERWRITE-OK --reboot-on-success]（仅 --mode auto）");
-        Console.WriteLine("            [--v2]（生成 v2 闭环计划 desktopops.deployment-plan，缺省生成 v1）");
+        Console.WriteLine("            [--v2]（生成 v2 闭环计划 desktopops.deployment-plan：自动计算 planSha256、写入 Staging 期望文件清单；");
+        Console.WriteLine("                     --mode auto 时额外写入一次性授权 Authorization(ExpertFinal) 并绑定计划哈希，PE 侧缺授权即拒绝）");
     }
 }

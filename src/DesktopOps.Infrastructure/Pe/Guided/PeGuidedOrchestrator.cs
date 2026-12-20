@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DesktopOps.Core.Deployment;
@@ -172,6 +173,7 @@ public sealed class PeGuidedOrchestrator
         string? unattendSourcePath = null;
         DeploymentCleanup? cleanup = null;
         string? jobId = null;
+        DeploymentPlan? v2Plan = null;
         if (planFile is null)
         {
             write("未找到 deploy-plan.json（--plan/--staging/默认暂存根均未命中）：进入手动选择。");
@@ -186,7 +188,7 @@ public sealed class PeGuidedOrchestrator
         else
         {
             write("  计划文件：" + planFile);
-            if (!TryLoadPlan(planFile, out plan, out unattendSourcePath, out cleanup, out jobId, out var loadErrors))
+            if (!TryLoadPlan(planFile, out plan, out unattendSourcePath, out cleanup, out jobId, out v2Plan, out var loadErrors))
             {
                 return Fail(StageExitCodes.Guard, "计划校验失败：" + string.Join("；", loadErrors), null, planFile, loadErrors.ToArray());
             }
@@ -219,6 +221,16 @@ public sealed class PeGuidedOrchestrator
         }
 
         var dryRun = plan.Mode == PeGuidedMode.Probe;
+        if (!dryRun && v2Plan?.Staging is { } staging)
+        {
+            var stagingErrors = VerifyStagingFiles(staging, planDirectory);
+            if (stagingErrors.Count > 0)
+            {
+                return Fail(StageExitCodes.Guard,
+                    "暂存目录自检失败：" + string.Join("；", stagingErrors), plan, planFile, stagingErrors.ToArray());
+            }
+        }
+
         if (!dryRun && !runRequest.Force)
         {
             var existingMarker = await TryFindExistingResultAsync(cancellationToken).ConfigureAwait(false);
@@ -442,12 +454,14 @@ public sealed class PeGuidedOrchestrator
         out string? unattendSourcePath,
         out DeploymentCleanup? cleanup,
         out string? jobId,
+        out DeploymentPlan? v2Plan,
         out IReadOnlyList<string> errors)
     {
         plan = null!;
         unattendSourcePath = null;
         cleanup = null;
         jobId = null;
+        v2Plan = null;
         errors = [];
 
         var schemaVersion = PeekSchemaVersion(planFile);
@@ -461,6 +475,7 @@ public sealed class PeGuidedOrchestrator
                 return false;
             }
 
+            // 结构校验 + 计划内容哈希与授权绑定校验（DeploymentPlanHasher.Verify）。
             var v2Errors = DeploymentPlanValidator.Validate(v2);
             if (v2Errors.Count > 0)
             {
@@ -468,17 +483,17 @@ public sealed class PeGuidedOrchestrator
                 return false;
             }
 
-            // 授权绑定：计划哈希不一致即授权失效。
-            if (v2.Authorization is not null && v2.PlanSha256 is not null
-                && !string.Equals(v2.Authorization.PlanSha256, v2.PlanSha256, StringComparison.Ordinal))
+            // auto 闭环必须有与计划哈希一致的人工授权记录（fail-closed）。
+            if (v2.Mode == DeploymentPlanMode.Auto && v2.Authorization is null)
             {
-                errors = ["授权与计划哈希不匹配：授权已失效，请重新确认。"];
+                errors = ["auto 模式计划缺少人工授权记录（authorization）：拒绝执行。"];
                 return false;
             }
 
             plan = v2.ToPeGuidedPlan();
             cleanup = v2.Cleanup;
             jobId = string.IsNullOrWhiteSpace(v2.JobId) ? null : v2.JobId;
+            v2Plan = v2;
             if (v2.Unattend is not null)
             {
                 var directory = Path.GetDirectoryName(planFile);
@@ -499,6 +514,79 @@ public sealed class PeGuidedOrchestrator
 
         plan = v1;
         return true;
+    }
+
+    private static List<string> VerifyStagingFiles(DeploymentStaging staging, string? planDirectory)
+    {
+        var errors = new List<string>();
+        var root = ResolveExistingDirectory(staging.Directory, planDirectory);
+        if (root is null)
+        {
+            return ["暂存目录不存在：" + staging.Directory];
+        }
+
+        var rootFull = Path.GetFullPath(root);
+        var prefix = rootFull.EndsWith(Path.DirectorySeparatorChar)
+            ? rootFull
+            : rootFull + Path.DirectorySeparatorChar;
+        foreach (var file in staging.ExpectedFiles)
+        {
+            var relative = file.RelativePath.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            string full;
+            try
+            {
+                full = Path.GetFullPath(Path.Combine(rootFull, relative));
+            }
+            catch (ArgumentException)
+            {
+                errors.Add("暂存文件路径非法：" + file.RelativePath);
+                continue;
+            }
+
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("暂存文件路径越界：" + file.RelativePath);
+                continue;
+            }
+
+            var info = new FileInfo(full);
+            if (!info.Exists)
+            {
+                errors.Add("缺少暂存文件：" + file.RelativePath);
+                continue;
+            }
+
+            if (file.SizeBytes > 0 && info.Length != file.SizeBytes)
+            {
+                errors.Add("暂存文件大小不一致：" + file.RelativePath
+                    + "（期望 " + file.SizeBytes.ToString(CultureInfo.InvariantCulture)
+                    + "，实际 " + info.Length.ToString(CultureInfo.InvariantCulture) + "）");
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Sha256) && !string.Equals(ComputeFileSha256(full), file.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("暂存文件哈希不一致：" + file.RelativePath);
+            }
+        }
+
+        return errors;
+    }
+
+    private static string? ResolveExistingDirectory(string? primary, string? fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(primary) && Directory.Exists(primary))
+        {
+            return primary;
+        }
+
+        return !string.IsNullOrWhiteSpace(fallback) && Directory.Exists(fallback) ? fallback : null;
+    }
+
+    private static string ComputeFileSha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private static int PeekSchemaVersion(string planFile)
@@ -647,11 +735,12 @@ public sealed class PeGuidedOrchestrator
     {
         var letter = plan.ShareLetter.TrimEnd(':', '\\') + ":";
 
-        // 匿名挂载（/user:guest 空密码），避免 PE 非交互环境下交互式凭据提示导致挂起
+        // 匿名挂载（null session）：PE 以 SYSTEM 运行时无需凭据参数即走匿名会话；
+        // 不传 /user:guest，避免 Guest 被禁用时踩 1331/1385。
         var mount = await _runner.RunAsync(new ProcessRequest
         {
             FileName = "net.exe",
-            Arguments = ["use", letter, plan.ShareUnc, "/persistent:no", "/user:guest", ""],
+            Arguments = ["use", letter, plan.ShareUnc, "/persistent:no"],
             Timeout = TimeSpan.FromSeconds(30)
         }, cancellationToken).ConfigureAwait(false);
 
