@@ -1,10 +1,18 @@
 param(
     [string]$Configuration = 'Release',
-    [string]$Version = '1.0.0',
+    [string]$Version = '202612201740 beta',
+    [string]$FileVersion = '',
     [string]$SevenZip = 'C:\Program Files\7-Zip\7z.exe',
     [string]$Iscc = ''
 )
 $ErrorActionPreference = 'Stop'
+if (-not $FileVersion) {
+    if ($Version -match '^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})') {
+        $FileVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).$($Matches[4])$($Matches[5])"
+    } else {
+        throw 'FileVersion is required when Version is not a yyyyMMddHHmm timestamp'
+    }
+}
 if (-not $Iscc) {
     $candidates = @(
         'C:\Program Files\Inno Setup 7\ISCC.exe',
@@ -36,7 +44,7 @@ try { & $SevenZip a -tzip $zipPath 'DesktopOps-Portable-win-x64' | Out-Null } fi
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zipPath)) { throw 'zip failed' }
 
 Write-Host '[3/3] Inno Setup compile'
-& $Iscc (Join-Path $root 'scripts\installer.iss') "/DAppVersion=$Version"
+& $Iscc (Join-Path $root 'scripts\installer.iss') "/DAppVersion=$Version" "/DFileVersion=$FileVersion"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $setupPath)) { throw 'iscc failed' }
 
 Get-Item $zipPath, $setupPath | Select-Object FullName, Length

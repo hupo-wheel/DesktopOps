@@ -1,6 +1,9 @@
 #define AppName "DesktopOps Assistant"
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "202612201740 beta"
+#endif
+#ifndef FileVersion
+  #define FileVersion "2026.12.20.1740"
 #endif
 
 [Setup]
@@ -8,10 +11,12 @@ AppId={{5A6E2F3C-7B14-4D2A-9C3E-8F1B6D4A2E90}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#FileVersion}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
-VersionInfoProductVersion={#AppVersion}
+VersionInfoProductVersion={#FileVersion}
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={autopf}\DesktopOps
 DefaultGroupName=DesktopOps
 PrivilegesRequired=admin
