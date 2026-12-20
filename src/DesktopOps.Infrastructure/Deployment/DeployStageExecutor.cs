@@ -63,6 +63,18 @@ public sealed record DeployStageRequest
     /// <summary>unattend 源文件路径（PE 内可见；提供则复制其内容到 Panther，缺省用内置默认 XML）。</summary>
     public string? UnattendSourcePath { get; init; }
 
+    /// <summary>是否在 unattend 中写入首次登录证据标记（specialize 注册 SYSTEM onlogon 任务回传“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
+    /// <summary>首登证据共享 UNC（可选；空则仅写新系统本地证据文件）。</summary>
+    public string? FirstBootEvidenceShareUnc { get; init; }
+
+    /// <summary>首登自清理动作清单（可选；v2 计划 Cleanup 节点）。</summary>
+    public DeploymentCleanup? FirstLogonCleanup { get; init; }
+
+    /// <summary>作业标识（可选；写入首登清理报告用于关联作业存储）。</summary>
+    public string? JobId { get; init; }
+
     /// <summary>离线驱动目录（DISM /Add-Driver /Recurse；Win7 新平台教程式支持；为空跳过）。</summary>
     public IReadOnlyList<string> DriverDirs { get; init; } = [];
 
@@ -605,11 +617,23 @@ public sealed class DeployStageExecutor
 
         Record(featureStep, StageExitCodes.Failure);
 
-        // D12 unattend
+        // D12 unattend（可选注入首登系统任务：证据标记 + 自清理）
         var unattendPath = request.UnattendPathOverride
             ?? windowsDrive + "\\Windows\\Panther\\unattend.xml";
+        var firstLogonScriptPath = windowsDrive + "\\Windows\\Temp\\" + FirstLogonScriptBuilder.ScriptFileName;
         var unattendStep = await UnattendGenerator.RunAsync(
-                unattendPath, options, request.UnattendSourcePath, cancellationToken)
+                new UnattendWriteRequest
+                {
+                    TargetPath = unattendPath,
+                    SourcePath = request.UnattendSourcePath,
+                    EmitFirstBootEvidence = request.EmitFirstBootEvidence,
+                    EvidenceShareUnc = request.FirstBootEvidenceShareUnc,
+                    Cleanup = request.FirstLogonCleanup,
+                    FirstLogonScriptPath = firstLogonScriptPath,
+                    JobId = request.JobId
+                },
+                options,
+                cancellationToken)
             .ConfigureAwait(false);
         Record(unattendStep, StageExitCodes.Failure);
 

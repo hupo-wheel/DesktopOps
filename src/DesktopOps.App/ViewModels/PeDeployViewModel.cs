@@ -94,6 +94,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
         SdiPath = string.Empty;
         ConfirmToken = string.Empty;
         BcdToken = string.Empty;
+        EmitFirstBootEvidence = true;
         TargetText = strings.Get("PeDeploy.TargetLoading");
         BootStatusText = string.Empty;
         StatusMessage = string.Empty;
@@ -134,6 +135,10 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool RebootOnSuccess { get; set; }
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（默认开启）。</summary>
+    [ObservableProperty]
+    public partial bool EmitFirstBootEvidence { get; set; }
 
     [ObservableProperty]
     public partial bool Force { get; set; }
@@ -315,7 +320,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 Description = Description,
                 ConfirmToken = ConfirmToken,
                 BcdToken = BcdToken,
-                RebootOnSuccess = RebootOnSuccess
+                RebootOnSuccess = RebootOnSuccess,
+                EmitFirstBootEvidence = EmitFirstBootEvidence
             }).ConfigureAwait(true);
             if (result.Plan is not null)
             {
@@ -504,7 +510,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 Description = Description,
                 ConfirmToken = ConfirmToken,
                 BcdToken = BcdToken,
-                RebootOnSuccess = RebootOnSuccess
+                RebootOnSuccess = RebootOnSuccess,
+                EmitFirstBootEvidence = EmitFirstBootEvidence,
+                WimPath = _injectedWimPath,
+                SdiPath = _injectedSdiPath,
+                CarrierKind = source.Kind
             }).ConfigureAwait(true);
             if (!prepare.Succeeded)
             {

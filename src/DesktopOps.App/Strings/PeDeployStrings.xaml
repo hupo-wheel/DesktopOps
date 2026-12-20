@@ -33,6 +33,7 @@
     <x:String x:Key="PeDeploy.BcdToken">BCD 覆盖确认串（auto 必需）</x:String>
     <x:String x:Key="PeDeploy.BcdTokenHint">BCD-OVERWRITE-OK</x:String>
     <x:String x:Key="PeDeploy.RebootOnSuccess">部署成功后自动重启（仅 auto）</x:String>
+    <x:String x:Key="PeDeploy.FirstBootEvidence">首次登录后回写“已到桌面”证据标记（SYSTEM onlogon 任务）</x:String>
     <x:String x:Key="PeDeploy.Force">覆盖冲突（已有待执行 bootsequence、暂存内容不同或 ramdiskoptions 指向他处）</x:String>
     <x:String x:Key="PeDeploy.Prepare">生成 PE 部署计划</x:String>
     <x:String x:Key="PeDeploy.RegisterDryRun">注册引导（演练）</x:String>

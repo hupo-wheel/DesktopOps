@@ -52,6 +52,15 @@ public sealed record DeployStagePlanInput
 
     /// <summary>引导固件模式；默认 Auto（引擎探测）。</summary>
     public DeployBootMode BootMode { get; init; } = DeployBootMode.Auto;
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（SYSTEM onlogon 任务回写“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
+    /// <summary>首登证据共享 UNC（可选；空则仅写新系统本地证据文件）。</summary>
+    public string? FirstBootEvidenceShareUnc { get; init; }
+
+    /// <summary>首登自清理动作清单（可选）。</summary>
+    public DeploymentCleanup? FirstLogonCleanup { get; init; }
 }
 
 /// <summary>把 UI 输入组装为 <see cref="DeployStageRequest"/>；不执行任何探测或写操作。</summary>
@@ -115,7 +124,12 @@ public static class DeployStageRequestFactory
             WindowsLabel = input.WindowsLabel.Trim(),
             TemplatesRoot = input.TemplatesRoot.Trim(),
             DriverDirs = input.DriverDirs,
-            DriverPackages = input.DriverPackages
+            DriverPackages = input.DriverPackages,
+            EmitFirstBootEvidence = input.EmitFirstBootEvidence,
+            FirstBootEvidenceShareUnc = string.IsNullOrWhiteSpace(input.FirstBootEvidenceShareUnc)
+                ? null
+                : input.FirstBootEvidenceShareUnc.Trim(),
+            FirstLogonCleanup = input.FirstLogonCleanup
         };
     }
 }

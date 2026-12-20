@@ -150,6 +150,9 @@ public sealed record DeploymentPlan
     /// <summary>部署成功后自动重启（仅 auto 模式允许）。</summary>
     public bool RebootOnSuccess { get; init; }
 
+    /// <summary>是否在 unattend 中写入首次登录证据标记（specialize 注册 SYSTEM onlogon 任务回写“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
     /// <summary>人工授权记录（缺失表示未授权，不能走一键闭环）。</summary>
     public DeploymentAuthorization? Authorization { get; init; }
 
@@ -203,7 +206,8 @@ public sealed record DeploymentPlan
             DriverPackages = DriverPackages,
             ConfirmToken = ConfirmToken,
             BcdToken = BcdToken,
-            RebootOnSuccess = RebootOnSuccess
+            RebootOnSuccess = RebootOnSuccess,
+            EmitFirstBootEvidence = EmitFirstBootEvidence
         };
 
     private static Pe.Guided.PeGuidedMode MapModeToV1(DeploymentPlanMode mode) => mode switch
@@ -250,7 +254,8 @@ public sealed record DeploymentPlan
             DriverPackages = plan.DriverPackages,
             ConfirmToken = plan.ConfirmToken,
             BcdToken = plan.BcdToken,
-            RebootOnSuccess = plan.RebootOnSuccess
+            RebootOnSuccess = plan.RebootOnSuccess,
+            EmitFirstBootEvidence = plan.EmitFirstBootEvidence
         };
     }
 }

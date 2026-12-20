@@ -113,7 +113,9 @@ public sealed class DeployPlanService
             ShareLetter = stage.ShareLetter ?? "Z:",
             WindowsLetter = stage.WindowsLetter ?? "W:",
             EspLetter = stage.EspLetter ?? "S:",
-            WindowsLabel = stage.WindowsLabel ?? "WINDOWS"
+            WindowsLabel = stage.WindowsLabel ?? "WINDOWS",
+            EmitFirstBootEvidence = true,
+            FirstLogonCleanup = DeploymentCleanupDefaults.CreateDefault()
         });
 
         var executor = new DeployStageExecutor(_runner, new ProcessEnvironmentProbe(_runner));

@@ -43,6 +43,17 @@ public sealed class DeployStageRequestFactoryTests
     }
 
     [Fact]
+    public void Create_Maps_EmitFirstBootEvidence()
+    {
+        var request = DeployStageRequestFactory.Create(CreateInput(63 * Gib, label: null) with
+        {
+            EmitFirstBootEvidence = true
+        });
+
+        request.EmitFirstBootEvidence.Should().BeTrue();
+    }
+
+    [Fact]
     public void Rejects_Partition_Below_One_Gigabyte()
     {
         var act = () => DeployStageRequestFactory.Create(CreateInput(Gib - 1, label: null));

@@ -79,6 +79,25 @@ public sealed class UnattendBuilderTests
     }
 
     [Fact]
+    public void BuiltIn_Administrator_RunSynchronous_Uses_Deployment_Component()
+    {
+        var configuration = CreateBaseline();
+        configuration.Account.UserName = string.Empty;
+
+        var specialize = SpecializeSettings(Build(configuration));
+
+        var deployment = specialize.Elements(Ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        deployment.Descendants(Ns + "RunSynchronousCommand")
+            .Select(element => element.Element(Ns + "Path")!.Value)
+            .Should().Contain("cmd /c net user Administrator /active:yes");
+
+        var shell = specialize.Elements(Ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Shell-Setup");
+        shell.Element(Ns + "RunSynchronous").Should().BeNull();
+    }
+
+    [Fact]
     public void Empty_Password_Emits_No_Password_Node()
     {
         var configuration = CreateBaseline();
@@ -230,6 +249,16 @@ public sealed class UnattendBuilderTests
 
         winPe.Descendants(Ns + "UILanguage").Single().Value.Should().Be("zh-CN");
         oobe.Descendants(Ns + "UILanguage").Single().Value.Should().Be("zh-CN");
+    }
+
+    [Fact]
+    public void Winpe_Pass_Uses_WinPe_International_Component_Name()
+    {
+        var winPe = Build(CreateBaseline()).Descendants(Ns + "settings")
+            .Single(element => (string?)element.Attribute("pass") == "windowsPE");
+
+        winPe.Descendants(Ns + "component").Single()
+            .Attribute("name")!.Value.Should().Be("Microsoft-Windows-International-Core-WinPE");
     }
 
     [Fact]

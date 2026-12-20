@@ -65,6 +65,9 @@ public sealed record PeGuidedPlanInput
 
     /// <summary>部署成功后自动重启（仅 auto 模式生效）。</summary>
     public bool RebootOnSuccess { get; init; }
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（SYSTEM onlogon 任务回写“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
 }
 
 /// <summary>把向导/界面输入规整为 PE 部署计划；确认串不自动填充（fail-closed）。</summary>
@@ -104,7 +107,8 @@ public static class PeGuidedPlanFactory
             DriverPackages = CleanList(input.DriverPackages),
             ConfirmToken = auto ? TrimOrNull(input.ConfirmToken) : null,
             BcdToken = auto ? TrimOrNull(input.BcdToken) : null,
-            RebootOnSuccess = auto && input.RebootOnSuccess
+            RebootOnSuccess = auto && input.RebootOnSuccess,
+            EmitFirstBootEvidence = input.EmitFirstBootEvidence
         };
     }
 

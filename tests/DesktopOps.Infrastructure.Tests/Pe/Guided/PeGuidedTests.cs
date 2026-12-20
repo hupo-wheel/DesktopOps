@@ -559,7 +559,8 @@ public sealed class PeGuidedOrchestratorTests
                 WindowsCapacityGb = 63,
                 InstallIndex = 2,
                 BootMode = DeployBootMode.Uefi,
-                Unattend = new DeploymentUnattend("unattend.xml", null, false)
+                Unattend = new DeploymentUnattend("unattend.xml", null, false),
+                Cleanup = DeploymentCleanupDefaults.CreateDefault()
             };
             DeploymentPlanStore.Save(v2, workspace.Root);
 
@@ -574,6 +575,9 @@ public sealed class PeGuidedOrchestratorTests
             outcome.ExitCode.Should().Be(StageExitCodes.Ok);
             capture.Calls.Should().Be(1);
             capture.Request!.UnattendSourcePath.Should().Be(Path.Combine(workspace.Root, "unattend.xml"));
+            capture.Request!.JobId.Should().Be("job-1");
+            capture.Request!.FirstLogonCleanup.Should().NotBeNull();
+            capture.Request!.FirstLogonCleanup!.FirstLogon.Should().NotBeEmpty();
         }
         finally
         {

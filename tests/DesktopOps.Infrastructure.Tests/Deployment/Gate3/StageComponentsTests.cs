@@ -135,10 +135,49 @@ public sealed class StageComponentsTests
         XNamespace ns = "urn:schemas-microsoft-com:unattend";
         document.Root!.Name.Should().Be(ns + "unattend");
         document.Descendants(ns + "settings").Select(element => (string?)element.Attribute("pass"))
-            .Should().Equal("specialize", "oobeSystem");
+            .Should().Equal("windowsPE", "specialize", "oobeSystem");
         document.Descendants(ns + "ComputerName").Single().Value.Should().Be("*");
         document.Descendants(ns + "TimeZone").Single().Value.Should().Be("China Standard Time");
         document.Descendants(ns + "JoinWorkgroup").Single().Value.Should().Be("WORKGROUP");
+    }
+
+    [Fact]
+    public void Unattend_WindowsPe_Uses_WinPe_International_Component()
+    {
+        var document = XDocument.Parse(UnattendGenerator.BuildXml());
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var winPe = document.Descendants(ns + "settings")
+            .Single(element => (string?)element.Attribute("pass") == "windowsPE");
+        winPe.Descendants(ns + "component").Single()
+            .Attribute("name")!.Value.Should().Be("Microsoft-Windows-International-Core-WinPE");
+
+        var oobe = document.Descendants(ns + "settings")
+            .Single(element => (string?)element.Attribute("pass") == "oobeSystem");
+        oobe.Descendants(ns + "component")
+            .Select(element => (string?)element.Attribute("name"))
+            .Should().Contain("Microsoft-Windows-International-Core")
+            .And.NotContain("Microsoft-Windows-International-Core-WinPE");
+    }
+
+    [Fact]
+    public void Unattend_Specialize_RunSynchronous_Uses_Deployment_Component()
+    {
+        var document = XDocument.Parse(UnattendGenerator.BuildXml());
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var specialize = document.Descendants(ns + "settings")
+            .Single(element => (string?)element.Attribute("pass") == "specialize");
+
+        var deployment = specialize.Elements(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        deployment.Descendants(ns + "RunSynchronousCommand")
+            .Select(command => command.Element(ns + "Path")!.Value)
+            .Should().Contain("cmd /c net user Administrator /active:yes");
+
+        var shell = specialize.Elements(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Shell-Setup");
+        shell.Element(ns + "RunSynchronous").Should().BeNull();
     }
 
     [Fact]

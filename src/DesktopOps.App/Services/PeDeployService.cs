@@ -43,6 +43,18 @@ public sealed record PeDeployPlanOptions
 
     /// <summary>部署成功后自动重启（仅 auto 模式生效）。</summary>
     public bool RebootOnSuccess { get; init; }
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（SYSTEM onlogon 任务回写“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
+    /// <summary>注入后的 WIM 路径（可选；用于 PeCarrier 节点）。</summary>
+    public string? WimPath { get; init; }
+
+    /// <summary>注入后的 BOOT.SDI 路径（可选；用于 PeCarrier 节点）。</summary>
+    public string? SdiPath { get; init; }
+
+    /// <summary>载体来源类型（可选；用于 PeCarrier 节点）。</summary>
+    public FirpeCarrierKind? CarrierKind { get; init; }
 }
 
 /// <summary>PE 部署计划生成结果。</summary>
@@ -83,6 +95,8 @@ public sealed class PeDeployService
     private readonly IProcessRunner _runner;
     private readonly IFirpeInjector _injector;
     private readonly IStructuredLogger _logger;
+    private readonly DeploymentJobCoordinator _jobs;
+    private string? _currentJobId;
 
     /// <summary>创建服务。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -107,6 +121,7 @@ public sealed class PeDeployService
         _runner = runner;
         _injector = injector;
         _logger = logger;
+        _jobs = new DeploymentJobCoordinator(_paths.JobsDirectory);
     }
 
     /// <summary>引导工件目录（计划/报告/状态）。</summary>
@@ -239,13 +254,23 @@ public sealed class PeDeployService
         }
 
         var unattendContent = _session.LastGeneratedXml;
+        var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var stagingDirectory = Path.GetFullPath(options.StagingDirectory.Trim());
         var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             Base = planInput,
-            JobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture),
+            JobId = jobId,
+            Image = BuildImageNode(),
             Unattend = unattendContent is null
                 ? null
-                : new DeploymentUnattend("unattend.xml", null, HasSecrets: true)
+                : new DeploymentUnattend("unattend.xml", null, HasSecrets: true),
+            PeCarrier = BuildPeCarrierNode(options),
+            Staging = new DeploymentStaging(stagingDirectory, BuildExpectedFiles(unattendContent is not null)),
+            Boot = new DeploymentBoot(
+                string.IsNullOrWhiteSpace(options.Description) ? DefaultBootDescription : options.Description!.Trim(),
+                OneShot: true,
+                ClearEspBootSequenceOnSuccess: true),
+            Cleanup = DeploymentCleanupDefaults.CreateDefault()
         });
 
         var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
@@ -258,6 +283,19 @@ public sealed class PeDeployService
                 UnattendContent = unattendContent
             },
             cancellationToken).ConfigureAwait(false);
+        if (outcome.Succeeded)
+        {
+            _currentJobId = jobId;
+            try
+            {
+                _jobs.BeginStaged(jobId, outcome.PlanFile);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // 作业状态记录失败不阻断计划生成（计划文件已落盘）。
+            }
+        }
+
         return new DeploymentPrepareResult(
             outcome.Succeeded,
             outcome.PlanFile,
@@ -266,6 +304,81 @@ public sealed class PeDeployService
             plan,
             outcome.Errors);
     }
+
+    private const string DefaultBootDescription = "DesktopOps PE 部署";
+    private const string DefaultHookStage = "onBootFinished";
+
+    private DeploymentImage? BuildImageNode()
+    {
+        var image = _session.AcquiredImage;
+        var index = _session.SelectedIndex;
+        if (image is null || index is null)
+        {
+            return null;
+        }
+
+        var format = image.FileName.EndsWith(".esd", StringComparison.OrdinalIgnoreCase)
+            ? ImageSourceFormat.Esd
+            : image.FileName.EndsWith(".wim", StringComparison.OrdinalIgnoreCase)
+                ? ImageSourceFormat.Wim
+                : ImageSourceFormat.Iso;
+        return new DeploymentImage(
+            image.FileName,
+            format,
+            IsSha256Hex(image.Sha256) ? image.Sha256 : null,
+            image.SizeBytes,
+            "media",
+            "sources\\install.wim",
+            null);
+    }
+
+    private static DeploymentPeCarrier? BuildPeCarrierNode(PeDeployPlanOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(options.WimPath))
+        {
+            return null;
+        }
+
+        return new DeploymentPeCarrier(
+            options.CarrierKind ?? FirpeCarrierKind.Directory,
+            null,
+            null,
+            Path.GetFileName(options.WimPath.Trim()),
+            null,
+            null,
+            DefaultHookStage,
+            null);
+    }
+
+    private static List<DeploymentExpectedFile> BuildExpectedFiles(bool hasUnattend)
+    {
+        var files = new List<DeploymentExpectedFile>
+        {
+            new(DeploymentPlanStore.PlanFileName, null, 0)
+        };
+        if (hasUnattend)
+        {
+            files.Add(new("unattend.xml", null, 0));
+        }
+
+        var templatesDirectory = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart");
+        if (Directory.Exists(templatesDirectory))
+        {
+            foreach (var file in Directory.EnumerateFiles(templatesDirectory, "*.tpl")
+                         .OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+            {
+                files.Add(new(
+                    "templates\\diskpart\\" + Path.GetFileName(file),
+                    null,
+                    new FileInfo(file).Length));
+            }
+        }
+
+        return files;
+    }
+
+    private static bool IsSha256Hex(string? value)
+        => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
 
     private PeGuidedPlanInput? BuildPlanInput(PeDeployPlanOptions options, out IReadOnlyList<string> errors)
     {
@@ -342,7 +455,8 @@ public sealed class PeDeployService
                 DriverPackages = driverPackages,
                 ConfirmToken = options.ConfirmToken,
                 BcdToken = options.BcdToken,
-                RebootOnSuccess = options.RebootOnSuccess
+                RebootOnSuccess = options.RebootOnSuccess,
+                EmitFirstBootEvidence = options.EmitFirstBootEvidence
             };
         }
         catch (Exception exception) when (
@@ -367,12 +481,37 @@ public sealed class PeDeployService
     /// <param name="request">注册请求。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>操作结果。</returns>
-    public Task<PeBootOutcome> RegisterBootAsync(
+    public async Task<PeBootOutcome> RegisterBootAsync(
         PeBootRegisterRequest request,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return CreateBootOrchestrator().RegisterAsync(request, cancellationToken);
+        var outcome = await CreateBootOrchestrator().RegisterAsync(request, cancellationToken).ConfigureAwait(false);
+        if (request.Apply && outcome.Succeeded)
+        {
+            AdvanceCurrentJob(DeploymentJobState.BootRegistered);
+        }
+
+        return outcome;
+    }
+
+    private void AdvanceCurrentJob(DeploymentJobState target, string? resultPath = null)
+    {
+        try
+        {
+            var jobId = _currentJobId ?? _jobs.FindLatest(out _)?.JobId;
+            if (jobId is null)
+            {
+                return;
+            }
+
+            // 状态机拒绝非法迁移（例如已终态）；作业记录失败不阻断引导流程。
+            _jobs.TryAdvance(jobId, target, out _, resultPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 作业状态记录失败不阻断引导注册流程。
+        }
     }
 
     /// <summary>卸载由本应用注册的 PE 引导（Apply=false 仅演练）。</summary>

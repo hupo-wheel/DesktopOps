@@ -47,7 +47,9 @@ internal static class PeGuidedCommands
             TemplatesRoot = options.Get("templates-root"),
             MediaRootOverride = options.Get("media-root"),
             AutoFlag = options.Has("auto"),
-            Force = options.Has("force")
+            Force = options.Has("force"),
+            EmitFirstBootEvidence = options.Has("first-boot-evidence"),
+            FirstBootEvidenceShareUnc = options.Get("first-boot-evidence-share")
         };
 
         var outcome = await orchestrator.RunAsync(request, PeGuidedInteraction.ConsoleInteraction)
@@ -148,7 +150,12 @@ internal static class PeGuidedCommands
         var v2Plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             Base = input,
-            JobId = jobId
+            JobId = jobId,
+            Boot = new DeploymentBoot(
+                string.IsNullOrWhiteSpace(input.Description) ? "DesktopOps PE 部署" : input.Description!.Trim(),
+                OneShot: true,
+                ClearEspBootSequenceOnSuccess: true),
+            Cleanup = DeploymentCleanupDefaults.CreateDefault()
         });
         var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
         {
@@ -245,7 +252,7 @@ internal static class PeGuidedCommands
     private static void PrintUsage()
     {
         Console.WriteLine("用法：");
-        Console.WriteLine("  desktopops pe-guided [--plan <file>] [--staging <dir>] [--templates-root <dir>] [--media-root <dir>] [--auto] [--force]");
+        Console.WriteLine("  desktopops pe-guided [--plan <file>] [--staging <dir>] [--templates-root <dir>] [--media-root <dir>] [--auto] [--force] [--first-boot-evidence] [--first-boot-evidence-share <unc>]");
         Console.WriteLine("  desktopops pe-guided prepare --staging <dir> --disk <n> --windows-partition <n> [--esp-partition <n>]");
         Console.WriteLine("            --capacity-gb <n> --index <n> [--discriminator <text>] [--mode manual|auto|probe]");
         Console.WriteLine("            [--media-root <dir>] [--share-unc <unc>] [--share-letter <x:>] [--templates-root <dir>]");
@@ -253,6 +260,8 @@ internal static class PeGuidedCommands
         Console.WriteLine();
         Console.WriteLine("pe-guided（无子命令）：PE 内运行。定位 deploy-plan.json → 环境/提权守门 → 手动键确认串");
         Console.WriteLine("（auto 计划需命令行 --auto）→ 复用 deploy 执行链 → 结果回写 RAM 卷/暂存/目标盘/ESP → 重启询问。");
+        Console.WriteLine("--first-boot-evidence：在 unattend 中注册 SYSTEM onlogon 首登任务（证据标记 + 清理报告，执行后自删）；");
+        Console.WriteLine("  --first-boot-evidence-share <unc>：把证据与清理报告额外复制到共享（仅 SYSTEM 匿名可达时有效；缺省只写新系统本地）。");
         Console.WriteLine("probe 模式仅渲染 dry-run 计划，零变更、不重启。");
         Console.WriteLine("prepare（主机端）：校验计划、复制 diskpart 模板、写入暂存目录 deploy-plan.json。");
     }

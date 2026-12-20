@@ -166,10 +166,12 @@ public sealed class PeGuidedOrchestrator
             return Fail(StageExitCodes.Guard, "非提权环境：pe-guided 需要管理员权限（PE 内应为 SYSTEM），硬阻断。", null, null, []);
         }
 
-        // 计划定位与加载（v1/v2 兼容：v2 降维为 v1 并携带 unattend 源路径）
+        // 计划定位与加载（v1/v2 兼容：v2 降维为 v1 并携带 unattend 源路径与自清理清单）
         var planFile = PeGuidedPlanStore.FindPlanFile(runRequest.PlanPath, runRequest.StagingDirectory);
         PeGuidedPlan plan;
         string? unattendSourcePath = null;
+        DeploymentCleanup? cleanup = null;
+        string? jobId = null;
         if (planFile is null)
         {
             write("未找到 deploy-plan.json（--plan/--staging/默认暂存根均未命中）：进入手动选择。");
@@ -184,7 +186,7 @@ public sealed class PeGuidedOrchestrator
         else
         {
             write("  计划文件：" + planFile);
-            if (!TryLoadPlan(planFile, out plan, out unattendSourcePath, out var loadErrors))
+            if (!TryLoadPlan(planFile, out plan, out unattendSourcePath, out cleanup, out jobId, out var loadErrors))
             {
                 return Fail(StageExitCodes.Guard, "计划校验失败：" + string.Join("；", loadErrors), null, planFile, loadErrors.ToArray());
             }
@@ -270,7 +272,11 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath);
+        var emitFirstBootEvidence = runRequest.EmitFirstBootEvidence || plan.EmitFirstBootEvidence;
+        var evidenceShareUnc = string.IsNullOrWhiteSpace(runRequest.FirstBootEvidenceShareUnc)
+            ? null
+            : runRequest.FirstBootEvidenceShareUnc!.Trim();
+        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId);
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
@@ -370,7 +376,11 @@ public sealed class PeGuidedOrchestrator
         string templatesRoot,
         string? confirmToken,
         string? bcdToken,
-        string? unattendSourcePath)
+        string? unattendSourcePath,
+        bool emitFirstBootEvidence,
+        string? evidenceShareUnc,
+        DeploymentCleanup? cleanup,
+        string? jobId)
         => new()
         {
             MediaRoot = plan.MediaRoot,
@@ -390,6 +400,10 @@ public sealed class PeGuidedOrchestrator
             BcdToken = bcdToken,
             TemplatesRoot = templatesRoot,
             UnattendSourcePath = unattendSourcePath,
+            EmitFirstBootEvidence = emitFirstBootEvidence,
+            FirstBootEvidenceShareUnc = evidenceShareUnc,
+            FirstLogonCleanup = cleanup,
+            JobId = jobId,
             DriverDirs = plan.DriverDirs,
             DriverPackages = plan.DriverPackages
         };
@@ -426,10 +440,14 @@ public sealed class PeGuidedOrchestrator
         string planFile,
         out PeGuidedPlan plan,
         out string? unattendSourcePath,
+        out DeploymentCleanup? cleanup,
+        out string? jobId,
         out IReadOnlyList<string> errors)
     {
         plan = null!;
         unattendSourcePath = null;
+        cleanup = null;
+        jobId = null;
         errors = [];
 
         var schemaVersion = PeekSchemaVersion(planFile);
@@ -459,6 +477,8 @@ public sealed class PeGuidedOrchestrator
             }
 
             plan = v2.ToPeGuidedPlan();
+            cleanup = v2.Cleanup;
+            jobId = string.IsNullOrWhiteSpace(v2.JobId) ? null : v2.JobId;
             if (v2.Unattend is not null)
             {
                 var directory = Path.GetDirectoryName(planFile);

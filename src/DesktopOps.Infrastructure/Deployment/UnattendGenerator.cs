@@ -1,19 +1,65 @@
 using System.Text;
+using System.Xml.Linq;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
-/// <summary>unattend.xml 生成器：specialize + oobeSystem 两 pass，写入 Panther。</summary>
+/// <summary>D12 unattend 写入请求（可选注入首登任务：证据标记 + 自清理）。</summary>
+public sealed record UnattendWriteRequest
+{
+    /// <summary>目标路径（如 W:\Windows\Panther\unattend.xml）。</summary>
+    public required string TargetPath { get; init; }
+
+    /// <summary>unattend 源文件路径（可选；缺省用内置默认 XML）。</summary>
+    public string? SourcePath { get; init; }
+
+    /// <summary>是否写入首次登录证据标记。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
+    /// <summary>证据共享 UNC（可选；空则仅写新系统本地证据文件）。</summary>
+    public string? EvidenceShareUnc { get; init; }
+
+    /// <summary>首登自清理动作清单（可选；v2 计划 Cleanup 节点）。</summary>
+    public DeploymentCleanup? Cleanup { get; init; }
+
+    /// <summary>首登脚本在部署盘的写入路径（如 W:\Windows\Temp\desktopops-firstlogon.ps1；需要首登任务时必填）。</summary>
+    public string? FirstLogonScriptPath { get; init; }
+
+    /// <summary>作业标识（写入清理报告，可选）。</summary>
+    public string? JobId { get; init; }
+}
+
+/// <summary>unattend.xml 生成器：写入 Panther，并可注入首登系统任务（证据标记 + 自清理）。</summary>
 public static class UnattendGenerator
 {
     /// <summary>步骤编号。</summary>
     public const string StepId = "D12.unattend";
 
-    /// <summary>生成 unattend.xml 内容（ComputerName=*、China Standard Time、WORKGROUP）。</summary>
+    private const string FirstLogonPlaceholder = "<!--FirstBootEvidence-->";
+
+    private static readonly XNamespace Ns = "urn:schemas-microsoft-com:unattend";
+    private static readonly XNamespace Wcm = "http://schemas.microsoft.com/WMIConfig/2002/State";
+
+    /// <summary>生成 unattend.xml 内容（跳过 OOBE、默认启用内置 Administrator、zh-CN、WORKGROUP）。</summary>
+    /// <param name="emitFirstBootEvidence">为 true 时注入首登系统任务（证据标记 + 自清理）。</param>
+    /// <param name="evidenceShareUnc">证据共享 UNC（可选；空则只写本地）。</param>
+    /// <param name="cleanup">首登自清理动作清单（可选）。</param>
     /// <returns>XML 文本。</returns>
-    public static string BuildXml()
-        => """
+    public static string BuildXml(
+        bool emitFirstBootEvidence = false,
+        string? evidenceShareUnc = null,
+        DeploymentCleanup? cleanup = null)
+    {
+        var xml = """
            <?xml version="1.0" encoding="utf-8"?>
            <unattend xmlns="urn:schemas-microsoft-com:unattend">
+             <settings pass="windowsPE">
+               <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                 <InputLocale>0804:00000804</InputLocale>
+                 <SystemLocale>zh-CN</SystemLocale>
+                 <UILanguage>zh-CN</UILanguage>
+                 <UserLocale>zh-CN</UserLocale>
+               </component>
+             </settings>
              <settings pass="specialize">
                <component name="Microsoft-Windows-UnattendedJoin" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                  <Identification>
@@ -22,38 +68,181 @@ public static class UnattendGenerator
                </component>
                <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                  <ComputerName>*</ComputerName>
-                 <TimeZone>China Standard Time</TimeZone>
+               </component>
+               <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                 <RunSynchronous>
+                   <RunSynchronousCommand wcm:action="add">
+                     <Order>1</Order>
+                     <Path>cmd /c net user Administrator /active:yes</Path>
+                   </RunSynchronousCommand>
+                   <!--FirstBootEvidence-->
+                 </RunSynchronous>
                </component>
              </settings>
              <settings pass="oobeSystem">
                <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                  <OOBE>
                    <HideEULAPage>true</HideEULAPage>
+                   <HideLocalAccountScreen>true</HideLocalAccountScreen>
+                   <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+                   <ProtectYourPC>3</ProtectYourPC>
                  </OOBE>
+                 <UserAccounts>
+                   <LocalAccounts>
+                     <LocalAccount wcm:action="add">
+                       <Group>Administrators</Group>
+                       <Name>Administrator</Name>
+                     </LocalAccount>
+                   </LocalAccounts>
+                 </UserAccounts>
+                 <TimeZone>China Standard Time</TimeZone>
+               </component>
+               <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                 <InputLocale>0804:00000804</InputLocale>
+                 <SystemLocale>zh-CN</SystemLocale>
+                 <UILanguage>zh-CN</UILanguage>
+                 <UserLocale>zh-CN</UserLocale>
                </component>
              </settings>
            </unattend>
            """;
+        var needsTask = FirstLogonScriptBuilder.NeedsScript(emitFirstBootEvidence, cleanup);
+        return xml.Replace(
+            FirstLogonPlaceholder,
+            needsTask ? BuildFirstLogonCommandElement() : string.Empty,
+            StringComparison.Ordinal);
+    }
+
+    /// <summary>向源 unattend XML 注入首登系统任务命令（specialize 的 Microsoft-Windows-Deployment\RunSynchronous，幂等）。</summary>
+    /// <param name="xml">源 XML 全文。</param>
+    /// <returns>注入后的 XML 全文。</returns>
+    internal static string InjectFirstLogonTask(string xml)
+    {
+        var document = XDocument.Parse(xml);
+        var root = document.Root ?? throw new InvalidOperationException("unattend 源文件缺少根元素。");
+        var ns = root.Name.Namespace;
+
+        var specialize = root.Elements(ns + "settings")
+            .FirstOrDefault(element => string.Equals((string?)element.Attribute("pass"), "specialize", StringComparison.Ordinal));
+        if (specialize is null)
+        {
+            specialize = new XElement(ns + "settings", new XAttribute("pass", "specialize"));
+            root.Add(specialize);
+        }
+
+        var deployment = specialize.Elements(ns + "component")
+            .FirstOrDefault(element => string.Equals((string?)element.Attribute("name"), "Microsoft-Windows-Deployment", StringComparison.Ordinal));
+        if (deployment is null)
+        {
+            deployment = new XElement(
+                ns + "component",
+                new XAttribute("name", "Microsoft-Windows-Deployment"),
+                new XAttribute("processorArchitecture", "amd64"),
+                new XAttribute("publicKeyToken", "31bf3856ad364e35"),
+                new XAttribute("language", "neutral"),
+                new XAttribute("versionScope", "nonSxS"));
+            specialize.Add(deployment);
+        }
+
+        var runSynchronous = deployment.Element(ns + "RunSynchronous");
+        if (runSynchronous is null)
+        {
+            runSynchronous = new XElement(ns + "RunSynchronous");
+            deployment.Add(runSynchronous);
+        }
+
+        var command = FirstLogonScriptBuilder.BuildTaskRegisterCommand();
+        var exists = runSynchronous.Elements(ns + "RunSynchronousCommand")
+            .Any(item => string.Equals((string?)item.Element(ns + "Path"), command, StringComparison.Ordinal));
+        if (!exists)
+        {
+            var nextOrder = 1;
+            foreach (var order in runSynchronous.Elements(ns + "RunSynchronousCommand")
+                         .Select(item => int.TryParse((string?)item.Element(ns + "Order"), out var value) ? value : 0))
+            {
+                if (order >= nextOrder)
+                {
+                    nextOrder = order + 1;
+                }
+            }
+
+            runSynchronous.Add(new XElement(
+                ns + "RunSynchronousCommand",
+                new XAttribute(Wcm + "action", "add"),
+                new XElement(ns + "Order", nextOrder),
+                new XElement(ns + "Path", command)));
+        }
+
+        var declaration = document.Declaration is null ? string.Empty : document.Declaration + Environment.NewLine;
+        return declaration + root.ToString(SaveOptions.DisableFormatting) + Environment.NewLine;
+    }
+
+    private static string BuildFirstLogonCommandElement()
+        => new XElement(
+                Ns + "RunSynchronousCommand",
+                new XAttribute(Wcm + "action", "add"),
+                new XElement(Ns + "Order", "2"),
+                new XElement(Ns + "Path", FirstLogonScriptBuilder.BuildTaskRegisterCommand()))
+            .ToString(SaveOptions.DisableFormatting);
 
     /// <summary>写入 unattend.xml（dry-run 只渲染预览；提供 sourcePath 则复制其内容，缺省用内置默认 XML）。</summary>
     /// <param name="targetPath">目标路径（如 W:\Windows\Panther\unattend.xml）。</param>
     /// <param name="options">模式。</param>
     /// <param name="sourcePath">unattend 源文件路径（可选；缺省用内置默认 XML）。</param>
+    /// <param name="emitFirstBootEvidence">是否写入首次登录证据标记。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>步骤结果。</returns>
-    public static async Task<StageStepResult> RunAsync(
+    public static Task<StageStepResult> RunAsync(
         string targetPath,
         StageExecutionOptions options,
         string? sourcePath = null,
+        bool emitFirstBootEvidence = false,
+        CancellationToken cancellationToken = default)
+        => RunAsync(
+            new UnattendWriteRequest
+            {
+                TargetPath = targetPath,
+                SourcePath = sourcePath,
+                EmitFirstBootEvidence = emitFirstBootEvidence
+            },
+            options,
+            cancellationToken);
+
+    /// <summary>写入 unattend.xml：可选注入首登系统任务（证据标记 + 自清理），并在需要时写入首登脚本。</summary>
+    /// <param name="request">写入请求。</param>
+    /// <param name="options">模式。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>步骤结果。</returns>
+    public static async Task<StageStepResult> RunAsync(
+        UnattendWriteRequest request,
+        StageExecutionOptions options,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.TargetPath);
+        var targetPath = request.TargetPath;
+        var sourcePath = request.SourcePath;
+        var needsFirstLogon = FirstLogonScriptBuilder.NeedsScript(request.EmitFirstBootEvidence, request.Cleanup);
         var commandLine = sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
+        if (needsFirstLogon)
+        {
+            commandLine += "（含首登任务 " + FirstLogonScriptBuilder.TaskName + "）";
+        }
 
         if (options.DryRun)
         {
-            var preview = sourcePath is null ? BuildXml() : "复制 " + sourcePath + " 到 " + targetPath;
+            var preview = sourcePath is null
+                ? BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup)
+                : "复制 " + sourcePath + " 到 " + targetPath
+                  + (needsFirstLogon ? "（注入首登任务 " + FirstLogonScriptBuilder.TaskName + "）" : string.Empty);
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Planned, null, null, preview);
+        }
+
+        if (needsFirstLogon && string.IsNullOrWhiteSpace(request.FirstLogonScriptPath))
+        {
+            return new StageStepResult(
+                StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null,
+                "需要写入首登任务但未提供 FirstLogonScriptPath。");
         }
 
         try
@@ -71,12 +260,40 @@ public static class UnattendGenerator
                     return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, "unattend 源文件不存在：" + sourcePath);
                 }
 
-                File.Copy(sourcePath, targetPath, overwrite: true);
+                if (!needsFirstLogon)
+                {
+                    File.Copy(sourcePath, targetPath, overwrite: true);
+                }
+                else
+                {
+                    var xml = await File.ReadAllTextAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+                    var injected = InjectFirstLogonTask(xml);
+                    await File.WriteAllTextAsync(targetPath, injected, new UTF8Encoding(false), cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
             else
             {
-                var xml = BuildXml();
+                var xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup);
                 await File.WriteAllTextAsync(targetPath, xml, new UTF8Encoding(false), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            if (needsFirstLogon)
+            {
+                var scriptPath = request.FirstLogonScriptPath!;
+                var scriptDirectory = Path.GetDirectoryName(scriptPath);
+                if (!string.IsNullOrEmpty(scriptDirectory))
+                {
+                    Directory.CreateDirectory(scriptDirectory);
+                }
+
+                var script = FirstLogonScriptBuilder.BuildScript(
+                    request.EmitFirstBootEvidence,
+                    request.EvidenceShareUnc,
+                    request.Cleanup,
+                    request.JobId);
+                await File.WriteAllTextAsync(scriptPath, script, new UTF8Encoding(false), cancellationToken)
                     .ConfigureAwait(false);
             }
 

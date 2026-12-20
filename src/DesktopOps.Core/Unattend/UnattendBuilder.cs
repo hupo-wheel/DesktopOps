@@ -46,7 +46,7 @@ public static class UnattendBuilder
     private static XElement BuildWindowsPe()
     {
         var settings = new XElement(Ns + "settings", new XAttribute("pass", "windowsPE"));
-        settings.Add(BuildInternationalCore());
+        settings.Add(BuildInternationalCoreWinPe());
         return settings;
     }
 
@@ -61,18 +61,12 @@ public static class UnattendBuilder
             shell.Add(new XElement(Ns + "ComputerName", computerName));
         }
 
+        settings.Add(shell);
+
         if (configuration.Account.IsBuiltInAdministrator)
         {
-            shell.Add(new XElement(
-                Ns + "RunSynchronous",
-                new XElement(
-                    Ns + "RunSynchronousCommand",
-                    new XAttribute(Wcm + "action", "add"),
-                    new XElement(Ns + "Order", "1"),
-                    new XElement(Ns + "Path", "cmd /c net user Administrator /active:yes"))));
+            settings.Add(BuildDeploymentRunSynchronous());
         }
-
-        settings.Add(shell);
 
         if (configuration.DomainJoin.IsJoinEnabled
             && configuration.DomainJoin.Mode == DomainJoinMode.OnlineSpecialize)
@@ -86,6 +80,19 @@ public static class UnattendBuilder
         }
 
         return settings;
+    }
+
+    private static XElement BuildDeploymentRunSynchronous()
+    {
+        var component = Component("Microsoft-Windows-Deployment");
+        component.Add(new XElement(
+            Ns + "RunSynchronous",
+            new XElement(
+                Ns + "RunSynchronousCommand",
+                new XAttribute(Wcm + "action", "add"),
+                new XElement(Ns + "Order", "1"),
+                new XElement(Ns + "Path", "cmd /c net user Administrator /active:yes"))));
+        return component;
     }
 
     private static XElement BuildUnattendedJoin(DomainJoinConfig join)
@@ -168,11 +175,7 @@ public static class UnattendBuilder
 
         var localAccount = new XElement(
             Ns + "LocalAccount",
-            new XAttribute(Wcm + "action", "add"),
-            new XElement(Ns + "Name", configuration.Account.EffectiveUserName),
-            new XElement(
-                Ns + "Group",
-                configuration.Account.AddToAdministrators ? "Administrators" : "Users"));
+            new XAttribute(Wcm + "action", "add"));
 
         if (!string.IsNullOrEmpty(configuration.Account.Password))
         {
@@ -183,6 +186,12 @@ public static class UnattendBuilder
                     Convert.ToBase64String(Encoding.Unicode.GetBytes(configuration.Account.Password))),
                 new XElement(Ns + "PlainText", "false")));
         }
+
+        localAccount.Add(
+            new XElement(
+                Ns + "Group",
+                configuration.Account.AddToAdministrators ? "Administrators" : "Users"),
+            new XElement(Ns + "Name", configuration.Account.EffectiveUserName));
 
         shell.Add(new XElement(
             Ns + "UserAccounts",
@@ -274,6 +283,17 @@ public static class UnattendBuilder
         return "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \""
             + "Get-NetAdapter | Where-Object { $_.MacAddress -eq '" + mac + "' } | "
             + "Set-DnsClientServerAddress -ServerAddresses (" + serverList + ")\"";
+    }
+
+    private static XElement BuildInternationalCoreWinPe()
+    {
+        var component = Component("Microsoft-Windows-International-Core-WinPE");
+        component.Add(
+            new XElement(Ns + "InputLocale", "0804:00000804"),
+            new XElement(Ns + "SystemLocale", "zh-CN"),
+            new XElement(Ns + "UILanguage", "zh-CN"),
+            new XElement(Ns + "UserLocale", "zh-CN"));
+        return component;
     }
 
     private static XElement BuildInternationalCore()

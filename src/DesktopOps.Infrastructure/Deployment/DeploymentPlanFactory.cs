@@ -26,6 +26,9 @@ public sealed record DeploymentPlanInput
     /// <summary>FirPE 载体与注入产物身份（可选）。</summary>
     public DeploymentPeCarrier? PeCarrier { get; init; }
 
+    /// <summary>暂存目录与期望文件清单（可选）。</summary>
+    public DeploymentStaging? Staging { get; init; }
+
     /// <summary>人工授权记录（可选）。</summary>
     public DeploymentAuthorization? Authorization { get; init; }
 
@@ -59,6 +62,7 @@ public static class DeploymentPlanFactory
             Image = input.Image,
             Unattend = input.Unattend,
             PeCarrier = input.PeCarrier,
+            Staging = input.Staging,
             Authorization = input.Authorization,
             Boot = input.Boot,
             Cleanup = input.Cleanup,

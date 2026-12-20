@@ -323,6 +323,9 @@
                                     IsChecked="{x:Bind PeViewModel.RebootOnSuccess, Mode=TwoWay}" />
                             </StackPanel>
                             <CheckBox
+                                Content="{StaticResource PeDeploy.FirstBootEvidence}"
+                                IsChecked="{x:Bind PeViewModel.EmitFirstBootEvidence, Mode=TwoWay}" />
+                            <CheckBox
                                 Content="{StaticResource PeDeploy.Force}"
                                 IsChecked="{x:Bind PeViewModel.Force, Mode=TwoWay}" />
 

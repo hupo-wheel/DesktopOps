@@ -134,7 +134,10 @@ internal static class StageCommands
             BcdToken = Optional(options, "bcd-token"),
             DriverDirs = SplitList(Optional(options, "driver-dirs")),
             DriverPackages = SplitList(Optional(options, "driver-packages")),
-            TemplatesRoot = templatesRoot
+            TemplatesRoot = templatesRoot,
+            EmitFirstBootEvidence = options.Has("first-boot-evidence"),
+            FirstBootEvidenceShareUnc = Optional(options, "first-boot-evidence-share"),
+            FirstLogonCleanup = DeploymentCleanupDefaults.CreateDefault()
         };
         var executor = new DeployStageExecutor(runner, new ProcessEnvironmentProbe(runner));
         return await executor.RunAsync(request, execution).ConfigureAwait(false);

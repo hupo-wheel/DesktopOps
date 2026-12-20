@@ -130,4 +130,13 @@ public sealed class PeGuidedPlanFactoryTests
         PeGuidedPlanFactory.TryBuildExpectedToken(BaseInput() with { WindowsVolumeLabel = null })
             .Should().Be("DEPLOY-R-0-3-WINDOWS-63");
     }
+
+    [Fact]
+    public void EmitFirstBootEvidence_Is_Mapped_Into_Plan()
+    {
+        var plan = PeGuidedPlanFactory.Build(BaseInput() with { EmitFirstBootEvidence = true });
+
+        plan.EmitFirstBootEvidence.Should().BeTrue();
+        PeGuidedPlanValidator.Validate(plan).Should().BeEmpty();
+    }
 }

@@ -87,6 +87,9 @@ public sealed record PeGuidedPlan
 
     /// <summary>部署成功后自动重启（仅 auto 模式允许；计划内显式固化）。</summary>
     public bool RebootOnSuccess { get; init; }
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（specialize 注册 SYSTEM onlogon 任务回写“已到桌面”）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
 }
 
 /// <summary>计划校验：结构性错误一律拒绝（fail-closed）。</summary>
@@ -249,6 +252,12 @@ public sealed record PeGuidedRunRequest
 
     /// <summary>命令行 --auto（钩子传参；auto 模式计划必须同时具备）。</summary>
     public bool AutoFlag { get; init; }
+
+    /// <summary>是否在 unattend 中写入首次登录证据标记（specialize 注册 SYSTEM onlogon 任务回传“已到桌面”标记）。</summary>
+    public bool EmitFirstBootEvidence { get; init; }
+
+    /// <summary>首登证据共享 UNC（可选；空则仅写新系统本地证据文件）。</summary>
+    public string? FirstBootEvidenceShareUnc { get; init; }
 
     /// <summary>忽略既有部署结果标记强制重跑。</summary>
     public bool Force { get; init; }

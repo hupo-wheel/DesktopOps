@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using DesktopOps.Infrastructure.Deployment;
 using FluentAssertions;
 
@@ -59,5 +60,151 @@ public sealed class UnattendGeneratorTests
 
         result.Outcome.Should().Be(StageStepOutcome.Planned);
         File.Exists(target).Should().BeFalse();
+    }
+
+    [Fact]
+    public void BuildXml_WithoutEvidence_HasSingleRunSynchronousCommand()
+    {
+        var document = XDocument.Parse(UnattendGenerator.BuildXml());
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var deployment = document.Descendants(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        deployment.Descendants(ns + "RunSynchronousCommand").Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void BuildXml_WithFirstBootEvidence_EmitsFirstLogonTaskCommand()
+    {
+        var document = XDocument.Parse(UnattendGenerator.BuildXml(emitFirstBootEvidence: true));
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var deployment = document.Descendants(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        var order2 = deployment.Descendants(ns + "RunSynchronousCommand")
+            .Single(command => command.Element(ns + "Order")!.Value == "2");
+        order2.Element(ns + "Path")!.Value.Should().Be(FirstLogonScriptBuilder.BuildTaskRegisterCommand());
+        order2.Element(ns + "Path")!.Value.Should()
+            .Contain(FirstLogonScriptBuilder.TaskName)
+            .And.Contain("powershell.exe");
+    }
+
+    [Fact]
+    public void BuildXml_Does_Not_Hardcode_Host_Share()
+    {
+        var xml = UnattendGenerator.BuildXml(emitFirstBootEvidence: true);
+
+        xml.Should().NotContain("172.16.20.1").And.NotContain("VM_Share");
+    }
+
+    [Fact]
+    public void BuildXml_WithCleanupOnly_AlsoEmitsFirstLogonTask()
+    {
+        var document = XDocument.Parse(
+            UnattendGenerator.BuildXml(cleanup: DeploymentCleanupDefaults.CreateDefault()));
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var deployment = document.Descendants(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        deployment.Descendants(ns + "RunSynchronousCommand")
+            .Should().Contain(command => command.Element(ns + "Path")!.Value == FirstLogonScriptBuilder.BuildTaskRegisterCommand());
+    }
+
+    [Fact]
+    public void InjectFirstLogonTask_Creates_Deployment_Component_When_Absent_And_Is_Idempotent()
+    {
+        const string Source = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <unattend xmlns="urn:schemas-microsoft-com:unattend">
+              <settings pass="specialize">
+                <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+                  <ComputerName>*</ComputerName>
+                </component>
+              </settings>
+            </unattend>
+            """;
+
+        var injected = UnattendGenerator.InjectFirstLogonTask(Source);
+        var document = XDocument.Parse(injected);
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var deployment = document.Descendants(ns + "component")
+            .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
+        deployment.Descendants(ns + "RunSynchronousCommand")
+            .Single().Element(ns + "Path")!.Value
+            .Should().Be(FirstLogonScriptBuilder.BuildTaskRegisterCommand());
+
+        var again = UnattendGenerator.InjectFirstLogonTask(injected);
+        XDocument.Parse(again).Descendants(ns + "RunSynchronousCommand")
+            .Count().Should().Be(1);
+    }
+
+    [Fact]
+    public void InjectFirstLogonTask_Appends_After_Existing_Commands()
+    {
+        const string Source = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+              <settings pass="specialize">
+                <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+                  <RunSynchronous>
+                    <RunSynchronousCommand wcm:action="add">
+                      <Order>1</Order>
+                      <Path>cmd /c net user Administrator /active:yes</Path>
+                    </RunSynchronousCommand>
+                  </RunSynchronous>
+                </component>
+              </settings>
+            </unattend>
+            """;
+
+        var document = XDocument.Parse(UnattendGenerator.InjectFirstLogonTask(Source));
+
+        XNamespace ns = "urn:schemas-microsoft-com:unattend";
+        var commands = document.Descendants(ns + "RunSynchronousCommand").ToList();
+        commands.Should().HaveCount(2);
+        commands.Select(command => command.Element(ns + "Order")!.Value)
+            .Should().Equal("1", "2");
+    }
+
+    [Fact]
+    public async Task RunAsync_SourceWithEvidence_Injects_Task_And_Writes_Script()
+    {
+        using var workspace = new TestWorkspace();
+        var source = workspace.CreateFile(
+            "src/unattend.xml",
+            "<unattend xmlns=\"urn:schemas-microsoft-com:unattend\"><settings pass=\"specialize\" /></unattend>");
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var script = Path.Combine(workspace.Root, "Windows", "Temp", FirstLogonScriptBuilder.ScriptFileName);
+
+        var step = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest
+            {
+                TargetPath = target,
+                SourcePath = source,
+                EmitFirstBootEvidence = true,
+                FirstLogonScriptPath = script
+            },
+            Mutating);
+
+        step.Outcome.Should().Be(StageStepOutcome.Executed);
+        XDocument.Parse(File.ReadAllText(target)).Descendants()
+            .Should().Contain(element => element.Name.LocalName == "RunSynchronousCommand" && element.Value.Contains("DesktopOpsFirstLogon"));
+        File.Exists(script).Should().BeTrue();
+        File.ReadAllText(script).Should().Contain("desktopops-firstboot-ok").And.Contain(FirstLogonScriptBuilder.TaskName);
+    }
+
+    [Fact]
+    public async Task RunAsync_NeedsFirstLogon_WithoutScriptPath_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+
+        var step = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest { TargetPath = target, EmitFirstBootEvidence = true },
+            Mutating);
+
+        step.Outcome.Should().Be(StageStepOutcome.Failed);
+        step.Message.Should().Contain("FirstLogonScriptPath");
     }
 }

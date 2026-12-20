@@ -148,6 +148,26 @@ public sealed class DeploymentPlanTests
     }
 
     [Fact]
+    public void EmitFirstBootEvidence_RoundTrips_Between_V1_And_V2()
+    {
+        var v1 = new PeGuidedPlan
+        {
+            Mode = PeGuidedMode.Manual,
+            DiskNumber = 0,
+            WindowsPartitionNumber = 3,
+            EspPartitionNumber = 1,
+            WindowsCapacityGb = 63,
+            InstallIndex = 2,
+            EmitFirstBootEvidence = true
+        };
+
+        var v2 = DeploymentPlan.FromPeGuidedPlan(v1, "job-evidence");
+
+        v2.EmitFirstBootEvidence.Should().BeTrue();
+        v2.ToPeGuidedPlan().EmitFirstBootEvidence.Should().BeTrue();
+    }
+
+    [Fact]
     public void MissingForClosedLoop_MigratedPlan_MissesSevenNodes()
     {
         var v2 = DeploymentPlan.FromPeGuidedPlan(new PeGuidedPlan
