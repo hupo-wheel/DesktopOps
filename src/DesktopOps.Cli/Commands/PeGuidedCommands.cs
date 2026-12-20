@@ -107,7 +107,13 @@ internal static class PeGuidedCommands
 
         if (options.Has("v2"))
         {
-            return await RunPrepareV2Async(orchestrator, staging, templatesFull, input, mode).ConfigureAwait(false);
+            return await RunPrepareV2Async(
+                orchestrator,
+                staging,
+                templatesFull,
+                input,
+                mode,
+                cleanupFailDrill: options.Has("cleanup-fail-drill")).ConfigureAwait(false);
         }
 
         var plan = PeGuidedPlanFactory.Build(input);
@@ -144,7 +150,8 @@ internal static class PeGuidedCommands
         string staging,
         string templatesRoot,
         PeGuidedPlanInput input,
-        PeGuidedMode mode)
+        PeGuidedMode mode,
+        bool cleanupFailDrill = false)
     {
         var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var stagingFull = Path.GetFullPath(staging);
@@ -161,6 +168,20 @@ internal static class PeGuidedCommands
                 new FileInfo(file).Length));
         }
 
+        var cleanup = DeploymentCleanupDefaults.CreateDefault();
+        if (cleanupFailDrill)
+        {
+            // 测试钩子：注入一个必然失败的清理动作（SYSTEM 活动注册表 hive，删除必被拒绝），
+            // 用于演练“清理失败不阻断主流程、报告如实记录 failed”。
+            var actions = cleanup.FirstLogon.ToList();
+            actions.Add(new DeploymentCleanupAction(
+                "drill-fail",
+                DeploymentCleanupActionKind.DeleteDir,
+                @"C:\Windows\System32\config",
+                IgnoreErrors: true));
+            cleanup = new DeploymentCleanup(actions, cleanup.ReportRelativePath);
+        }
+
         var v2Plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             Base = input,
@@ -170,7 +191,7 @@ internal static class PeGuidedCommands
                 string.IsNullOrWhiteSpace(input.Description) ? "DesktopOps PE 部署" : input.Description!.Trim(),
                 OneShot: true,
                 ClearEspBootSequenceOnSuccess: true),
-            Cleanup = DeploymentCleanupDefaults.CreateDefault()
+            Cleanup = cleanup
         });
         if (mode == PeGuidedMode.Auto)
         {

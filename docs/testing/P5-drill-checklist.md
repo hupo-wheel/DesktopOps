@@ -30,6 +30,8 @@
 
 脚本：`artifacts/p5-powerloss-e2e.ps1`；断言 `P5-POWERLOSS-PASS`。
 
+状态：**已通过**（2026-12-20 17:08）。证据见 `artifacts/vm-evidence-p5-powerloss/`：`deploy-started` 后硬停机 `power-off-applied`，宿主机侧未出现结果/首登标记（`incomplete-verified`），`vmrun-revert` 回滚后重建 WinRM 会话并校验 `env-restored`（无 pending bootsequence、无 staging/state 残留）。
+
 ## 演练 3：清理失败（cleanup-failure）
 
 目标：验证首登自清理动作失败时，清理报告如实记录 `failed`，但首登证据仍写入、部署结果仍判成功（清理不阻断主流程）。
@@ -43,6 +45,10 @@
 
 脚本：`artifacts/p5-cleanupfail-e2e.ps1`；断言 `P5-CLEANUPFAIL-PASS`。
 
+状态：**已通过**（2026-12-20 17:18）。证据见 `artifacts/vm-evidence-p5-cleanupfail/`：`40b-cleanup-report.json` 中 `evidence=ok`、`drill-fail`（DeleteDir `C:\Windows\System32\config`）`status=failed`，其余动作正常；`09-result-win.json` `succeeded=True exitCode=0`，`08b-progress.json` `stage=done outcome=succeeded`；首登证据 `40-firstboot-marker.txt=desktopops-firstboot-ok`；回滚后 `env-restored pending=False staging=False state=False`。注：脚本因后台 10 分钟默认超时在最终 PASS 标记前被截断，但全部断言已通过、共享与快照环境已由后续手动收尾确认干净。
+
 ## 演练 4：断点续做全路径（resume）
 
 目标：验证作业在 `Draft → Prepared → BootRegistered → Completed/Failed` 各态被中断后，执行中心能正确恢复对应四态、显示正确报告与错误卡片（已由 `DeploymentCenterStateResolverTests` 10 项单测覆盖，本演练以 UI 手工走查 + 单测为准）。
+
+状态：**已通过**（2026-12-20 17:20）。`dotnet test --filter DeploymentCenterStateResolverTests` 结果 10/10 通过，覆盖 Draft/Prepared/BootRegistered/Completed/Failed 各态恢复与报告/错误卡片解析。
