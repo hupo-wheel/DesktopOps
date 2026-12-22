@@ -62,15 +62,14 @@ function Copy-OptTree($src, $dst) {
   foreach ($s in $src.GetSubKeyNames()) { Copy-OptTree ($src.OpenSubKey($s)) ($dst.CreateSubKey($s)) }
 }
 function Move-OptKey([string]$h, [string]$k, [string]$nh, [string]$nk, [bool]$x86) {
-  try {
-    $src = Opt-Open $h $k $x86 $false
-    if ($null -eq $src) { return $false }
-    $dst = Opt-Open $nh $nk $x86 $true
-    if ($null -eq $dst) { return $false }
-    Copy-OptTree $src $dst
-    $src.Close()
-    return (Remove-OptKey $h $k $x86)
-  } catch { return $false }
+  $src = Opt-Open $h $k $x86 $false
+  if ($null -eq $src) { return }
+  $dst = Opt-Open $nh $nk $x86 $true
+  if ($null -eq $dst) { $src.Close(); throw 'open target key failed' }
+  Copy-OptTree $src $dst
+  $dst.Close()
+  $src.Close()
+  if (-not (Remove-OptKey $h $k $x86)) { throw 'remove source key failed' }
 }
 function Test-OptOs([string]$c, [string]$v) {
   try {
@@ -463,10 +462,11 @@ Opt-Log 'all done'
             {
                 var x86 = operation.X86View ? "$true" : "$false";
                 yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $k) { $k.SetValue("
+                yield return "if ($null -eq $k) { throw 'open key failed' }";
+                yield return "$k.SetValue("
                     + Ps(operation.Name!) + ", (Opt-MaskValue ([long]$k.GetValue(" + Ps(operation.Name!)
                     + ", 0)) " + Ps(operation.Data!) + " " + Ps(operation.Operator!) + "), "
-                    + "[Microsoft.Win32.RegistryValueKind]::DWord); $k.Close() }";
+                    + "[Microsoft.Win32.RegistryValueKind]::DWord); $k.Close()";
                 break;
             }
 
@@ -474,9 +474,10 @@ Opt-Log 'all done'
             {
                 var x86 = operation.X86View ? "$true" : "$false";
                 yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $k) { $k.SetValue("
+                yield return "if ($null -eq $k) { throw 'open key failed' }";
+                yield return "$k.SetValue("
                     + Ps(operation.Name!) + ", " + RenderValue(operation) + ", "
-                    + "[Microsoft.Win32.RegistryValueKind]::" + RenderKind(operation.Type!) + "); $k.Close() }";
+                    + "[Microsoft.Win32.RegistryValueKind]::" + RenderKind(operation.Type!) + "); $k.Close()";
                 break;
             }
 
@@ -484,8 +485,8 @@ Opt-Log 'all done'
             {
                 var x86 = operation.X86View ? "$true" : "$false";
                 yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $k -and ($k.GetValueNames() -contains " + Ps(operation.Name)
-                    + ")) { $k.DeleteValue(" + Ps(operation.Name) + ", $false); $k.Close() } elseif ($null -ne $k) { $k.Close() }";
+                yield return "if ($null -ne $k) { if ($k.GetValueNames() -contains " + Ps(operation.Name)
+                    + ") { $k.DeleteValue(" + Ps(operation.Name) + ", $false) }; $k.Close() }";
                 break;
             }
 
@@ -497,39 +498,46 @@ Opt-Log 'all done'
             case "regMove" when operation.Name is not null:
             {
                 var x86 = operation.X86View ? "$true" : "$false";
-                yield return "$mv = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $mv -and ($mv.GetValueNames() -contains " + Ps(operation.Name) + ")) {";
+                yield return "$mvRo = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $false";
+                yield return "if ($null -ne $mvRo -and ($mvRo.GetValueNames() -contains " + Ps(operation.Name) + ")) {";
+                yield return "  $mvRo.Close()";
+                yield return "  $mv = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
+                yield return "  if ($null -eq $mv) { throw 'open source key failed' }";
                 yield return "  $mvVal = $mv.GetValue(" + Ps(operation.Name) + "); $mvKind = $mv.GetValueKind(" + Ps(operation.Name) + ")";
                 yield return "  $mvDst = Opt-Open " + Ps(operation.NewHive!) + " " + Ps(operation.NewKey!) + " " + x86 + " $true";
-                yield return "  if ($null -ne $mvDst) { $mvDst.SetValue(" + Ps(operation.NewName!)
-                    + ", $mvVal, $mvKind); $mvDst.Close(); $mv.DeleteValue(" + Ps(operation.Name) + ", $false) }";
+                yield return "  if ($null -eq $mvDst) { $mv.Close(); throw 'open target key failed' }";
+                yield return "  $mvDst.SetValue(" + Ps(operation.NewName!)
+                    + ", $mvVal, $mvKind); $mvDst.Close(); $mv.DeleteValue(" + Ps(operation.Name) + ", $false)";
                 yield return "  $mv.Close()";
-                yield return "}";
+                yield return "} elseif ($null -ne $mvRo) { $mvRo.Close() }";
                 break;
             }
 
             case "regMove":
                 yield return "Move-OptKey " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
                     + Ps(operation.NewHive!) + " " + Ps(operation.NewKey!) + " "
-                    + (operation.X86View ? "$true" : "$false") + " | Out-Null";
+                    + (operation.X86View ? "$true" : "$false");
                 break;
 
             case "serviceStart":
                 yield return "$svc = Opt-Open 'HKLM' " + Ps("SYSTEM\\CurrentControlSet\\Services\\" + operation.Service)
                     + " $false $true";
-                yield return "if ($null -ne $svc) { $svc.SetValue('Start', "
+                yield return "if ($null -eq $svc) { throw 'open service key failed' }";
+                yield return "$svc.SetValue('Start', "
                     + operation.StartType!.Value.ToString(CultureInfo.InvariantCulture)
-                    + ", [Microsoft.Win32.RegistryValueKind]::DWord); $svc.Close() }";
+                    + ", [Microsoft.Win32.RegistryValueKind]::DWord); $svc.Close()";
                 break;
 
             case "hibernate":
                 yield return "& \"$env:SystemRoot\\System32\\powercfg.exe\" -hibernate "
                     + (operation.Enabled == true ? "on" : "off") + " | Out-Null";
+                yield return "if ($LASTEXITCODE -ne 0) { throw ('powercfg exit=' + $LASTEXITCODE) }";
                 break;
 
             case "wfpNetworkEvents":
                 yield return "& \"$env:SystemRoot\\System32\\netsh.exe\" wfp set options netevents="
                     + (operation.Enabled == true ? "on" : "off") + " | Out-Null";
+                yield return "if ($LASTEXITCODE -ne 0) { throw ('netsh exit=' + $LASTEXITCODE) }";
                 break;
 
             case "command":
@@ -540,7 +548,9 @@ Opt-Log 'all done'
                     ? " " + string.Join(" ", tokens.Skip(1).Select(Ps))
                     : string.Empty;
                 yield return "& \"" + exe + "\"" + arguments + " 2>&1 | Out-Null";
-                yield return "Opt-Log (" + Ps(operation.Command + " exit=") + " + $LASTEXITCODE)";
+                yield return "$optExit = $LASTEXITCODE";
+                yield return "Opt-Log (" + Ps(operation.Command + " exit=") + " + $optExit)";
+                yield return "if ($optExit -ne 0) { throw ('command exit=' + $optExit) }";
                 break;
             }
 
@@ -553,13 +563,13 @@ Opt-Log 'all done'
                     ? "$bin[" + index + "] = [byte]($bin[" + index + "] -bor (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + "))"
                     : "$bin[" + index + "] = [byte]($bin[" + index + "] -band (-bnot (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + ")))";
                 yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $k) { if (($k.GetValueNames() -contains " + Ps(operation.Name!)
-                    + ")) { $bin = [byte[]]$k.GetValue(" + Ps(operation.Name!) + "); if ($bin.Length -gt " + index
-                    + ") { " + mutation + "; $k.SetValue(" + Ps(operation.Name!)
-                    + ", $bin, [Microsoft.Win32.RegistryValueKind]::Binary) } else { Opt-Log "
-                    + Ps(itemId + " skipped (regBitSet value too short)") + " } } else { Opt-Log "
-                    + Ps(itemId + " skipped (regBitSet value missing)") + " }; $k.Close() } else { Opt-Log "
-                    + Ps(itemId + " skipped (regBitSet key missing)") + " }";
+                yield return "if ($null -eq $k) { throw 'open key failed' }";
+                yield return "if (-not ($k.GetValueNames() -contains " + Ps(operation.Name!)
+                    + ")) { $k.Close(); throw 'regBitSet value missing' }";
+                yield return "$bin = [byte[]]$k.GetValue(" + Ps(operation.Name!) + ")";
+                yield return "if ($bin.Length -le " + index + ") { $k.Close(); throw 'regBitSet value too short' }";
+                yield return mutation + "; $k.SetValue(" + Ps(operation.Name!)
+                    + ", $bin, [Microsoft.Win32.RegistryValueKind]::Binary); $k.Close()";
                 break;
             }
 

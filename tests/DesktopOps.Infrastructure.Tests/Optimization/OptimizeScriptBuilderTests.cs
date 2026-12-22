@@ -289,7 +289,8 @@ public sealed class OptimizeScriptBuilderTests
             "unit");
 
         script.Should().Contain("& \"$env:SystemRoot\\System32\\powercfg.exe\" '-h' 'off' 2>&1 | Out-Null");
-        script.Should().Contain("Opt-Log ('powercfg -h off exit=' + $LASTEXITCODE)");
+        script.Should().Contain("Opt-Log ('powercfg -h off exit=' + $optExit)");
+        script.Should().Contain("if ($optExit -ne 0) { throw ('command exit=' + $optExit) }");
     }
 
     [Fact]
@@ -364,8 +365,8 @@ public sealed class OptimizeScriptBuilderTests
         enabled.Should().Contain("'HKCU' 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StuckRects3'");
         enabled.Should().Contain("$bin[8] = [byte]($bin[8] -bor (1 -shl 0))");
         enabled.Should().Contain("[Microsoft.Win32.RegistryValueKind]::Binary");
-        enabled.Should().Contain("g01-i01 skipped (regBitSet value missing)");
-        enabled.Should().Contain("g01-i01 skipped (regBitSet value too short)");
+        enabled.Should().Contain("throw 'regBitSet value missing'");
+        enabled.Should().Contain("throw 'regBitSet value too short'");
 
         var disabled = OptimizeScriptBuilder.BuildScript(
             catalog,
@@ -526,6 +527,40 @@ public sealed class OptimizeScriptBuilderTests
         }
 
         decoded.Should().Contain("all done");
+    }
+
+    [Fact]
+    public void BuildScript_RegMoveValue_ProbesSourceBeforeWritableOpen()
+    {
+        const string yaml = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'mv', displayName: 'mv', description: 'mv' }
+            groups:
+              - id: 'g01'
+                name: 'g'
+                items:
+                  - id: 'g01-i01'
+                    name: 'mv'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regMove'
+                        hive: 'HKCR'
+                        key: 'Directory\shell\cmd'
+                        name: 'HideBasedOnVelocityId'
+                        newHive: 'HKCR'
+                        newKey: 'Directory\shell\cmd'
+                        newName: 'ShowBasedOnVelocityId'
+            """;
+
+        var script = OptimizeScriptBuilder.BuildScript(
+            OptimizeCatalogLoader.Parse(yaml, "mv.yaml"),
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("$mvRo = Opt-Open 'HKCR' 'Directory\\shell\\cmd' $false $false");
+        script.Should().Contain("if ($null -eq $mv) { throw 'open source key failed' }");
+        script.Should().Contain("} elseif ($null -ne $mvRo) { $mvRo.Close() }");
     }
 
     private static string FindCatalog()
