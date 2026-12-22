@@ -1,3 +1,4 @@
+using System.Text;
 using DesktopOps.Infrastructure.Optimization;
 using FluentAssertions;
 
@@ -76,6 +77,32 @@ public sealed class XiaoyuerCatalogTests
         catalogs.Select(catalog => catalog.Metadata!.Id)
             .Should().Contain("dismpp-system-optimization")
             .And.Contain("xiaoyuer-optimize");
+    }
+
+    [Fact]
+    public void Real_Xiaoyuer_All_Selected_Commands_Stay_Within_Length_Limit()
+    {
+        const string encodedPrefix = "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
+        var path = FindCatalog();
+        var catalog = OptimizeCatalogLoader.Parse(File.ReadAllText(path), Path.GetFileName(path));
+        var items = catalog.AllItems().ToList();
+        items.Should().HaveCount(104);
+        items.Should().NotContain(item => item.Id == "xy-1-23" || item.Id == "xy-2-1" || item.Id == "xy-3-5");
+        var selection = new OptimizeCatalogSelection { EnabledItems = items.Select(item => item.Id!).ToList() };
+
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(catalog, selection, "xy");
+
+        commands.Should().NotBeEmpty();
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.StartsWith(encodedPrefix, StringComparison.Ordinal)
+            && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
+        commands.Should().OnlyContain(command => command.CommandLine.Length <= 32000);
+        var decoded = commands.Select(command =>
+            Encoding.Unicode.GetString(Convert.FromBase64String(command.CommandLine[encodedPrefix.Length..]))).ToList();
+        decoded[^1].Should().Contain("all done");
+        var all = string.Concat(decoded);
+        all.Should().Contain("SynchronousMachineGroupPolicy");
+        all.Should().NotContain("AuthRoot").And.NotContain("RegisteredApplications").And.NotContain("UsnNotifier");
     }
 
     private static string FindCatalog()

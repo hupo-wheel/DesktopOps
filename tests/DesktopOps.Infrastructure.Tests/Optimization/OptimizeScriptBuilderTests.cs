@@ -433,6 +433,101 @@ public sealed class OptimizeScriptBuilderTests
         decoded.Should().Contain("# g01-i01").And.Contain("# h01-i02");
     }
 
+    [Fact]
+    public void BuildScript_Renders_RegBinary_As_Compact_Base64()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'bin', displayName: '二进制', description: '二进制测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '二进制值'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regWrite'
+                        hive: 'HKCU'
+                        key: 'Software\Bin'
+                        name: 'B'
+                        type: 'REG_BINARY'
+                        data: '0A0B'
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "bin.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("[Convert]::FromBase64String('Cgs=')");
+        script.Should().NotContain("0x0A, 0x0B");
+    }
+
+    [Fact]
+    public void BuildScript_Isolates_Failure_Per_Operation()
+    {
+        var fixture = LoadFixture();
+        var script = OptimizeScriptBuilder.BuildScript(
+            fixture,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01", "g01-i02"] },
+            "unit");
+
+        script.Should().Contain("$optFail = 0");
+        script.Should().Contain("$optFail++");
+        script.Should().Contain("[g01-i01] op1 failed: ");
+        script.Should().Contain("[g01-i02] op1 failed: ");
+        script.Should().Contain("if ($optFail -eq 0) {");
+        script.Split("try {").Length.Should().BeGreaterThanOrEqualTo(3, "每个操作必须有独立的 try/catch");
+    }
+
+    [Fact]
+    public void FirstLogonCommands_Split_Single_Oversized_Item_Across_Chunks()
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("schemaVersion: 1");
+        builder.AppendLine("kind: 'optimize.catalog'");
+        builder.AppendLine("metadata: { id: 'huge', displayName: '巨型条目', description: '拆块测试' }");
+        builder.AppendLine("groups:");
+        builder.AppendLine("  - id: 'g01'");
+        builder.AppendLine("    name: '巨型组'");
+        builder.AppendLine("    items:");
+        builder.AppendLine("      - id: 'g01-i01'");
+        builder.AppendLine("        name: '巨型条目'");
+        builder.AppendLine("        kind: 'checkbox'");
+        builder.AppendLine("        operations:");
+        for (var i = 1; i <= 40; i++)
+        {
+            var key = "Software\\Huge\\" + new string('k', 400) + "\\" + i.ToString("D2", CultureInfo.InvariantCulture);
+            builder.AppendLine("          - kind: 'regWrite'");
+            builder.AppendLine("            hive: 'HKLM'");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"            key: '{key}'");
+            builder.AppendLine(CultureInfo.InvariantCulture, $"            name: 'V{i:D2}'");
+            builder.AppendLine("            type: 'REG_DWORD'");
+            builder.AppendLine("            data: '1'");
+        }
+
+        var catalog = OptimizeCatalogLoader.Parse(builder.ToString(), "huge.yaml");
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "huge");
+
+        commands.Should().HaveCountGreaterThan(1, "单个条目超长时必须按操作拆成多条命令");
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.StartsWith(EncodedPrefix, StringComparison.Ordinal)
+            && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
+        var decoded = string.Concat(commands.Select(command =>
+            Encoding.Unicode.GetString(Convert.FromBase64String(command.CommandLine[EncodedPrefix.Length..]))));
+        for (var i = 1; i <= 40; i++)
+        {
+            decoded.Should().Contain($"'V{i:D2}'");
+        }
+
+        decoded.Should().Contain("all done");
+    }
+
     private static string FindCatalog()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

@@ -204,7 +204,7 @@ Opt-Log 'all done'
             return [];
         }
 
-        var scripts = Chunk(blocks.Select(block => RenderBlock(block, gpoMap)).ToList());
+        var scripts = Chunk(RenderChunkBlocks(blocks, gpoMap));
         var commands = new List<FirstLogonCommandSpec>(scripts.Count);
         for (var i = 0; i < scripts.Count; i++)
         {
@@ -330,14 +330,82 @@ Opt-Log 'all done'
     {
         var resolution = gpoMap?.Resolve(block.Operations);
         var operations = resolution?.EffectiveOperations ?? block.Operations;
+        return RenderBlockCore(block, operations, 0, operations.Count, GpoNote(resolution));
+    }
+
+    private static string? GpoNote(OptimizeGpoResolution? resolution)
+        => resolution is { AppliedEntries.Count: > 0 }
+            ? string.Join(",", resolution.AppliedEntries.Select(entry => entry.Id))
+            : null;
+
+    /// <summary>
+    /// 把清单渲染为可放入单个首登命令的块；单个条目的完整脚本超长时按操作拆分，
+    /// 保证任何条目都不会产生超过命令行上限的 EncodedCommand。
+    /// </summary>
+    private static List<string> RenderChunkBlocks(
+        List<(OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify)> blocks,
+        OptimizeGpoMap? gpoMap)
+    {
+        var rendered = new List<string>();
+        foreach (var block in blocks)
+        {
+            var full = RenderBlock(block, gpoMap);
+            if (FitsInChunk(full))
+            {
+                rendered.Add(full);
+                continue;
+            }
+
+            var resolution = gpoMap?.Resolve(block.Operations);
+            var operations = resolution?.EffectiveOperations ?? block.Operations;
+            var id = block.OptionId is null ? block.Item.Id! : block.Item.Id + "/" + block.OptionId;
+            var note = GpoNote(resolution);
+            var start = 0;
+            while (start < operations.Count)
+            {
+                var part = RenderBlockCore(block, operations, start, start + 1, start == 0 ? note : null);
+                if (!FitsInChunk(part))
+                {
+                    throw new InvalidOperationException(
+                        $"优化条目 {id} 的第 {start + 1} 条操作渲染后仍超过单条命令行上限（{MaxCommandLineLength} 字符），无法拆分。");
+                }
+
+                var end = start + 1;
+                while (end < operations.Count)
+                {
+                    var candidate = RenderBlockCore(block, operations, start, end + 1, start == 0 ? note : null);
+                    if (!FitsInChunk(candidate))
+                    {
+                        break;
+                    }
+
+                    end++;
+                }
+
+                rendered.Add(RenderBlockCore(block, operations, start, end, start == 0 ? note : null));
+                start = end;
+            }
+        }
+
+        return rendered;
+    }
+
+    private static bool FitsInChunk(string renderedBlock)
+        => CommandLineLength(Prelude + "\n" + renderedBlock + NotifyFooter) <= MaxCommandLineLength - 1500;
+
+    private static string RenderBlockCore(
+        (OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify) block,
+        IReadOnlyList<OptimizeOperation> operations,
+        int start,
+        int end,
+        string? gpoNote)
+    {
         var builder = new StringBuilder();
         var id = block.OptionId is null ? block.Item.Id! : block.Item.Id + "/" + block.OptionId;
         builder.Append("# ").Append(id).Append('\n');
-        if (resolution is { AppliedEntries.Count: > 0 })
+        if (gpoNote is not null)
         {
-            builder.Append("# gpo: ")
-                .Append(string.Join(", ", resolution.AppliedEntries.Select(entry => entry.Id)))
-                .Append('\n');
+            builder.Append("# gpo: ").Append(gpoNote.Replace(",", ", ", StringComparison.Ordinal)).Append('\n');
         }
 
         var guard = block.Item.Condition is null ? null : EmitCondition(block.Item.Condition);
@@ -347,25 +415,30 @@ Opt-Log 'all done'
         }
 
         var innerIndent = guard is null ? string.Empty : "  ";
-        builder.Append(innerIndent).Append("try {\n");
-        foreach (var operation in operations)
+        builder.Append(innerIndent).Append("$optFail = 0\n");
+        for (var i = start; i < end; i++)
         {
-            foreach (var line in RenderOperation(operation, id))
+            builder.Append(innerIndent).Append("try {\n");
+            foreach (var line in RenderOperation(operations[i], id))
             {
                 builder.Append(innerIndent).Append("  ").Append(line).Append('\n');
             }
+
+            builder.Append(innerIndent).Append("} catch {\n")
+                .Append(innerIndent).Append("  $optFail++\n")
+                .Append(innerIndent).Append("  Opt-Log (").Append(Ps("[" + id + "] op" + (i + 1).ToString(CultureInfo.InvariantCulture) + " failed: ")).Append(" + $_.Exception.Message)\n")
+                .Append(innerIndent).Append("}\n");
         }
 
-        if (resolution is { AppliedEntries.Count: > 0 })
+        if (gpoNote is not null)
         {
-            builder.Append(innerIndent).Append("  Opt-Log ")
-                .Append(Ps(id + " gpo=" + string.Join(",", resolution.AppliedEntries.Select(entry => entry.Id))))
-                .Append('\n');
+            builder.Append(innerIndent).Append("Opt-Log ").Append(Ps(id + " gpo=" + gpoNote)).Append('\n');
         }
 
-        builder.Append(innerIndent).Append("  Opt-Log ").Append(Ps(id + " applied")).Append('\n');
-        builder.Append(innerIndent).Append("} catch {\n")
-            .Append(innerIndent).Append("  Opt-Log (").Append(Ps("[" + id + "] failed: ")).Append(" + $_.Exception.Message)\n")
+        builder.Append(innerIndent).Append("if ($optFail -eq 0) {\n")
+            .Append(innerIndent).Append("  Opt-Log ").Append(Ps(id + " applied")).Append('\n')
+            .Append(innerIndent).Append("} else {\n")
+            .Append(innerIndent).Append("  Opt-Log (").Append(Ps("[" + id + "] failed: ")).Append(" + $optFail + ' operation(s)')\n")
             .Append(innerIndent).Append("}\n");
         if (block.Notify)
         {
@@ -526,13 +599,7 @@ Opt-Log 'all done'
                     return "[byte[]]@()";
                 }
 
-                var bytes = new List<string>(data.Length / 2);
-                for (var i = 0; i < data.Length; i += 2)
-                {
-                    bytes.Add(string.Concat("0x", data.AsSpan(i, 2)));
-                }
-
-                return "[byte[]](" + string.Join(", ", bytes) + ")";
+                return "[Convert]::FromBase64String('" + Convert.ToBase64String(Convert.FromHexString(data)) + "')";
             }
 
             default:
