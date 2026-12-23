@@ -58,3 +58,11 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 
 - `Ui/ThemeGuardTests`：App 全部 XAML 的 `StaticResource` / `ThemeResource` 引用必须在项目或 WinUI `generic.xaml` 中可解析；`GnomeTheme.xaml` 的 Light / Dark 词典键集合一致；视图/控件 XAML 不含硬编码色值。
 - `Design/MaterialColor/WallpaperSeedExtractorTests`、`Md3AppearanceResolverTests`、`Md3SchemeTests`、`Md3TokensTests`、`HctEngineTests`：取色、回退链与调色板生成。
+
+## 7. 发布与性能基线（2026-12-23，Release win-x64 自包含）
+
+- 发布命令：`dotnet publish src/DesktopOps.App/DesktopOps.App.csproj -c Release`（解包、WinAppSDK 自包含）。
+- 产物自检：`publish/` 含 `DesktopOps.App.exe`、`DesktopOps.App.pri`、`App.xbf`、`MainWindow.xbf`、`Themes/GnomeTheme.xbf`、`Views/*.xbf`、`Controls/*.xbf`（含新增 `AppearancePage.xbf`、`GnomeSpinner.xbf`），均为当次发布生成。
+- 启动实测：从进程启动到主窗口就绪约 **0.54 s**；`app.started` → `selfcheck.completed` 约 **26 ms**（9 项通过）；启动后工作集约 **187 MB**（私有内存约 80 MB）。
+- 日志确认：Release 下主题运行时正常初始化，无 `theme.wallpaper.failed` 等错误记录。
+- 待补：多主题 × 多 DPI 截图验收（F5）需在桌面解锁后的交互会话中完成。
