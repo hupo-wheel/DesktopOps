@@ -88,6 +88,11 @@
                     <Button.Flyout>
                         <MenuFlyout x:Name="MainMenuFlyout" Placement="BottomEdgeAlignedRight">
                             <MenuFlyoutItem
+                                Click="OnShortcutsMenuClick"
+                                KeyboardAcceleratorTextOverride="Ctrl+?"
+                                Text="{StaticResource AppShell.Menu.Shortcuts}" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
                                 Click="OnAppearanceMenuClick"
                                 KeyboardAcceleratorTextOverride="Ctrl+,"
                                 Text="{StaticResource AppShell.Menu.Appearance}" />

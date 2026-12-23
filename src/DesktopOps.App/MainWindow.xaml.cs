@@ -1,4 +1,5 @@
 using System.Globalization;
+using DesktopOps.App.Controls;
 using DesktopOps.App.Views;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -24,6 +25,8 @@ public sealed partial class MainWindow : Window
     private const double CompactSidebarThreshold = 900;
     private const double ExpandedSidebarWidth = 230;
     private const double CompactSidebarWidth = 64;
+    private const int OemCommaKey = 188;
+    private const int OemQuestionKey = 191;
 
     private readonly Dictionary<string, Button> _navButtons = new();
     private readonly (Button Button, TextBlock Label)[] _navItems;
@@ -57,6 +60,7 @@ public sealed partial class MainWindow : Window
         };
 
         ConfigureWindow();
+        RegisterShortcuts();
         RootGrid.SizeChanged += OnRootSizeChanged;
         ContentFrame.Navigated += OnFrameNavigated;
         ApplyThemeMode(((App)Application.Current).Services.Settings.Appearance.ThemeMode);
@@ -126,11 +130,54 @@ public sealed partial class MainWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private void OnSidebarToggleClick(object sender, RoutedEventArgs e)
+    private void OnSidebarToggleClick(object sender, RoutedEventArgs e) => ToggleSidebar();
+
+    private void ToggleSidebar()
     {
         _sidebarCollapsed = !_sidebarCollapsed;
         UpdateSidebarMode();
     }
+
+    private void RegisterShortcuts()
+    {
+        AddAccelerator(VirtualKey.Q, VirtualKeyModifiers.Control, _ => Close());
+        AddAccelerator(VirtualKey.W, VirtualKeyModifiers.Control, _ => Close());
+        AddAccelerator((VirtualKey)OemCommaKey, VirtualKeyModifiers.Control, _ => NavigateToTag("appearance"));
+        AddAccelerator(VirtualKey.F9, VirtualKeyModifiers.None, _ => ToggleSidebar());
+        AddAccelerator(VirtualKey.F10, VirtualKeyModifiers.None, _ => MainMenuFlyout.ShowAt(MainMenuButton));
+        AddAccelerator(
+            (VirtualKey)OemQuestionKey,
+            VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
+            args =>
+            {
+                _ = ShowShortcutsAsync();
+            });
+    }
+
+    private void AddAccelerator(VirtualKey key, VirtualKeyModifiers modifiers, Action<KeyboardAcceleratorInvokedEventArgs> action)
+    {
+        var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+        accelerator.Invoked += (_, args) =>
+        {
+            action(args);
+            args.Handled = true;
+        };
+        RootGrid.KeyboardAccelerators.Add(accelerator);
+    }
+
+    private async Task ShowShortcutsAsync()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = Application.Current.Resources["Shortcut.DialogTitle"] as string,
+            Content = new ShortcutsDialog(),
+            CloseButtonText = Application.Current.Resources["Shortcut.Close"] as string
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void OnShortcutsMenuClick(object sender, RoutedEventArgs e) => _ = ShowShortcutsAsync();
 
     private void OnAppearanceMenuClick(object sender, RoutedEventArgs e) => NavigateToTag("appearance");
 

@@ -17,6 +17,7 @@
                 <ResourceDictionary Source="ms-appx:///Strings/OptimizeStepStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/AppearanceStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/AppShellStrings.xaml" />
+                <ResourceDictionary Source="ms-appx:///Strings/ShortcutStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Design/Tokens/Md3ColorTokens.xaml" />
                 <ResourceDictionary Source="ms-appx:///Design/Tokens/Md3ShapeTokens.xaml" />
                 <ResourceDictionary Source="ms-appx:///Design/Tokens/Md3TypographyTokens.xaml" />
