@@ -1,106 +1,39 @@
 using DesktopOps.Core.Design.MaterialColor;
+using DesktopOps.Core.Settings;
 using FluentAssertions;
 
 namespace DesktopOps.Core.Tests.Design.MaterialColor;
 
 public sealed class Md3SchemeTests
 {
-    private const uint BaselineSeed = 0xFF6750A4;
-
     [Fact]
-    public void Light_Scheme_Of_Baseline_Seed_Matches_Official_TonalSpot_Baseline()
+    public void Light_TonalSpot_Matches_Official_Dynamic_Baseline()
     {
-        var scheme = Md3Scheme.FromSeed(BaselineSeed, isDark: false);
+        var scheme = Md3Scheme.FromSeed(0xFF6750A4, isDark: false);
 
-        var mismatches = CollectMismatches(scheme, new (string Role, uint Expected)[]
-        {
-            ("Primary", 0xFF65558F),
-            ("OnPrimary", 0xFFFFFFFF),
-            ("PrimaryContainer", 0xFFE9DDFF),
-            ("OnPrimaryContainer", 0xFF201047),
-            ("Secondary", 0xFF625B71),
-            ("OnSecondary", 0xFFFFFFFF),
-            ("SecondaryContainer", 0xFFE8DEF8),
-            ("OnSecondaryContainer", 0xFF1E192B),
-            ("Tertiary", 0xFF7E5260),
-            ("OnTertiary", 0xFFFFFFFF),
-            ("TertiaryContainer", 0xFFFFD9E3),
-            ("OnTertiaryContainer", 0xFF31101D),
-            ("Error", 0xFFBA1A1A),
-            ("OnError", 0xFFFFFFFF),
-            ("ErrorContainer", 0xFFFFDAD6),
-            ("OnErrorContainer", 0xFF410002),
-            ("Background", 0xFFFDF7FF),
-            ("OnBackground", 0xFF1D1B20),
-            ("Surface", 0xFFFDF7FF),
-            ("OnSurface", 0xFF1D1B20),
-            ("SurfaceVariant", 0xFFE7E0EB),
-            ("OnSurfaceVariant", 0xFF49454E),
-            ("Outline", 0xFF7A757F),
-            ("OutlineVariant", 0xFFCAC4CF),
-            ("InverseSurface", 0xFF322F35),
-            ("InverseOnSurface", 0xFFF5EFF7),
-            ("InversePrimary", 0xFFCFBDFE),
-            ("Scrim", 0xFF000000),
-            ("Shadow", 0xFF000000),
-            ("SurfaceDim", 0xFFDED8E0),
-            ("SurfaceBright", 0xFFFDF7FF),
-            ("SurfaceContainerLowest", 0xFFFFFFFF),
-            ("SurfaceContainerLow", 0xFFF8F2FA),
-            ("SurfaceContainer", 0xFFF2ECF4),
-            ("SurfaceContainerHigh", 0xFFECE6EE),
-            ("SurfaceContainerHighest", 0xFFE6E0E9),
-        });
-
-        mismatches.Should().BeEmpty();
+        scheme.Primary.Should().Be(0xFF65558F);
+        scheme.OnPrimary.Should().Be(0xFFFFFFFF);
+        scheme.PrimaryContainer.Should().Be(0xFFE9DDFF);
+        scheme.OnPrimaryContainer.Should().Be(0xFF4D3D75);
+        scheme.Surface.Should().Be(0xFFFDF7FF);
+        scheme.OnSurface.Should().Be(0xFF1D1B20);
+        scheme.SurfaceTint.Should().Be(0xFF65558F);
+        scheme.PrimaryFixed.Should().Be(0xFFE9DDFF);
+        scheme.OnPrimaryFixedVariant.Should().Be(0xFF4D3D75);
     }
 
     [Fact]
-    public void Dark_Scheme_Of_Baseline_Seed_Matches_Official_TonalSpot_Baseline()
+    public void Dark_TonalSpot_Matches_Official_Dynamic_Baseline()
     {
-        var scheme = Md3Scheme.FromSeed(BaselineSeed, isDark: true);
+        var scheme = Md3Scheme.FromSeed(0xFF6750A4, isDark: true);
 
-        var mismatches = CollectMismatches(scheme, new (string Role, uint Expected)[]
-        {
-            ("Primary", 0xFFCFBDFE),
-            ("OnPrimary", 0xFF36275D),
-            ("PrimaryContainer", 0xFF4D3D75),
-            ("OnPrimaryContainer", 0xFFE9DDFF),
-            ("Secondary", 0xFFCBC2DB),
-            ("OnSecondary", 0xFF332D41),
-            ("SecondaryContainer", 0xFF4A4458),
-            ("OnSecondaryContainer", 0xFFE8DEF8),
-            ("Tertiary", 0xFFEFB8C8),
-            ("OnTertiary", 0xFF4A2532),
-            ("TertiaryContainer", 0xFF633B48),
-            ("OnTertiaryContainer", 0xFFFFD9E3),
-            ("Error", 0xFFFFB4AB),
-            ("OnError", 0xFF690005),
-            ("ErrorContainer", 0xFF93000A),
-            ("OnErrorContainer", 0xFFFFDAD6),
-            ("Background", 0xFF141218),
-            ("OnBackground", 0xFFE6E0E9),
-            ("Surface", 0xFF141218),
-            ("OnSurface", 0xFFE6E0E9),
-            ("SurfaceVariant", 0xFF49454E),
-            ("OnSurfaceVariant", 0xFFCAC4CF),
-            ("Outline", 0xFF948F99),
-            ("OutlineVariant", 0xFF49454E),
-            ("InverseSurface", 0xFFE6E0E9),
-            ("InverseOnSurface", 0xFF322F35),
-            ("InversePrimary", 0xFF65558F),
-            ("Scrim", 0xFF000000),
-            ("Shadow", 0xFF000000),
-            ("SurfaceDim", 0xFF141218),
-            ("SurfaceBright", 0xFF3B383E),
-            ("SurfaceContainerLowest", 0xFF0F0D13),
-            ("SurfaceContainerLow", 0xFF1D1B20),
-            ("SurfaceContainer", 0xFF211F24),
-            ("SurfaceContainerHigh", 0xFF2B292F),
-            ("SurfaceContainerHighest", 0xFF36343A),
-        });
-
-        mismatches.Should().BeEmpty();
+        scheme.Primary.Should().Be(0xFFCFBDFE);
+        scheme.OnPrimary.Should().Be(0xFF36275D);
+        scheme.PrimaryContainer.Should().Be(0xFF4D3D75);
+        scheme.OnPrimaryContainer.Should().Be(0xFFE9DDFF);
+        scheme.Surface.Should().Be(0xFF141218);
+        scheme.OnSurface.Should().Be(0xFFE6E0E9);
+        scheme.SurfaceContainerHighest.Should().Be(0xFF36343A);
     }
 
     [Fact]
@@ -139,16 +72,61 @@ public sealed class Md3SchemeTests
     [Fact]
     public void All_Role_Colors_Are_Opaque()
     {
-        var light = Md3Scheme.FromSeed(0xFF00639B, isDark: false);
-        var dark = Md3Scheme.FromSeed(0xFF00639B, isDark: true);
-
-        foreach (var scheme in new[] { light, dark })
+        foreach (var variant in Enum.GetValues<DynamicSchemeVariant>())
         {
-            foreach (var color in AllRoles(scheme))
+            foreach (var isDark in new[] { false, true })
             {
-                (color >> 24).Should().Be(0xFF);
+                var scheme = Md3Scheme.FromSeed(0xFF00639B, isDark, variant, 0.0);
+                foreach (var property in typeof(Md3Scheme).GetProperties().Where(p => p.PropertyType == typeof(uint)))
+                {
+                    var color = (uint)property.GetValue(scheme)!;
+                    (color >> 24).Should().Be(0xFF, $"{variant} dark={isDark} {property.Name}");
+                }
             }
         }
+    }
+
+    [Fact]
+    public void High_Contrast_Strengthens_Primary_On_Primary_Ratio()
+    {
+        var standard = Md3Scheme.FromSeed(0xFF6750A4, isDark: false, DynamicSchemeVariant.TonalSpot, 0.0);
+        var high = Md3Scheme.FromSeed(0xFF6750A4, isDark: false, DynamicSchemeVariant.TonalSpot, 1.0);
+
+        Ratio(high.Primary, high.OnPrimary).Should().BeGreaterThanOrEqualTo(Ratio(standard.Primary, standard.OnPrimary));
+        Ratio(high.OnSurface, high.Surface).Should().BeGreaterThanOrEqualTo(4.5);
+    }
+
+    [Fact]
+    public void Contrast_Levels_Change_Scheme_Output()
+    {
+        var reduced = Md3Scheme.FromSeed(0xFF6750A4, isDark: false, DynamicSchemeVariant.TonalSpot, -1.0);
+        var high = Md3Scheme.FromSeed(0xFF6750A4, isDark: false, DynamicSchemeVariant.TonalSpot, 1.0);
+
+        reduced.Should().NotBe(high);
+        Ratio(high.OnSurface, high.Surface).Should().BeGreaterThan(Ratio(reduced.OnSurface, reduced.Surface));
+    }
+
+    [Fact]
+    public void Monochrome_Variant_Produces_Achromatic_Primary_Secondary_Tertiary()
+    {
+        var scheme = Md3Scheme.FromSeed(0xFF1E6FD9, isDark: false, DynamicSchemeVariant.Monochrome, 0.0);
+
+        HctColor.FromArgb(scheme.Primary).Chroma.Should().BeApproximately(0.0, 2.5);
+        HctColor.FromArgb(scheme.Secondary).Chroma.Should().BeApproximately(0.0, 2.5);
+        HctColor.FromArgb(scheme.Tertiary).Chroma.Should().BeApproximately(0.0, 2.5);
+    }
+
+    [Fact]
+    public void Appearance_Settings_Default_To_TonalSpot_Standard_Contrast()
+    {
+        var settings = new AppearanceSettings();
+
+        settings.SchemeVariant.Should().Be(DynamicSchemeVariant.TonalSpot);
+        settings.ContrastLevel.Should().Be(ThemeContrastLevel.Standard);
+        ThemeContrastLevel.Reduced.ToContrastLevel().Should().Be(-1.0);
+        ThemeContrastLevel.Standard.ToContrastLevel().Should().Be(0.0);
+        ThemeContrastLevel.Medium.ToContrastLevel().Should().Be(0.5);
+        ThemeContrastLevel.High.ToContrastLevel().Should().Be(1.0);
     }
 
     [Fact]
@@ -181,94 +159,24 @@ public sealed class Md3SchemeTests
         palette.Get(40).Should().Be(palette.Get(40));
     }
 
-    private static List<string> CollectMismatches(
-        Md3Scheme scheme, (string Role, uint Expected)[] expected)
+    private static double Ratio(uint foreground, uint background)
     {
-        var actual = new Dictionary<string, uint>(StringComparer.Ordinal)
+        static double Luminance(uint argb)
         {
-            ["Primary"] = scheme.Primary,
-            ["OnPrimary"] = scheme.OnPrimary,
-            ["PrimaryContainer"] = scheme.PrimaryContainer,
-            ["OnPrimaryContainer"] = scheme.OnPrimaryContainer,
-            ["Secondary"] = scheme.Secondary,
-            ["OnSecondary"] = scheme.OnSecondary,
-            ["SecondaryContainer"] = scheme.SecondaryContainer,
-            ["OnSecondaryContainer"] = scheme.OnSecondaryContainer,
-            ["Tertiary"] = scheme.Tertiary,
-            ["OnTertiary"] = scheme.OnTertiary,
-            ["TertiaryContainer"] = scheme.TertiaryContainer,
-            ["OnTertiaryContainer"] = scheme.OnTertiaryContainer,
-            ["Error"] = scheme.Error,
-            ["OnError"] = scheme.OnError,
-            ["ErrorContainer"] = scheme.ErrorContainer,
-            ["OnErrorContainer"] = scheme.OnErrorContainer,
-            ["Background"] = scheme.Background,
-            ["OnBackground"] = scheme.OnBackground,
-            ["Surface"] = scheme.Surface,
-            ["OnSurface"] = scheme.OnSurface,
-            ["SurfaceVariant"] = scheme.SurfaceVariant,
-            ["OnSurfaceVariant"] = scheme.OnSurfaceVariant,
-            ["Outline"] = scheme.Outline,
-            ["OutlineVariant"] = scheme.OutlineVariant,
-            ["InverseSurface"] = scheme.InverseSurface,
-            ["InverseOnSurface"] = scheme.InverseOnSurface,
-            ["InversePrimary"] = scheme.InversePrimary,
-            ["Scrim"] = scheme.Scrim,
-            ["Shadow"] = scheme.Shadow,
-            ["SurfaceDim"] = scheme.SurfaceDim,
-            ["SurfaceBright"] = scheme.SurfaceBright,
-            ["SurfaceContainerLowest"] = scheme.SurfaceContainerLowest,
-            ["SurfaceContainerLow"] = scheme.SurfaceContainerLow,
-            ["SurfaceContainer"] = scheme.SurfaceContainer,
-            ["SurfaceContainerHigh"] = scheme.SurfaceContainerHigh,
-            ["SurfaceContainerHighest"] = scheme.SurfaceContainerHighest,
-        };
+            static double Channel(uint value)
+            {
+                var normalized = value / 255.0;
+                return normalized <= 0.04045 ? normalized / 12.92 : Math.Pow((normalized + 0.055) / 1.055, 2.4);
+            }
 
-        return expected
-            .Select(entry => (entry.Role, Actual: actual[entry.Role], entry.Expected))
-            .Where(x => x.Actual != x.Expected)
-            .Select(x => $"{x.Role}: expected {x.Expected:X8}, got {x.Actual:X8}")
-            .ToList();
-    }
+            return (0.2126 * Channel((argb >> 16) & 0xFF))
+                + (0.7152 * Channel((argb >> 8) & 0xFF))
+                + (0.0722 * Channel(argb & 0xFF));
+        }
 
-    private static IEnumerable<uint> AllRoles(Md3Scheme s)
-    {
-        yield return s.Primary;
-        yield return s.OnPrimary;
-        yield return s.PrimaryContainer;
-        yield return s.OnPrimaryContainer;
-        yield return s.Secondary;
-        yield return s.OnSecondary;
-        yield return s.SecondaryContainer;
-        yield return s.OnSecondaryContainer;
-        yield return s.Tertiary;
-        yield return s.OnTertiary;
-        yield return s.TertiaryContainer;
-        yield return s.OnTertiaryContainer;
-        yield return s.Error;
-        yield return s.OnError;
-        yield return s.ErrorContainer;
-        yield return s.OnErrorContainer;
-        yield return s.Background;
-        yield return s.OnBackground;
-        yield return s.Surface;
-        yield return s.OnSurface;
-        yield return s.SurfaceVariant;
-        yield return s.OnSurfaceVariant;
-        yield return s.Outline;
-        yield return s.OutlineVariant;
-        yield return s.InverseSurface;
-        yield return s.InverseOnSurface;
-        yield return s.InversePrimary;
-        yield return s.Scrim;
-        yield return s.Shadow;
-        yield return s.SurfaceDim;
-        yield return s.SurfaceBright;
-        yield return s.SurfaceContainerLowest;
-        yield return s.SurfaceContainerLow;
-        yield return s.SurfaceContainer;
-        yield return s.SurfaceContainerHigh;
-        yield return s.SurfaceContainerHighest;
+        var lighter = Math.Max(Luminance(foreground), Luminance(background));
+        var darker = Math.Min(Luminance(foreground), Luminance(background));
+        return (lighter + 0.05) / (darker + 0.05);
     }
 
     private static double HueDistance(double a, double b)

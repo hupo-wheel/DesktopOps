@@ -17,7 +17,7 @@ public sealed class Md3TokensTests
         tokens.Should().ContainKey("Md3.Color.SecondaryContainerPressed");
         tokens.Should().ContainKey("Md3.Color.OnSurfaceDisabled");
         tokens["Md3.Color.Transparent"].Should().Be(0x00000000u);
-        tokens.Count.Should().Be(46);
+        tokens.Count.Should().Be(59);
     }
 
     [Fact]

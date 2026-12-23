@@ -18,6 +18,14 @@ public sealed partial class AppearancePage : Page
         0xFFB3261E, 0xFF006A6A, 0xFF8E4585, 0xFF5F6368
     ];
 
+    /// <summary>下拉框顺序对应的调色方案。</summary>
+    private static readonly DynamicSchemeVariant[] SchemeOrder =
+    [
+        DynamicSchemeVariant.TonalSpot, DynamicSchemeVariant.Neutral, DynamicSchemeVariant.Vibrant,
+        DynamicSchemeVariant.Expressive, DynamicSchemeVariant.Fidelity, DynamicSchemeVariant.Content,
+        DynamicSchemeVariant.Rainbow, DynamicSchemeVariant.FruitSalad, DynamicSchemeVariant.Monochrome
+    ];
+
     private AppServices? _services;
     private bool _ready;
     private bool _synchronizing;
@@ -44,6 +52,13 @@ public sealed partial class AppearancePage : Page
         var appearance = _services.Settings.Appearance;
         ThemeModeButtons.SelectedIndex = (int)appearance.ThemeMode;
         PaletteButtons.SelectedIndex = (int)appearance.PaletteSource;
+        SchemeCombo.SelectedIndex = Array.IndexOf(SchemeOrder, appearance.SchemeVariant);
+        if (SchemeCombo.SelectedIndex < 0)
+        {
+            SchemeCombo.SelectedIndex = 0;
+        }
+
+        ContrastButtons.SelectedIndex = (int)appearance.ContrastLevel;
         _synchronizing = false;
         SeedHexBox.Text = $"{appearance.CustomSeedArgb & 0xFFFFFF:X6}";
         _services.Theme.PaletteChanged += OnPaletteChanged;
@@ -98,6 +113,31 @@ public sealed partial class AppearancePage : Page
         var source = (ThemePaletteSource)PaletteButtons.SelectedIndex;
         _services.Settings.UpdateAppearance(a => a.PaletteSource = source);
         UpdateCustomPanelVisibility();
+        RefreshPalette();
+    }
+
+    private void OnSchemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _synchronizing || _services is null
+            || SchemeCombo.SelectedIndex < 0 || SchemeCombo.SelectedIndex >= SchemeOrder.Length)
+        {
+            return;
+        }
+
+        var variant = SchemeOrder[SchemeCombo.SelectedIndex];
+        _services.Settings.UpdateAppearance(a => a.SchemeVariant = variant);
+        RefreshPalette();
+    }
+
+    private void OnContrastChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _synchronizing || _services is null || ContrastButtons.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var level = (ThemeContrastLevel)ContrastButtons.SelectedIndex;
+        _services.Settings.UpdateAppearance(a => a.ContrastLevel = level);
         RefreshPalette();
     }
 
@@ -177,10 +217,14 @@ public sealed partial class AppearancePage : Page
             a.ThemeMode = AppThemeMode.System;
             a.PaletteSource = ThemePaletteSource.Wallpaper;
             a.CustomSeedArgb = Md3Tokens.DefaultSeed;
+            a.SchemeVariant = DynamicSchemeVariant.TonalSpot;
+            a.ContrastLevel = ThemeContrastLevel.Standard;
         });
         _synchronizing = true;
         ThemeModeButtons.SelectedIndex = 0;
         PaletteButtons.SelectedIndex = 0;
+        SchemeCombo.SelectedIndex = 0;
+        ContrastButtons.SelectedIndex = (int)ThemeContrastLevel.Standard;
         _synchronizing = false;
         SeedHexBox.Text = $"{Md3Tokens.DefaultSeed & 0xFFFFFF:X6}";
         if (Application.Current is App { MainWindow: MainWindow window })
@@ -239,10 +283,10 @@ public sealed partial class AppearancePage : Page
             button.Click += OnPresetClick;
             AutomationProperties.SetName(
                 button,
-                string.Format(
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    ReadResource("Appearance.PresetColorName"),
-                    $"#{preset & 0xFFFFFF:X6}"));
+                ReadResource("Appearance.PresetColorName").Replace(
+                    "{0}",
+                    $"#{preset & 0xFFFFFF:X6}",
+                    StringComparison.Ordinal));
             PresetSwatches.Children.Add(button);
         }
     }
@@ -273,19 +317,26 @@ public sealed partial class AppearancePage : Page
         }
 
         var isDark = ActualTheme == ElementTheme.Dark;
-        var scheme = Md3Scheme.FromSeed(_services.Theme.EffectiveSeed, isDark);
+        var appearance = _services.Settings.Appearance;
+        var scheme = Md3Scheme.FromSeed(
+            _services.Theme.EffectiveSeed,
+            isDark,
+            appearance.SchemeVariant,
+            appearance.ContrastLevel.ToContrastLevel());
         (string Name, uint Color)[] swatches =
         [
             ("Primary", scheme.Primary),
             ("OnPrimary", scheme.OnPrimary),
             ("PrimaryContainer", scheme.PrimaryContainer),
             ("Secondary", scheme.Secondary),
+            ("SecondaryContainer", scheme.SecondaryContainer),
             ("Tertiary", scheme.Tertiary),
-            ("Surface", scheme.Surface),
-            ("SurfaceContainer", scheme.SurfaceContainer),
-            ("Outline", scheme.Outline),
+            ("TertiaryContainer", scheme.TertiaryContainer),
             ("Error", scheme.Error),
-            ("ErrorContainer", scheme.ErrorContainer)
+            ("Surface", scheme.Surface),
+            ("SurfaceContainerHigh", scheme.SurfaceContainerHigh),
+            ("SurfaceTint", scheme.SurfaceTint),
+            ("PrimaryFixed", scheme.PrimaryFixed)
         ];
 
         SwatchGrid.Children.Clear();
@@ -308,8 +359,8 @@ public sealed partial class AppearancePage : Page
                 FontSize = 11,
                 Opacity = 0.7
             });
-            Grid.SetRow(panel, i / 5);
-            Grid.SetColumn(panel, i % 5);
+            Grid.SetRow(panel, i / 6);
+            Grid.SetColumn(panel, i % 6);
             SwatchGrid.Children.Add(panel);
         }
     }

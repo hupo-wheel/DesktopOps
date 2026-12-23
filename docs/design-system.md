@@ -31,9 +31,11 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 
 ## 3. 动态取色
 
-1. **壁纸取色（莫奈轻量版，默认）**：`DesktopWallpaperSampler` 读取当前壁纸（`HKCU\Control Panel\Desktop\WallPaper`，回退 `TranscodedWallpaper`），缩放到 ≤64×64 解码为像素；`WallpaperColorQuantizer` 在 CIELAB 空间对不透明像素做加权 k-means（16 簇，按粗粒度 Lab 网格人口选初始中心，最多 10 轮迭代，返回按占比排序的候选色簇）；`MonetSeedScorer` 对候选按 `√人口占比 × 彩度饱和项(c/(c+24)) × 明度适中性(峰值明度 58，<15/>92 淘汰)` 打分选出种子色。输入按颜色键排序，保证结果与像素顺序无关的确定性。
-2. **回退链**：壁纸种子 → 系统强调色（`UISettings`）→ 默认蓝 `0xFF00639B`。用户可在「外观」页改为"系统强调色"或"自定义种子"（6 位十六进制，强制不透明）。
-3. **运行时刷新**：`ThemeService` 生成 `Md3Scheme.FromSeed(seed, isDark)` → `Md3Tokens.Build` 写入 `Md3.Color.*` 资源；窗口激活时按壁纸文件指纹（`LastWriteTicks ^ (Length << 17)`）判断是否需要重新采样；系统强调色变化与外观设置变化即时重算。
+1. **壁纸取色（莫奈全套，默认）**：`DesktopWallpaperSampler` 读取当前壁纸（`HKCU\Control Panel\Desktop\WallPaper`，回退 `TranscodedWallpaper`），缩放到 ≤64×64 解码为像素并过滤非不透明像素；`CelebiQuantizer`（官方 QuantizerWu 5-bit 直方图 + QuantizerWsmeans 加权 k-means，128 色）量化主色，`MonetScore` 按官方 Score（±14° 邻域色相人口 × 彩度打分，90°→15° 强制色相间隔，取前 4 个候选）选种；WSMeans 随机初始化使用固定种子的 mulberry32（`DeterministicRandom`），结果确定且与官方库逐位一致。无合格候选（如纯灰壁纸）时回退到系统强调色链。
+2. **回退链**：壁纸种子 → 系统强调色（`UISettings`）→ 默认蓝 `0xFF00639B`。用户可在「外观」页改为"系统强调色"或"自定义种子色"（6 位十六进制，强制不透明）。
+3. **9 种方案 × 4 档对比度**：`DynamicSchemeFactory` 按官方 9 种 `Variant`（TonalSpot / Neutral / Vibrant / Expressive / Fidelity / Content / Rainbow / FruitSalad / Monochrome）构造 5 条色调板，经 `MaterialDynamicColors`（49 个角色，含 `SurfaceTint` 与 12 个 Fixed 角色）、`DynamicColor` 与 `ContrastCurve` 解析，支持 `contrastLevel` -1 / 0 / 0.5 / 1。`Md3Scheme.FromSeed(seed, isDark)` 保持 TonalSpot + 标准对比度；`Md3Scheme.FromSeed(seed, isDark, variant, contrastLevel)` 供外观页使用。`Md3Tokens.Build` 展开 49 角色 + 状态层共 59 个 `Md3.Color.*` 键。
+4. **运行时刷新**：`ThemeService` 按外观设置中的种子来源、方案与对比度生成 `Md3Scheme` → `Md3Tokens.Build` 写入 `Md3.Color.*` 资源；窗口激活时按壁纸文件指纹（`LastWriteTicks ^ (Length << 17)`）判断是否需要重新采样；系统强调色变化与外观设置变化即时重算。
+5. **官方对齐与黄金向量**：以 `@material/material-color-utilities@0.3.0` 为 oracle，`scripts/monet-oracle/gen.mjs`（临时下载便携 Node 运行，`node_modules` 不入库）生成 `tests/DesktopOps.Core.Tests/Design/MaterialColor/Fixtures/` 下 `score.json`、`keycolors.json`、`schemes.json`；测试对 Score、量化结果与 324 组方案 × 49 角色逐值比对。
 
 ## 4. 控件与动效规范
 
@@ -57,7 +59,7 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 `tests/DesktopOps.Core.Tests` 固化以下约束：
 
 - `Ui/ThemeGuardTests`：App 全部 XAML 的 `StaticResource` / `ThemeResource` 引用必须在项目或 WinUI `generic.xaml` 中可解析；`GnomeTheme.xaml` 的 Light / Dark 词典键集合一致；视图/控件 XAML 不含硬编码色值。
-- `Design/MaterialColor/WallpaperSeedExtractorTests`、`Md3AppearanceResolverTests`、`Md3SchemeTests`、`Md3TokensTests`、`HctEngineTests`：取色、回退链与调色板生成。
+- `Design/MaterialColor/*`：`MonetScoreGoldenTests` / `QuantizerGoldenTests` / `DynamicSchemeGoldenTests`（官方 oracle 黄金向量）、`WallpaperSeedExtractorTests`、`Md3AppearanceResolverTests`、`Md3SchemeTests`、`Md3TokensTests`、`HctEngineTests`：取色、回退链、9 方案 × 4 对比度与 49 角色调色板生成。
 
 ## 7. 发布与性能基线（2026-12-23，Release win-x64 自包含）
 
@@ -92,3 +94,11 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 - **A3 Toast**：新增 `Controls/GnomeToast.xaml`（底部居中胶囊、150ms 淡入/200ms 淡出、2.5s 停留，`LiveSetting=Polite`）；已接入外观页「重新取色 / 应用自定义种子 / 恢复默认外观」三处成功提示。
 - **A4 排版与转场**：Title/Subtitle 收紧字距、Caption 略放宽；主导航与向导步骤按前进/后退方向 12–16px 轻移入 + 淡入（160–180ms）。
 - **A5 减弱动效与无障碍**：`Services/MotionPreferences` 读取系统 `UISettings.AnimationsEnabled`，关闭时页面转场与 Toast 直接切换、GnomeSpinner 停转但仍显示；预设色块与优化页信息按钮补齐 `AutomationProperties.Name`。
+
+## 10. 全套莫奈取色（2026-12-23）
+
+- **量化与选种**：用官方 `QuantizerWu` + `QuantizerWsmeans`（Celebi）与 `Score` 替换旧的轻量 k-means/打分器；删除 `WallpaperColorQuantizer`、`MonetSeedScorer`。
+- **动态配色**：新增 `DynamicSchemeFactory`（9 方案）、`DynamicScheme`、`DynamicColor`、`ToneDeltaPair`、`ContrastCurve`、`Contrast`、`DislikeAnalyzer`、`TemperatureCache`、`MaterialDynamicColors`（49 角色）。`Md3Scheme` 角色表由 36 扩至 49（新增 `SurfaceTint` 与 12 个 Fixed 角色），`Md3ColorTokens.xaml` 静态兜底按默认种子 `#00639B` 新规范重算；`Md3Tokens` 共 59 键。
+- **外观页**：「调色方案」下拉（9 项）+「对比度」四档（减弱/标准/中等/高）+ 12 色卡预览；设置持久化到 `AppearanceSettings.SchemeVariant/ContrastLevel`；「恢复默认外观」一并复位。
+- **规范差异说明**：对齐官方 DynamicColor（2021 规范 0.3.0）后，`OnPrimaryContainer` 等容器前景色由旧静态 Scheme 的 tone 10 调整为动态规范 tone 30，对比度仍 ≥ 4.5。
+- **实机验收**：活力 + 高对比度、单色 + 减弱对比度切换后整窗即时换色；设置写入 `settings.json`；恢复默认后复位。未逐项截图覆盖全部 9 方案（其余由黄金向量逐值验证）。

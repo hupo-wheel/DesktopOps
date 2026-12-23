@@ -164,8 +164,10 @@ public sealed class ThemeService : IDisposable
 
         try
         {
-            var light = Md3Tokens.Build(Md3Scheme.FromSeed(seed, isDark: false));
-            var dark = Md3Tokens.Build(Md3Scheme.FromSeed(seed, isDark: true));
+            var appearance = _settings.Appearance;
+            var contrastLevel = appearance.ContrastLevel.ToContrastLevel();
+            var light = Md3Tokens.Build(Md3Scheme.FromSeed(seed, isDark: false, appearance.SchemeVariant, contrastLevel));
+            var dark = Md3Tokens.Build(Md3Scheme.FromSeed(seed, isDark: true, appearance.SchemeVariant, contrastLevel));
             var tokens = FindTokensDictionary(_resources);
             if (tokens is null)
             {

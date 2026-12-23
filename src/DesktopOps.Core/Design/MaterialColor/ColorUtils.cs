@@ -14,6 +14,13 @@ internal static class ColorUtils
         [0.01932141, 0.11916382, 0.95034478],
     ];
 
+    private static readonly double[][] XyzToSrgb =
+    [
+        [3.2413774792388685, -1.5376652402851851, -0.49885366846268053],
+        [-0.9691452513005321, 1.8758853451067872, 0.04156585616912061],
+        [0.05562093689691305, -0.20395524564742123, 1.0571799111220335],
+    ];
+
     public static int Red(uint argb) => (int)((argb >> 16) & 255);
 
     public static int Green(uint argb) => (int)((argb >> 8) & 255);
@@ -37,6 +44,39 @@ internal static class ColorUtils
         var g = Linearized(Green(argb));
         var b = Linearized(Blue(argb));
         return MaterialMath.MatrixMultiply([r, g, b], SrgbToXyz);
+    }
+
+    public static uint ArgbFromXyz(double x, double y, double z)
+    {
+        var r = Delinearized((XyzToSrgb[0][0] * x) + (XyzToSrgb[0][1] * y) + (XyzToSrgb[0][2] * z));
+        var g = Delinearized((XyzToSrgb[1][0] * x) + (XyzToSrgb[1][1] * y) + (XyzToSrgb[1][2] * z));
+        var b = Delinearized((XyzToSrgb[2][0] * x) + (XyzToSrgb[2][1] * y) + (XyzToSrgb[2][2] * z));
+        return ArgbFromRgb(r, g, b);
+    }
+
+    public static (double L, double A, double B) LabFromArgb(uint argb)
+    {
+        var linearR = Linearized(Red(argb));
+        var linearG = Linearized(Green(argb));
+        var linearB = Linearized(Blue(argb));
+        var x = (SrgbToXyz[0][0] * linearR) + (SrgbToXyz[0][1] * linearG) + (SrgbToXyz[0][2] * linearB);
+        var y = (SrgbToXyz[1][0] * linearR) + (SrgbToXyz[1][1] * linearG) + (SrgbToXyz[1][2] * linearB);
+        var z = (SrgbToXyz[2][0] * linearR) + (SrgbToXyz[2][1] * linearG) + (SrgbToXyz[2][2] * linearB);
+        var fx = LabF(x / WhitePointD65[0]);
+        var fy = LabF(y / WhitePointD65[1]);
+        var fz = LabF(z / WhitePointD65[2]);
+        return ((116.0 * fy) - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz));
+    }
+
+    public static uint ArgbFromLab(double l, double a, double b)
+    {
+        var fy = (l + 16.0) / 116.0;
+        var fx = (a / 500.0) + fy;
+        var fz = fy - (b / 200.0);
+        var x = LabInvf(fx) * WhitePointD65[0];
+        var y = LabInvf(fy) * WhitePointD65[1];
+        var z = LabInvf(fz) * WhitePointD65[2];
+        return ArgbFromXyz(x, y, z);
     }
 
     public static double LstarFromArgb(uint argb)

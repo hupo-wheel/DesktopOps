@@ -50,6 +50,18 @@ public sealed class WallpaperSeedExtractorTests
     }
 
     [Fact]
+    public void RankKeyColors_Returns_Ranked_Opaque_Candidates()
+    {
+        uint[] pixels = [0xFF6750A4u, 0xFF6750A4u, 0xFF6750A4u, 0xFFEF6C00u, 0xFF00639Bu];
+
+        var ranked = WallpaperSeedExtractor.RankKeyColors(pixels);
+
+        ranked.Should().NotBeEmpty();
+        ranked.Should().OnlyContain(color => (color >> 24) == 0xFF);
+        ranked[0].Should().Be(0xFF6750A4u);
+    }
+
+    [Fact]
     public void ResolveSeed_Falls_Back_In_Order_For_Wallpaper_Source()
     {
         var settings = new AppearanceSettings { PaletteSource = ThemePaletteSource.Wallpaper };

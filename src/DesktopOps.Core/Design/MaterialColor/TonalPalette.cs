@@ -7,7 +7,7 @@ namespace DesktopOps.Core.Design.MaterialColor;
 /// </summary>
 public sealed class TonalPalette
 {
-    private readonly ConcurrentDictionary<int, uint> _cache = new();
+    private readonly ConcurrentDictionary<double, uint> _cache = new();
 
     private TonalPalette(double hue, double chroma)
     {
@@ -27,6 +27,6 @@ public sealed class TonalPalette
         return new TonalPalette(hct.Hue, hct.Chroma);
     }
 
-    public uint Get(int tone)
+    public uint Get(double tone)
         => _cache.GetOrAdd(tone, t => HctColor.SolveArgb(Hue, Chroma, t));
 }

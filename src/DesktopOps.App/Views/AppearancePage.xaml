@@ -113,6 +113,49 @@
                 <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{StaticResource Appearance.SchemeHeader}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{StaticResource Appearance.SchemeHint}"
+                        TextWrapping="Wrap" />
+                    <ComboBox
+                        x:Name="SchemeCombo"
+                        Width="280"
+                        HorizontalAlignment="Left"
+                        SelectionChanged="OnSchemeChanged">
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeTonalSpot}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeNeutral}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeVibrant}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeExpressive}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeFidelity}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeContent}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeRainbow}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeFruitSalad}" />
+                        <ComboBoxItem Content="{StaticResource Appearance.SchemeMonochrome}" />
+                    </ComboBox>
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{StaticResource Appearance.ContrastHeader}" />
+                    <RadioButtons
+                        x:Name="ContrastButtons"
+                        MaxColumns="4"
+                        SelectionChanged="OnContrastChanged">
+                        <RadioButton Content="{StaticResource Appearance.ContrastReduced}" />
+                        <RadioButton Content="{StaticResource Appearance.ContrastStandard}" />
+                        <RadioButton Content="{StaticResource Appearance.ContrastMedium}" />
+                        <RadioButton Content="{StaticResource Appearance.ContrastHigh}" />
+                    </RadioButtons>
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{StaticResource Appearance.ContrastHint}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="{StaticResource Appearance.PalettePreviewHeader}" />
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -123,6 +166,7 @@
                         ColumnSpacing="{StaticResource Md3.Spacing.Md}"
                         RowSpacing="{StaticResource Md3.Spacing.Md}">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />

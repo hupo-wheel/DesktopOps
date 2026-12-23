@@ -49,9 +49,19 @@ public sealed class SettingsService
     public void UpdateAppearance(Action<AppearanceSettings> mutate)
     {
         ArgumentNullException.ThrowIfNull(mutate);
-        var before = (_settings.Appearance.ThemeMode, _settings.Appearance.PaletteSource, _settings.Appearance.CustomSeedArgb);
+        var before = (
+            _settings.Appearance.ThemeMode,
+            _settings.Appearance.PaletteSource,
+            _settings.Appearance.CustomSeedArgb,
+            _settings.Appearance.SchemeVariant,
+            _settings.Appearance.ContrastLevel);
         mutate(_settings.Appearance);
-        var after = (_settings.Appearance.ThemeMode, _settings.Appearance.PaletteSource, _settings.Appearance.CustomSeedArgb);
+        var after = (
+            _settings.Appearance.ThemeMode,
+            _settings.Appearance.PaletteSource,
+            _settings.Appearance.CustomSeedArgb,
+            _settings.Appearance.SchemeVariant,
+            _settings.Appearance.ContrastLevel);
         if (before == after)
         {
             return;

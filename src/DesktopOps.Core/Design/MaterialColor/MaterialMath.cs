@@ -13,8 +13,23 @@ internal static class MaterialMath
         return sanitized < 0 ? sanitized + 360.0 : sanitized;
     }
 
+    public static int SanitizeDegreesInt(int degrees)
+    {
+        var sanitized = degrees % 360;
+        return sanitized < 0 ? sanitized + 360 : sanitized;
+    }
+
+    /// <summary>JS Math.round：.5 向正无穷取整（与 Math.Round 的银行家舍入不同）。</summary>
+    public static double RoundHalfUp(double value) => Math.Floor(value + 0.5);
+
+    public static double ClampDouble(double min, double max, double value)
+        => Math.Max(min, Math.Min(max, value));
+
     public static double Lerp(double start, double stop, double amount)
         => (1.0 - amount) * start + amount * stop;
+
+    public static double DifferenceDegrees(double a, double b)
+        => 180.0 - Math.Abs(Math.Abs(a - b) - 180.0);
 
     /// <summary>
     /// 与官方 matrixMultiply(row, matrix) 一致：结果第 i 项为 row 与 matrix 第 i 行的点积。
