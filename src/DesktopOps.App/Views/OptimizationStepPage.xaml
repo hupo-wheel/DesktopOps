@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:DesktopOps.App.Controls"
     xmlns:vm="using:DesktopOps.App.ViewModels">
-    <Grid Padding="32,24,32,0" RowSpacing="12">
+    <Grid Padding="32,24,32,0" RowSpacing="{StaticResource Md3.Spacing.Md}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -13,7 +13,7 @@
         </Grid.RowDefinitions>
 
         <!-- 行 0：标题、说明与信息密度模式 -->
-        <Grid ColumnSpacing="16">
+        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -51,7 +51,7 @@
         </Grid>
 
         <!-- 行 1：错误 / Windows 7 警示、Meta 行、搜索与恢复默认 -->
-        <StackPanel Grid.Row="1" Spacing="8">
+        <StackPanel Grid.Row="1" Spacing="{StaticResource Md3.Spacing.Sm}">
             <InfoBar
                 IsClosable="False"
                 IsOpen="{x:Bind ViewModel.IsErrorOpen, Mode=TwoWay}"
@@ -94,9 +94,7 @@
                         Text="{x:Bind ViewModel.CatalogMetaText, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <Button
-                        Padding="4"
-                        Background="Transparent"
-                        BorderThickness="0"
+                        Style="{StaticResource Gnome.IconButtonStyle}"
                         ToolTipService.ToolTip="{StaticResource Optimize.SourceTooltip}">
                         <FontIcon FontSize="13" Glyph="&#xE946;" />
                         <Button.Flyout>
@@ -194,7 +192,8 @@
                     VerticalAlignment="Center">
                     <Button
                         Click="OnBackClick"
-                        Content="{StaticResource Optimize.Back}" />
+                        Content="{StaticResource Optimize.Back}"
+                        Style="{StaticResource Gnome.TextButtonStyle}" />
                     <Button
                         Click="OnNextClick"
                         Content="{StaticResource Optimize.Next}"

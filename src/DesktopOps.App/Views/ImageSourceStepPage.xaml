@@ -6,24 +6,20 @@
         <StackPanel
             MaxWidth="1000"
             HorizontalAlignment="Center"
-            Spacing="20">
-            <StackPanel Spacing="4">
+            Spacing="{StaticResource Md3.Spacing.SectionGap}">
+            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
                 <TextBlock
                     Style="{StaticResource SubtitleTextBlockStyle}"
                     Text="第 1 步：系统镜像（1/2 选择来源）" />
                 <TextBlock
+                    Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="支持本地文件、SMB/UNC 共享与匿名 HTTP(S)。选择本地 ISO 后会自动挂载，定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验；仅支持 Windows 镜像。"
                     TextWrapping="Wrap" />
             </StackPanel>
 
-            <Border
-                Padding="20"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="12">
-                <StackPanel Spacing="16">
+            <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Lg}">
                     <ComboBox
                         DisplayMemberPath="DisplayName"
                         Header="源类型"
@@ -31,11 +27,11 @@
                         SelectedItem="{x:Bind ViewModel.SelectedSourceKind, Mode=TwoWay}" />
 
                     <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind ViewModel.KindDescription, Mode=OneWay}"
                         TextWrapping="Wrap" />
 
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="{StaticResource Md3.Spacing.Sm}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -58,7 +54,7 @@
                         PlaceholderText="64 位十六进制；留空时仍会计算并记录实际 SHA256"
                         Text="{x:Bind ViewModel.ExpectedSha256, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
-                    <StackPanel Orientation="Horizontal" Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Md}">
                         <Button
                             Command="{x:Bind ViewModel.AcquireCommand}"
                             Content="获取并校验"
@@ -67,23 +63,24 @@
                         <Button
                             Command="{x:Bind ViewModel.CancelAcquireCommand}"
                             Content="取消"
-                            IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay}" />
+                            IsEnabled="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                     </StackPanel>
 
                     <StackPanel
-                        Spacing="8"
+                        Spacing="{StaticResource Md3.Spacing.Sm}"
                         Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}">
                         <ProgressBar
                             IsIndeterminate="{x:Bind ViewModel.ProgressIsIndeterminate, Mode=OneWay}"
                             Maximum="100"
                             Value="{x:Bind ViewModel.ProgressPercent, Mode=OneWay}" />
                         <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
                             Text="{x:Bind ViewModel.ProgressText, Mode=OneWay}"
                             TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <InfoBar CornerRadius="12"
+                    <InfoBar
                         IsClosable="False"
                         IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
                         Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
@@ -92,17 +89,18 @@
                     <Border
                         Padding="16"
                         Background="{ThemeResource SystemFillColorSuccessBackgroundBrush}"
-                        CornerRadius="12"
+                        CornerRadius="{StaticResource Md3.Shape.Medium}"
                         Visibility="{x:Bind ViewModel.AcquiredVisibility, Mode=OneWay}">
-                        <StackPanel Spacing="6">
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
                             <TextBlock
                                 Style="{StaticResource BodyStrongTextBlockStyle}"
                                 Text="镜像已就绪" />
                             <TextBlock
+                                Style="{StaticResource BodyTextBlockStyle}"
                                 Text="{x:Bind ViewModel.AcquiredSummary, Mode=OneWay}"
                                 TextWrapping="Wrap" />
                             <TextBlock
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
                                 IsTextSelectionEnabled="True"
                                 Text="{x:Bind ViewModel.AcquiredHashText, Mode=OneWay}"
                                 TextWrapping="Wrap" />
@@ -111,26 +109,26 @@
 
                     <StackPanel
                         Orientation="Horizontal"
-                        Spacing="6">
+                        Spacing="{StaticResource Md3.Spacing.Xs}">
                         <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
                             Text="缓存目录：" />
                         <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
                             IsTextSelectionEnabled="True"
                             Text="{x:Bind ViewModel.CacheRoot}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <Grid ColumnSpacing="12">
+            <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock
                     VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
                     Text="下一步读取镜像内可安装的系统版本；本步骤不会对磁盘做任何更改。"
                     TextWrapping="Wrap" />
                 <Button
@@ -141,7 +139,7 @@
                     Style="{StaticResource AccentButtonStyle}" />
             </Grid>
 
-            <InfoBar CornerRadius="12"
+            <InfoBar
                 IsClosable="False"
                 IsOpen="True"
                 Message="支持完整 WIM/ESD 与 ISO（选 ISO 后自动挂载、定位安装映像并缓存校验）。Linux 发行版、PE 镜像、Windows XP 及更早镜像会被拒绝；Windows Vista / 7 / 8 / 8.1 会提示处理器兼容风险（Windows 7 可能需要离线注入 USB 3.0 / NVMe / AHCI 驱动并使用传统引导）。.swm 拆分镜像暂不支持。SMB 共享使用当前 Windows 身份访问；HTTP 地址中不能包含账号密码。"

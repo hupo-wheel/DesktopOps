@@ -10,7 +10,7 @@
             <Grid
                 Padding="8,6"
                 Background="Transparent"
-                CornerRadius="6"
+                CornerRadius="{StaticResource Md3.Shape.Small}"
                 PointerEntered="OnItemPointerEntered"
                 PointerExited="OnItemPointerExited"
                 Tapped="OnItemRowTapped">
@@ -62,7 +62,7 @@
                         TextWrapping="Wrap"
                         Visibility="{x:Bind DetailVisibility, Mode=OneWay}" />
                     <TextBlock
-                        FontFamily="Consolas"
+                        FontFamily="{StaticResource Gnome.DisplayFont}"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                         Text="{x:Bind TechnicalDetail, Mode=OneWay}"
@@ -71,10 +71,10 @@
                 </StackPanel>
                 <Border
                     Grid.Column="2"
-                    Padding="6,1"
+                    Padding="8,2"
                     VerticalAlignment="Center"
                     Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                    CornerRadius="4"
+                    CornerRadius="{StaticResource Md3.Shape.Full}"
                     Visibility="{x:Bind ImpactVisibility}">
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -127,7 +127,7 @@
             <Grid
                 Padding="8,6"
                 Background="Transparent"
-                CornerRadius="6"
+                CornerRadius="{StaticResource Md3.Shape.Small}"
                 PointerEntered="OnItemPointerEntered"
                 PointerExited="OnItemPointerExited"
                 Tapped="OnItemRowTapped">
@@ -164,7 +164,7 @@
                         TextWrapping="Wrap"
                         Visibility="{x:Bind DetailVisibility, Mode=OneWay}" />
                     <TextBlock
-                        FontFamily="Consolas"
+                        FontFamily="{StaticResource Gnome.DisplayFont}"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                         Text="{x:Bind TechnicalDetail, Mode=OneWay}"
@@ -173,10 +173,10 @@
                 </StackPanel>
                 <Border
                     Grid.Column="2"
-                    Padding="6,1"
+                    Padding="8,2"
                     VerticalAlignment="Center"
                     Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                    CornerRadius="4"
+                    CornerRadius="{StaticResource Md3.Shape.Full}"
                     Visibility="{x:Bind ImpactVisibility}">
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -189,11 +189,9 @@
 
     <Border
         x:Name="CardBorder"
-        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        BorderThickness="1"
-        CornerRadius="8"
-        SizeChanged="OnCardSizeChanged">
+        Padding="0"
+        SizeChanged="OnCardSizeChanged"
+        Style="{StaticResource Gnome.CardStyle}">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3" />
@@ -271,7 +269,7 @@
                             Padding="8,2"
                             VerticalAlignment="Center"
                             Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="10">
+                            CornerRadius="{StaticResource Md3.Shape.Full}">
                             <TextBlock
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"

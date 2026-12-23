@@ -6,24 +6,20 @@
         <StackPanel
             MaxWidth="1000"
             HorizontalAlignment="Center"
-            Spacing="20">
-            <StackPanel Spacing="4">
+            Spacing="{StaticResource Md3.Spacing.SectionGap}">
+            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
                 <TextBlock
                     Style="{StaticResource SubtitleTextBlockStyle}"
                     Text="第 3 步：用户名设置" />
                 <TextBlock
+                    Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="设置新系统首次进入桌面时使用的本地账户。用户名留空则使用内置 Administrator，密码留空表示不设置密码；密码只保存在本次会话内存中，不会写入草稿或日志。"
                     TextWrapping="Wrap" />
             </StackPanel>
 
-            <Border
-                Padding="20"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="12">
-                <StackPanel Spacing="10">
+            <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
                         Text="登录账户" />
@@ -33,7 +29,7 @@
                         Text="{x:Bind UserName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         Visibility="{x:Bind UserNameEditorVisibility, Mode=OneWay}" />
                     <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="Windows Server 镜像使用内置 Administrator 账户，不创建新用户。"
                         TextWrapping="Wrap"
                         Visibility="{x:Bind ServerAccountVisibility, Mode=OneWay}" />
@@ -43,23 +39,27 @@
                         PasswordChanged="OnPasswordChanged"
                         PlaceholderText="留空 = 不设置密码（空密码）" />
                     <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind PasswordHint, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                         Text="{x:Bind PasswordError, Mode=OneWay}"
                         TextWrapping="Wrap"
                         Visibility="{x:Bind HasPasswordError, Mode=OneWay}" />
                     <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind AccountSummary, Mode=OneWay}"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Click="OnBackClick" Content="上一步：装到哪" />
+            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Md}">
+                <Button
+                    Click="OnBackClick"
+                    Content="上一步：装到哪"
+                    Style="{StaticResource Gnome.TextButtonStyle}" />
                 <Button
                     Click="OnNextClick"
                     Content="下一步：确认开始"
