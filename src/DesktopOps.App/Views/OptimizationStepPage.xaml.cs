@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>第 8 步：系统优化（首登执行）。四个阶段卡片 + 吸底汇总。</summary>
+/// <summary>第 8 步：系统优化（首登执行）。五个阶段卡片 + 吸底汇总。</summary>
 public sealed partial class OptimizationStepPage : Page
 {
     private readonly WizardSession _session;
@@ -27,7 +27,10 @@ public sealed partial class OptimizationStepPage : Page
         }
         else
         {
-            ViewModel = new Step8SystemOptimizeViewModel(_session, services.Settings.WizardMode);
+            ViewModel = new Step8SystemOptimizeViewModel(
+                _session,
+                services.Settings.WizardMode,
+                services.AppxProbe);
             _session.OptimizationStepViewModel = ViewModel;
         }
 
@@ -45,7 +48,11 @@ public sealed partial class OptimizationStepPage : Page
         _syncingMode = true;
         ModeButtons.SelectedIndex = ViewModel.IsExpertMode ? 1 : 0;
         _syncingMode = false;
+        _ = ViewModel.EnsureAppxProbedAsync();
     }
+
+    private void OnRetryAppxProbeClick(object sender, RoutedEventArgs e)
+        => _ = ViewModel.RetryAppxProbeAsync();
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
         => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;

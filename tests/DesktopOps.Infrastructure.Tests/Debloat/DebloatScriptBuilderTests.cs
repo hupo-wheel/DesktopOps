@@ -204,6 +204,42 @@ public sealed class DebloatScriptBuilderTests
         dryOptimize.Script.Should().NotContain("Invoke-SystemTaskPhase $innerScript");
     }
 
+    [Fact]
+    public void AppxPayload_Contains_All_Targets_For_Dependency_Pruning()
+    {
+        var set = LoadSet();
+        var expectedAll = set.AppxSelection.Packages
+            .Where(package => package.Remove == true)
+            .Select(package => package.Name)
+            .ToList();
+        var phase = DebloatScriptBuilder.BuildPhases(set, dryRun: true)
+            .First(candidate => candidate.StepId.StartsWith("debloat-appx-", StringComparison.Ordinal));
+
+        var allTargets = ReadPayload(phase.Script).GetProperty("allTargets")
+            .EnumerateArray()
+            .Select(item => item.GetString())
+            .ToList();
+
+        allTargets.Should().BeEquivalentTo(expectedAll);
+    }
+
+    [Fact]
+    public void AppxScript_Prunes_Dependencies_Not_Needed_By_Kept_Apps()
+    {
+        var phase = DebloatScriptBuilder.BuildPhases(LoadSet(), dryRun: true)
+            .First(candidate => candidate.StepId.StartsWith("debloat-appx-", StringComparison.Ordinal));
+
+        phase.Script.Should().Contain("allTargets");
+        phase.Script.Should().Contain("Dep-Names");
+        phase.Script.Should().Contain("$kept");
+        phase.Script.Should().Contain("$deps");
+        phase.Script.Should().Contain("remove-appx-dependency");
+        phase.Script.Should().Contain("remove-provisioned-dependency");
+        phase.Script.Should().Contain("remainingDependencies");
+        phase.Script.Should().Contain("dependency-protected-package-kind");
+        phase.Script.Should().Contain("Invoke-AppxRemoval");
+    }
+
     private static JsonElement ReadPayload(string script)
     {
         var match = Regex.Match(script, @"FromBase64String\('([^']+)'\)");

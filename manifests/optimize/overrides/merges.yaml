@@ -1,0 +1,95 @@
+# 雷同条目合并（手工维护）。
+# 规则：只合并“执行完效果相同（或保留项的操作集合完整覆盖被合并项）”的条目；方向相反或效果不同的条目不合并。
+# 取舍：优先保留组策略实现（Policies 分支 / 更完整的策略写入），其次保留操作集合更完整的注册表实现。
+# 行为：被合并项在界面隐藏、不执行；旧草稿中勾选被合并项时自动映射到保留项；导出与首登脚本生成前按本表归一。
+# 校验（fail-closed）：keep 与 merged 均为已存在条目 id；同一 id 只能出现一次；keep 不能同时是 merged。
+schemaVersion: 1
+kind: 'optimize.merges'
+entries:
+  # ── 安全防护（保留项含策略分支或更完整的写入）
+  - keep: 'xy-1-2'
+    merged: ['g03-i03', 'g03-i04']
+  - keep: 'xy-1-5'
+    merged: ['g03-i05']
+  - keep: 'xy-1-24'
+    merged: ['g03-i02']
+  # ── 商店与推荐内容
+  - keep: 'xy-1-13'
+    merged: ['g04-i04', 'g04-i08']
+  - keep: 'xy-8-2'
+    merged: ['g04-i03']
+  - keep: 'xy-1-19'
+    merged: ['g04-i06']
+  # ── 资源管理器与界面
+  - keep: 'g08-i07'
+    merged: ['g05-i01']
+  - keep: 'g05-i11'
+    merged: ['g05-i10']
+  - keep: 'xy-1-18'
+    merged: ['g05-i14']
+  # ── 系统与更新
+  - keep: 'g04-i09'
+    merged: ['xy-7-2']
+  - keep: 'xy-7-3'
+    merged: ['g04-i12']
+  - keep: 'xy-6-7'
+    merged: ['g10-i02']
+  - keep: 'xy-1-28'
+    merged: ['g14-i03']
+  - keep: 'xy-1-30'
+    merged: ['g14-i04']
+  - keep: 'xy-1-20'
+    merged: ['g16-i02']
+  - keep: 'xy-6-25'
+    merged: ['g16-i03']
+  - keep: 'xy-1-31'
+    merged: ['xy-1-27']
+  # ── 服务、组件与内置应用
+  - keep: 'g17-i02'
+    merged: ['xy-1-12']
+  - keep: 'g17-i03'
+    merged: ['xy-1-10']
+  - keep: 'xy-1-44'
+    merged: ['xy-1-6']
+  - keep: 'g21-i05'
+    merged: ['xy-3-10']
+  - keep: 'we-1-03'
+    merged: ['xy-3-9']
+  - keep: 'xy-7-4'
+    merged: ['g19-i01']
+  - keep: 'g09-i15'
+    merged: ['g09-i16']
+  # ── IE（保留项含策略分支或 WOW6432Node 写入）
+  - keep: 'xy-6-4'
+    merged: ['g11-i06']
+  - keep: 'xy-6-5'
+    merged: ['g11-i07']
+  # ── IE / 记事本 / 输入法 / 任务栏 / 其他（操作集合完全相同）
+  - keep: 'g11-i01'
+    merged: ['xy-6-11']
+  - keep: 'g11-i02'
+    merged: ['xy-6-12']
+  - keep: 'g11-i05'
+    merged: ['xy-6-13']
+  - keep: 'g11-i08'
+    merged: ['xy-6-34']
+  - keep: 'g11-i12'
+    merged: ['xy-6-14']
+  - keep: 'g11-i13'
+    merged: ['xy-6-15']
+  - keep: 'g11-i14'
+    merged: ['xy-6-9']
+  - keep: 'g11-i15'
+    merged: ['xy-6-10']
+  - keep: 'g12-i01'
+    merged: ['xy-8-13']
+  - keep: 'g01-i02'
+    merged: ['xy-2-2']
+  - keep: 'g15-i01'
+    merged: ['xy-7-1']
+  - keep: 'g15-i02'
+    merged: ['xy-7-12']
+  - keep: 'g20-i01'
+    merged: ['xy-7-5']
+  - keep: 'g21-i11'
+    merged: ['xy-1-33']

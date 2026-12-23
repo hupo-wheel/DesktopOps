@@ -102,17 +102,46 @@ public static class DebloatCatalog
         ArgumentNullException.ThrowIfNull(set);
         ArgumentNullException.ThrowIfNull(selection);
 
+        var known = new Dictionary<string, AppxPackageSelection>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in set.AppxSelection.Packages)
+        {
+            if (package.Remove == true && package.Name is not null)
+            {
+                known[package.Name] = package;
+            }
+        }
+
+        var appxPackages = new List<AppxPackageSelection>();
+        if (selection.AppxEnabled)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var name in selection.AppxPackages)
+            {
+                if (string.IsNullOrWhiteSpace(name) || !seen.Add(name))
+                {
+                    continue;
+                }
+
+                appxPackages.Add(known.TryGetValue(name, out var manifest)
+                    ? manifest
+                    : new AppxPackageSelection
+                    {
+                        Name = name,
+                        DisplayName = name,
+                        Remove = true,
+                        Group = "其他应用",
+                        Note = "probed"
+                    });
+            }
+        }
+
         var appx = new AppxSelectionManifest
         {
             SchemaVersion = set.AppxSelection.SchemaVersion,
             Kind = set.AppxSelection.Kind,
             Metadata = set.AppxSelection.Metadata,
             Protected = set.AppxSelection.Protected,
-            Packages = selection.AppxEnabled
-                ? set.AppxSelection.Packages
-                    .Where(package => selection.IsAppxPackageSelected(package.Name))
-                    .ToList()
-                : []
+            Packages = appxPackages
         };
 
         var optimizations = new OptimizationsManifest

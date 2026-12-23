@@ -64,6 +64,19 @@
                 Message="{x:Bind ViewModel.Win7BlockedMessage, Mode=OneWay}"
                 Severity="Warning"
                 Title="{StaticResource Optimize.Win7Title}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsAppxProbeOpen, Mode=OneWay}"
+                Message="{x:Bind ViewModel.AppxProbeMessage, Mode=OneWay}"
+                Severity="{x:Bind ViewModel.AppxProbeSeverity, Mode=OneWay}"
+                Title="{StaticResource Optimize.AppxProbeTitle}">
+                <InfoBar.ActionButton>
+                    <Button
+                        Click="OnRetryAppxProbeClick"
+                        Content="{StaticResource Optimize.AppxProbeRetry}"
+                        Visibility="{x:Bind ViewModel.AppxRetryVisibility, Mode=OneWay}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
             <Grid
                 ColumnSpacing="8"
                 Visibility="{x:Bind ViewModel.OptimizationPanelVisibility, Mode=OneWay}">

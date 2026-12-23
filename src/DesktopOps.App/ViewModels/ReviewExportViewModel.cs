@@ -693,13 +693,16 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         var catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
+        var mergeMap = OptimizeMergeMap.LoadDefault(AppContext.BaseDirectory);
+        var normalized = mergeMap.Normalize(selection);
         var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
             catalogs,
-            selection,
+            normalized,
             "optimize",
-            OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory));
+            OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory),
+            mergeMap);
         _lastCatalogs = catalogs;
-        _lastCatalogSelection = selection;
+        _lastCatalogSelection = normalized;
         _lastCatalogCommands = commands;
         return commands;
     }

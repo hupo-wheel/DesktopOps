@@ -3,14 +3,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="Optimize.Title">系统优化（首次登录时执行）</x:String>
-    <x:String x:Key="Optimize.Description">选择首次登录时自动执行的清理与优化：AppX 精简、组策略与注册表、计划任务、服务与 Defender 设置、原创工具。勾选状态随向导保存；优化命令在首次登录时执行，单项失败不影响进入桌面。大多数设置可在 gpedit.msc 改回“未配置”还原，详细项附还原方法。Windows 7 镜像不支持系统优化。</x:String>
+    <x:String x:Key="Optimize.Description">选择首次登录时自动执行的清理与优化，分五个阶段：预装应用清理（进入本步骤后自动探测当前镜像中的预装应用）、界面与体验、系统、网络与性能、安全（含 Defender 停用与流氓软件免疫）、品牌信息注入。勾选状态随向导保存；优化命令在首次登录时执行，单项失败不影响进入桌面。大多数设置可在 gpedit.msc 改回“未配置”还原，详细项附还原方法。Windows 7 镜像不支持系统优化。</x:String>
     <x:String x:Key="Optimize.ModeTip">信息密度：简略只显示名称与一句话说明（做了什么、影响什么功能）；详细显示注册表键名、组策略/服务名、执行细节与还原方式。</x:String>
     <x:String x:Key="Optimize.DensityBrief">简略</x:String>
     <x:String x:Key="Optimize.DensityDetailed">详细</x:String>
     <x:String x:Key="Optimize.SearchPlaceholder">搜索优化项（名称 / 键名 / 服务名）</x:String>
     <x:String x:Key="Optimize.Reset">恢复默认</x:String>
     <x:String x:Key="Optimize.Reset.Title">恢复默认选择？</x:String>
-    <x:String x:Key="Optimize.Reset.Content">阶段 1~3 将全部勾选，优化目录条目恢复“不修改”，原创工具两项重新开启。当前选择会被覆盖。</x:String>
+    <x:String x:Key="Optimize.Reset.Content">预装应用与基础优化项恢复全选，优化目录条目恢复“不修改”，品牌信息注入与流氓软件免疫重新开启。当前选择会被覆盖。</x:String>
     <x:String x:Key="Optimize.Reset.Primary">恢复默认</x:String>
     <x:String x:Key="Optimize.Reset.Close">取消</x:String>
     <x:String x:Key="Optimize.SourceTitle">数据来源与署名</x:String>
@@ -18,6 +18,8 @@
     <x:String x:Key="Optimize.WarningTitle">高风险操作</x:String>
     <x:String x:Key="Optimize.ErrorTitle">无法加载系统优化清单</x:String>
     <x:String x:Key="Optimize.Win7Title">Windows 7 不支持系统优化</x:String>
+    <x:String x:Key="Optimize.AppxProbeTitle">预装应用探测</x:String>
+    <x:String x:Key="Optimize.AppxProbeRetry">重新探测</x:String>
     <x:String x:Key="Optimize.Back">上一步：网络配置</x:String>
     <x:String x:Key="Optimize.Next">下一步：生成与审阅</x:String>
     <x:String x:Key="Optimize.Hint">勾选立即保存，可随时返回修改；执行前的确认与回滚说明在最后的「确认与生成」步骤。</x:String>

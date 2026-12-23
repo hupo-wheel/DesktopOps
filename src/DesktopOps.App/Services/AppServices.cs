@@ -51,6 +51,11 @@ public sealed class AppServices : IDisposable
         Processor = new ProcessorProbe(ProcessRunner);
         ServerHardware = new ServerHardwareProbe(ProcessRunner);
         DismService = new DismService(ProcessRunner, logger: Logger);
+        AppxProbe = new DismAppxImageProbe(
+            ProcessRunner,
+            Path.Combine(Paths.CacheRoot, "appx-probe"),
+            Path.Combine(Paths.RootDirectory, "temp"),
+            Logger);
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
             _httpClient,
@@ -108,6 +113,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>DISM 服务。</summary>
     public IDismService DismService { get; }
+
+    /// <summary>镜像预装 AppX 探测器（只读挂载 + 清单依赖解析 + 缓存）。</summary>
+    public IAppxImageProbe AppxProbe { get; }
 
     /// <summary>镜像获取服务。</summary>
     public IImageAcquisitionService ImageAcquisition { get; }

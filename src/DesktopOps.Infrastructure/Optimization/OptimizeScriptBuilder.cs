@@ -341,16 +341,23 @@ Opt-Log 'all done'
     /// <param name="selection">用户选择。</param>
     /// <param name="stepPrefix">命令描述前缀（如 optimize）。</param>
     /// <param name="gpoMap">组策略等价映射；null 表示保持清单原样。</param>
+    /// <param name="mergeMap">雷同条目合并表（选中被合并项时映射到保留项）；null 表示不归一。</param>
     /// <returns>首登命令列表。</returns>
     public static IReadOnlyList<FirstLogonCommandSpec> BuildFirstLogonCommands(
         IReadOnlyList<OptimizeCatalog> catalogs,
         OptimizeCatalogSelection selection,
         string stepPrefix,
-        OptimizeGpoMap? gpoMap)
+        OptimizeGpoMap? gpoMap,
+        OptimizeMergeMap? mergeMap = null)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentException.ThrowIfNullOrWhiteSpace(stepPrefix);
+        if (mergeMap is not null)
+        {
+            selection = mergeMap.Normalize(selection);
+        }
+
         var blocks = ResolveBlocks(catalogs, selection);
         if (blocks.Count == 0)
         {
@@ -423,16 +430,23 @@ Opt-Log 'all done'
     /// <param name="selection">用户选择。</param>
     /// <param name="tag">日志标签。</param>
     /// <param name="gpoMap">组策略等价映射；null 表示保持清单原样。</param>
+    /// <param name="mergeMap">雷同条目合并表（选中被合并项时映射到保留项）；null 表示不归一。</param>
     /// <returns>PowerShell 脚本全文。</returns>
     public static string BuildScript(
         IReadOnlyList<OptimizeCatalog> catalogs,
         OptimizeCatalogSelection selection,
         string tag,
-        OptimizeGpoMap? gpoMap)
+        OptimizeGpoMap? gpoMap,
+        OptimizeMergeMap? mergeMap = null)
     {
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
+        if (mergeMap is not null)
+        {
+            selection = mergeMap.Normalize(selection);
+        }
+
         var builder = new StringBuilder();
         builder.Append(Prelude).Append('\n');
         builder.Append(HelperScript).Append('\n');

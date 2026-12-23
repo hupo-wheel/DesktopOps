@@ -1,33 +1,55 @@
 using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
 using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Images;
+using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Immunity;
 using DesktopOps.Infrastructure.Manifests.Debloat;
 using DesktopOps.Infrastructure.Oem;
 using DesktopOps.Infrastructure.Optimization;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.ViewModels;
 
 /// <summary>优化项归属的阶段（含未能自动归类的“其他”）。</summary>
 public enum OptimizePhase
 {
-    /// <summary>阶段 1：AppX 应用清理。</summary>
+    /// <summary>阶段 1：预装应用清理（探测镜像后的 AppX 主应用）。</summary>
     Appx,
 
-    /// <summary>阶段 2：系统优化（注册表与计划任务）。</summary>
+    /// <summary>阶段 2：界面与体验。</summary>
+    Ui,
+
+    /// <summary>阶段 3：系统、网络与性能。</summary>
     System,
 
-    /// <summary>阶段 3：安全与服务优化（含 Defender 停用）。</summary>
-    Defender,
+    /// <summary>阶段 4：安全（含 Defender 停用与流氓软件免疫）。</summary>
+    Security,
 
-    /// <summary>阶段 4：原创工具（OEM 品牌注入、流氓软件免疫）。</summary>
-    Original,
+    /// <summary>阶段 5：品牌信息注入。</summary>
+    Brand,
 
-    /// <summary>未能自动归类的目录条目。</summary>
+    /// <summary>未能自动归类的条目。</summary>
     Other
+}
+
+/// <summary>预装 AppX 探测状态。</summary>
+public enum AppxProbeState
+{
+    /// <summary>尚未开始。</summary>
+    NotStarted,
+
+    /// <summary>探测中（只读挂载与读取）。</summary>
+    Probing,
+
+    /// <summary>探测完成。</summary>
+    Completed,
+
+    /// <summary>探测失败。</summary>
+    Failed
 }
 
 /// <summary>阶段卡片的风险级别。</summary>
@@ -75,27 +97,17 @@ public enum OptimizeItemSource
     Immunity
 }
 
-/// <summary>旧版五段式优化配置快照（三阶段 + 优化目录 + 原创工具），仅用于归一化适配。</summary>
-/// <param name="Debloat">debloat 清单集合。</param>
-/// <param name="Catalogs">optimize 目录清单。</param>
-/// <param name="Oem">OEM 品牌清单（缺失时为 null）。</param>
-/// <param name="Immunity">流氓软件免疫清单（缺失时为 null）。</param>
-/// <param name="ImageOs">待安装镜像的 Windows 版本（用于静态过滤）。</param>
-public sealed record LegacyOptimizeConfig(
-    DebloatManifestSet Debloat,
-    IReadOnlyList<OptimizeCatalog> Catalogs,
-    OemBrandManifest? Oem,
-    ImmunityCatalog? Immunity,
-    ImageOsInfo? ImageOs);
-
-/// <summary>第 8 步显示模型：四个阶段卡片 + 其他分组 + 吸底汇总。</summary>
+/// <summary>第 8 步显示模型：五个阶段卡片 + 可选“其他”分组 + 吸底汇总。</summary>
 public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 {
+    private const int MaxAppxDisplayNameLength = 48;
     private const string Win7BlockedSummary =
         "当前镜像为 Windows 7：系统优化仅支持 Windows 8.1 及以上，已跳过全部优化设置。";
     private const string NoSelectionSummary = "当前未选择任何优化项，首次登录时不会执行优化。";
+    private const string AppxPhaseId = "appx";
 
     private readonly WizardSession _session;
+    private readonly IAppxImageProbe _appxProbe;
     private readonly string _imageSignature;
     private readonly bool _isWin7Blocked;
     private DebloatManifestSet? _set;
@@ -104,15 +116,24 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     private ImmunityCatalog? _immunityCatalog;
     private OptimizeGpoMap? _gpoMap;
     private IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? _itemOverrides;
+    private OptimizeTaxonomyMap? _taxonomy;
+    private OptimizeMergeMap? _mergeMap;
+    private readonly Dictionary<OptimizePhase, OptimizeTaxonomyPhase> _phaseDefs = [];
+    private OptimizeGroupViewModel? _appxGroup;
+    private AppxProbeState _probeState = AppxProbeState.NotStarted;
+    private CancellationTokenSource? _probeCts;
     private bool _suppressSync;
 
     /// <summary>创建第 8 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="mode">当前向导模式（决定初始信息密度）。</param>
-    public Step8SystemOptimizeViewModel(WizardSession session, WizardMode mode)
+    /// <param name="appxProbe">镜像预装 AppX 探测器。</param>
+    public Step8SystemOptimizeViewModel(WizardSession session, WizardMode mode, IAppxImageProbe appxProbe)
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(appxProbe);
         _session = session;
+        _appxProbe = appxProbe;
         _imageSignature = BuildImageSignature(session);
         _isWin7Blocked = session.ImageOs?.IsWin7 == true;
         IsReady = false;
@@ -122,12 +143,36 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         SummaryText = string.Empty;
         CatalogMetaText = string.Empty;
         CatalogSourcesDetail = string.Empty;
+        AppxProbeMessage = string.Empty;
         Load();
         IsExpertMode = mode == WizardMode.Expert;
     }
 
-    /// <summary>分组卡片（阶段 1~4，可选“其他”）。</summary>
+    /// <summary>分组卡片（五个阶段按顺序，可选“其他”）。</summary>
     public ObservableCollection<OptimizeGroupViewModel> Groups { get; } = [];
+
+    /// <summary>是否正在探测镜像预装应用（探测期间阶段 1 不列出条目）。</summary>
+    [ObservableProperty]
+    public partial bool IsAppxProbing { get; set; }
+
+    /// <summary>预装应用探测状态提示。</summary>
+    [ObservableProperty]
+    public partial string AppxProbeMessage { get; set; }
+
+    /// <summary>探测提示条是否显示（探测中、失败或无可移除项时显示）。</summary>
+    [ObservableProperty]
+    public partial bool IsAppxProbeOpen { get; set; }
+
+    /// <summary>探测提示条级别。</summary>
+    [ObservableProperty]
+    public partial InfoBarSeverity AppxProbeSeverity { get; set; } = InfoBarSeverity.Informational;
+
+    /// <summary>“重新探测”按钮可见性（探测失败时显示）。</summary>
+    [ObservableProperty]
+    public partial Visibility AppxRetryVisibility { get; set; } = Visibility.Collapsed;
+
+    /// <summary>当前探测状态（供页面与测试查询）。</summary>
+    public AppxProbeState ProbeState => _probeState;
 
     /// <summary>镜像为 Windows 7：优化不可用，不注入任何首登命令。</summary>
     public bool IsWin7Blocked => _isWin7Blocked;
@@ -206,7 +251,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         return string.Equals(_imageSignature, BuildImageSignature(session), StringComparison.Ordinal);
     }
 
-    /// <summary>恢复默认：三个 debloat 阶段全选、目录条目不修改、原创工具两项开启。</summary>
+    /// <summary>恢复默认：预装应用与基础优化项全选、目录条目不修改、品牌信息注入与流氓软件免疫重新开启。</summary>
     public void ResetToDefaults()
     {
         if (_isWin7Blocked)
@@ -217,7 +262,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         _suppressSync = true;
         foreach (var group in Groups)
         {
-            group.IsExpanded = group.Phase is OptimizePhase.Appx or OptimizePhase.Original;
+            group.IsExpanded = group.Phase is OptimizePhase.Appx or OptimizePhase.Brand;
             foreach (var item in group.Items)
             {
                 switch (item.Source)
@@ -319,41 +364,63 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _catalogs.AddRange(OptimizeCatalogLoader.LoadDirectory(directory));
             _gpoMap = OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory);
             _itemOverrides = LoadItemOverrides();
+            _taxonomy = OptimizeTaxonomyMap.LoadDefault(AppContext.BaseDirectory);
+            _mergeMap = OptimizeMergeMap.LoadDefault(AppContext.BaseDirectory);
+            _taxonomy.ValidateAgainst(_catalogs);
+            _mergeMap.ValidateAgainst(_catalogs);
         }
         catch (OptimizeCatalogException exception)
         {
             _catalogs.Clear();
             _itemOverrides = null;
-            ErrorMessage = "系统优化清单、组策略映射或条目显示覆盖无效，已禁止继续：" + exception.Message;
+            _taxonomy = null;
+            _mergeMap = null;
+            ErrorMessage = "系统优化清单、分类映射、雷同合并表或组策略映射无效，已禁止继续：" + exception.Message;
             IsErrorOpen = true;
             SummaryText = NoSelectionSummary;
             return false;
         }
 
         var groupCount = _catalogs.Sum(catalog => catalog.Groups.Count);
-        var itemCount = _catalogs.Sum(catalog => catalog.Groups.Sum(group => group.Items.Count));
+        var mergedCount = _mergeMap?.MergedToKeep.Count ?? 0;
+        var itemCount = _catalogs.Sum(catalog => catalog.Groups.Sum(group =>
+            group.Items.Count(item => _mergeMap is null || !_mergeMap.IsMerged(item.Id))));
         var hidden = _catalogs
             .SelectMany(catalog => catalog.AllItems())
-            .Count(item => OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
-                == OptimizeApplicability.DoesNotApply);
+            .Count(item => (_mergeMap is null || !_mergeMap.IsMerged(item.Id))
+                && OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
+                    == OptimizeApplicability.DoesNotApply);
         var sources = _catalogs
             .Select(catalog => catalog.Metadata?.DisplayName ?? catalog.Metadata?.Id ?? "未命名清单");
         var hiddenText = hidden > 0 ? $"（已按目标镜像隐藏 {hidden} 项）" : string.Empty;
+        var mergedText = mergedCount > 0 ? $" · 已合并雷同项 {mergedCount} 项" : string.Empty;
         CatalogMetaText =
-            $"{groupCount} 个分组 · {itemCount} 个条目{hiddenText} · 数据来源：{string.Join("、", sources)}";
+            $"{groupCount} 个分组 · {itemCount} 个条目{mergedText}{hiddenText} · 数据来源：{string.Join("、", sources)}";
 
-        var lines = new List<string>(_catalogs.Count * 2);
+        var lines = new List<string>(_catalogs.Count * 3 + 4)
+        {
+            "预装应用清理：进入本步骤后自动只读挂载当前镜像（DISM /Mount-Image /ReadOnly），读取系统预配 AppX 与清单依赖，并按镜像 SHA256 + 镜像索引缓存；不内置静态应用列表，探测成功后才会列出条目。"
+        };
         foreach (var catalog in _catalogs)
         {
             var name = catalog.Metadata?.DisplayName ?? catalog.Metadata?.Id ?? "未命名清单";
             var items = catalog.Groups.Sum(group => group.Items.Count);
             lines.Add($"{name}：{catalog.Groups.Count} 个分组 / {items} 个条目");
+            if (!string.IsNullOrWhiteSpace(catalog.Metadata?.Description))
+            {
+                lines.Add("  说明：" + catalog.Metadata!.Description!.Trim());
+            }
+
             if (!string.IsNullOrWhiteSpace(catalog.Metadata?.Attribution))
             {
-                lines.Add(catalog.Metadata!.Attribution!.Trim());
+                lines.Add("  署名：" + catalog.Metadata!.Attribution!.Trim());
             }
         }
 
+        lines.Add("基础优化（搜索与联机内容、游戏录制、小组件、遥测与客户体验改进）与 Defender 停用：来自本地 manifests\\debloat\\optimizations.yaml，逐项读回验证。");
+        lines.Add("品牌信息注入：manifests\\oem\\oem-brands.yaml，按主板厂商在“关于”页写入 OEM 信息，不含厂商版权素材。");
+        lines.Add("流氓软件免疫：manifests\\immunity\\xiaoyuer-immunity.yaml，预建只读隐藏占位项。");
+        lines.Add("雷同合并：执行效果相同（或保留项完整覆盖被合并项）的条目只保留一项，优先保留组策略/更完整的实现；被合并项不显示、不执行。");
         CatalogSourcesDetail = string.Join("\n", lines);
         return true;
     }
@@ -431,14 +498,404 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
     }
 
+    /// <summary>开始镜像预装 AppX 探测（幂等：同一显示模型只自动探测一次；失败后可调用 RetryAppxProbeAsync 重试）。</summary>
+    /// <returns>探测完成的任务。</returns>
+    public async Task EnsureAppxProbedAsync()
+    {
+        if (_isWin7Blocked || !IsReady || _probeState != AppxProbeState.NotStarted)
+        {
+            return;
+        }
+
+        await RunAppxProbeAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>重新探测镜像预装 AppX（失败或需要刷新时使用）。</summary>
+    /// <returns>探测完成的任务。</returns>
+    public Task RetryAppxProbeAsync() => RunAppxProbeAsync();
+
+    private async Task RunAppxProbeAsync()
+    {
+        if (_isWin7Blocked || !IsReady)
+        {
+            return;
+        }
+
+        _probeCts?.Cancel();
+        _probeCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _probeCts = cts;
+        _probeState = AppxProbeState.Probing;
+        IsAppxProbing = true;
+        IsAppxProbeOpen = true;
+        AppxProbeSeverity = InfoBarSeverity.Informational;
+        AppxRetryVisibility = Visibility.Collapsed;
+        AppxProbeMessage = "正在探测当前镜像中的预装应用：只读挂载镜像并读取预配包与依赖（首次可能需要 1–2 分钟），探测完成后才会列出条目…";
+        _suppressSync = true;
+        _appxGroup?.ClearItems();
+        _suppressSync = false;
+        RefreshGroupStates();
+
+        AppxProbeResult result;
+        try
+        {
+            var image = _session.AcquiredImage;
+            var index = _session.SelectedIndex?.Index ?? 0;
+            result = image is null || index <= 0
+                ? AppxProbeResult.Failed("尚未获取系统镜像或未选择镜像索引，无法探测预装应用")
+                : await _appxProbe.ProbeAsync(image.FilePath, index, image.Sha256, cts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            result = AppxProbeResult.Failed(exception.Message);
+        }
+
+        if (!ReferenceEquals(_probeCts, cts))
+        {
+            return;
+        }
+
+        IsAppxProbing = false;
+        if (!result.Succeeded)
+        {
+            _probeState = AppxProbeState.Failed;
+            AppxProbeSeverity = InfoBarSeverity.Error;
+            IsAppxProbeOpen = true;
+            AppxRetryVisibility = Visibility.Visible;
+            var reason = string.IsNullOrWhiteSpace(result.ErrorMessage) ? "未知原因" : result.ErrorMessage!.Trim();
+            AppxProbeMessage = "预装应用探测失败：" + reason + "。未探测成功前不列出预装应用清理条目；请检查镜像后重试。";
+            SyncSession();
+            RefreshGroupStates();
+            return;
+        }
+
+        _probeState = AppxProbeState.Completed;
+        _suppressSync = true;
+        ApplyAppxProbeItems(result);
+        RestoreAppxSelection();
+        _suppressSync = false;
+        var removableCount = _appxGroup?.Items.Count ?? 0;
+        if (removableCount == 0)
+        {
+            AppxProbeSeverity = InfoBarSeverity.Warning;
+            IsAppxProbeOpen = true;
+            AppxProbeMessage = "探测完成：当前镜像中未发现可移除的预装应用（仅含受保护包或框架/资源包）。";
+        }
+        else
+        {
+            IsAppxProbeOpen = false;
+            AppxProbeMessage = string.Empty;
+        }
+
+        if (!string.IsNullOrEmpty(SearchText))
+        {
+            ApplySearch(SearchText);
+        }
+
+        SyncSession();
+        RefreshGroupStates();
+    }
+
+    private void RefreshGroupStates()
+    {
+        foreach (var group in Groups)
+        {
+            group.RefreshState();
+        }
+    }
+
+    private void ApplyAppxProbeItems(AppxProbeResult result)
+    {
+        if (_appxGroup is null || _set is null)
+        {
+            return;
+        }
+
+        _appxGroup.ClearItems();
+        List<string> order = _phaseDefs.TryGetValue(OptimizePhase.Appx, out var phaseDef)
+            ? phaseDef.Categories
+            : [];
+        var known = new Dictionary<string, AppxPackageSelection>(StringComparer.OrdinalIgnoreCase);
+        foreach (var package in _set.AppxSelection.Packages)
+        {
+            if (package.Remove == true && package.Name is not null)
+            {
+                known[package.Name] = package;
+            }
+        }
+
+        foreach (var group in result.Packages
+            .Where(package => !package.IsDependency && !package.IsFramework && !package.IsResourcePackage)
+            .Where(package => !IsAppxProtected(package.Name))
+            .GroupBy(package => MapAppxCategory(known, package.Name, order), StringComparer.Ordinal)
+            .OrderBy(group => CategoryOrder(order, group.Key)))
+        {
+            foreach (var package in group)
+            {
+                var displayName = ResolveAppxDisplayName(package, known);
+                var detail = string.Join(
+                    "\n",
+                    new[]
+                    {
+                        "程序包：" + package.Name,
+                        package.Version is null ? null : "版本：" + package.Version,
+                        "依赖：" + (package.Dependencies.Count == 0
+                            ? "无"
+                            : string.Join("、", package.Dependencies)),
+                        "移除方式：卸载当前用户与所有用户的已安装包并移除系统预配；执行时自动带上“目标应用依赖闭包减去保留软件依赖闭包”的差值，保留软件仍需要的依赖不删除。",
+                        "保护：protected 名单、框架包、资源包与 NonRemovable 包始终不触碰；未安装且无预配时自动跳过。",
+                        "还原：AppX 卸载不可撤销，需要时从 Microsoft Store 重新安装。"
+                    }.Where(line => !string.IsNullOrEmpty(line)));
+                _appxGroup.AddItem(new OptimizeItemViewModel(
+                    "appx:" + package.Name,
+                    displayName,
+                    group.Key,
+                    "来自当前镜像探测的预装主应用；取消勾选即保留。",
+                    "移除",
+                    1,
+                    OptimizeItemSource.DebloatAppx,
+                    package.Name,
+                    isCombo: false,
+                    detail,
+                    section: group.Key,
+                    impact: "卸载后该应用不可用，新建账户也不再预装；需要时从 Microsoft Store 重新安装。"));
+            }
+        }
+    }
+
+    private static string MapAppxCategory(
+        Dictionary<string, AppxPackageSelection> known,
+        string packageName,
+        List<string> order)
+    {
+        var raw = known.TryGetValue(packageName, out var manifest) && !string.IsNullOrWhiteSpace(manifest.Group)
+            ? manifest.Group!
+            : "其他应用";
+        var mapped = raw switch
+        {
+            "Xbox 与游戏" => "娱乐与游戏",
+            "系统与工具" => "系统工具",
+            _ => raw
+        };
+        if (order.Contains(mapped, StringComparer.Ordinal))
+        {
+            return mapped;
+        }
+
+        return order.Contains("其他应用", StringComparer.Ordinal)
+            ? "其他应用"
+            : order.Count > 0 ? order[^1] : "其他应用";
+    }
+
+    private static string ResolveAppxDisplayName(
+        AppxProbePackage package,
+        Dictionary<string, AppxPackageSelection> known)
+    {
+        if (known.TryGetValue(package.Name, out var manifest) && !string.IsNullOrWhiteSpace(manifest.DisplayName))
+        {
+            return manifest.DisplayName!.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(package.DisplayName)
+            && !package.DisplayName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+        {
+            var name = package.DisplayName.Trim();
+            return name.Length > MaxAppxDisplayNameLength ? name[..MaxAppxDisplayNameLength] : name;
+        }
+
+        return package.Name;
+    }
+
+    private bool IsAppxProtected(string packageName)
+        => _set is not null
+            && _set.AppxSelection.Protected.Contains(packageName, StringComparer.OrdinalIgnoreCase);
+
+    private void RestoreAppxSelection()
+    {
+        if (_appxGroup is null)
+        {
+            return;
+        }
+
+        var selection = _session.Optimization.Selection;
+        foreach (var item in _appxGroup.Items)
+        {
+            item.IsChecked = selection is null
+                || (selection.AppxEnabled
+                    && selection.AppxPackages.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
     private void BuildGroups()
     {
-        var legacy = new LegacyOptimizeConfig(_set!, _catalogs, _oemManifest, _immunityCatalog, _session.ImageOs);
-        foreach (var group in NormalizeToGroups(legacy, _gpoMap, _itemOverrides))
+        var orderedPhases = new List<OptimizePhase>();
+        var phaseOrder = 0;
+        foreach (var phase in _taxonomy!.Phases)
         {
+            var mapped = MapPhase(phase.Id);
+            if (mapped == OptimizePhase.Other)
+            {
+                continue;
+            }
+
+            _phaseDefs[mapped] = phase;
+            var isAppx = mapped == OptimizePhase.Appx;
+            var isBrand = mapped == OptimizePhase.Brand;
+            var isSecurity = mapped == OptimizePhase.Security;
+            var group = new OptimizeGroupViewModel(
+                mapped,
+                $"阶段 {phaseOrder + 1} · {phase.Name}",
+                phase.Description ?? string.Empty,
+                isSecurity ? OptimizeGroupSeverity.Warning : OptimizeGroupSeverity.Normal,
+                isSecurity ? "需重启生效；受篡改保护影响的写入可能被拒绝或还原，脚本会如实回报。" : string.Empty,
+                isExpanded: isAppx || isBrand,
+                useToggleTemplate: isBrand,
+                groupByCategory: !isBrand);
             group.SelectionChanged = OnGroupSelectionChanged;
             Groups.Add(group);
+            orderedPhases.Add(mapped);
+            phaseOrder++;
+            if (isAppx)
+            {
+                _appxGroup = group;
+            }
         }
+
+        var groupForPhase = Groups.ToDictionary(group => group.Phase);
+        var otherGroup = new OptimizeGroupViewModel(
+            OptimizePhase.Other,
+            "其他（未能自动归类的优化项）",
+            "以下条目未能按分类映射归入阶段，默认折叠；请展开核对后再决定是否保留。",
+            OptimizeGroupSeverity.Normal,
+            string.Empty,
+            isExpanded: false,
+            useToggleTemplate: false);
+        otherGroup.SelectionChanged = OnGroupSelectionChanged;
+
+        OptimizeGroupViewModel ResolveTarget(string? phaseId)
+        {
+            var mapped = MapPhase(phaseId);
+            return mapped != OptimizePhase.Other && groupForPhase.TryGetValue(mapped, out var target)
+                ? target
+                : otherGroup;
+        }
+
+        var pending = new List<(OptimizeGroupViewModel Group, string Category, int Sequence, OptimizeItemViewModel Vm)>();
+        var sequence = 0;
+
+        foreach (var groupName in DebloatCatalog.OptimizeGroups(_set!))
+        {
+            var rule = _taxonomy.ResolveBuiltin("debloat-optimize:" + groupName);
+            var category = rule?.Category ?? "其他系统设置";
+            var target = ResolveTarget(rule?.Phase);
+            pending.Add((target, category, sequence++, BuildDebloatOptimizeItem(_set!, groupName, category)));
+        }
+
+        foreach (var groupKey in DebloatCatalog.DefenderGroups)
+        {
+            var rule = _taxonomy.ResolveBuiltin("defender:" + groupKey);
+            var category = rule?.Category ?? "Defender 与病毒防护";
+            var target = ResolveTarget(rule?.Phase);
+            pending.Add((target, category, sequence++, BuildDefenderItem(_set!, groupKey, category)));
+        }
+
+        if (_oemManifest is not null)
+        {
+            var rule = _taxonomy.ResolveBuiltin("oem");
+            var category = rule?.Category ?? "OEM 品牌信息";
+            var target = ResolveTarget(rule?.Phase ?? "brand");
+            pending.Add((target, category, sequence++, BuildOemItem(_oemManifest, category)));
+        }
+
+        if (_immunityCatalog is not null)
+        {
+            var rule = _taxonomy.ResolveBuiltin("immunity");
+            var category = rule?.Category ?? "流氓软件免疫";
+            var target = ResolveTarget(rule?.Phase);
+            pending.Add((target, category, sequence++, BuildImmunityItem(_immunityCatalog, category)));
+        }
+
+        foreach (var catalog in _catalogs)
+        {
+            var catalogId = catalog.Metadata?.Id;
+            foreach (var catalogGroup in catalog.Groups)
+            {
+                foreach (var item in catalogGroup.Items)
+                {
+                    if (item.Id is not null && _mergeMap?.IsMerged(item.Id) == true)
+                    {
+                        continue;
+                    }
+
+                    if (OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
+                        == OptimizeApplicability.DoesNotApply)
+                    {
+                        continue;
+                    }
+
+                    var itemRule = _taxonomy.ResolveItem(item.Id);
+                    var groupRule = _taxonomy.ResolveGroup(catalogId, catalogGroup.Id);
+                    var category = itemRule?.Category ?? groupRule?.Category ?? "其他系统设置";
+                    var target = ResolveTarget(itemRule?.Phase ?? groupRule?.Phase);
+                    pending.Add((
+                        target,
+                        category,
+                        sequence++,
+                        BuildCatalogItem(item, category, _gpoMap, _itemOverrides)));
+                }
+            }
+        }
+
+        foreach (var phase in orderedPhases)
+        {
+            var group = groupForPhase[phase];
+            List<string> categoryOrder = _phaseDefs.TryGetValue(phase, out var def) ? def.Categories : [];
+            foreach (var entry in pending
+                .Where(entry => ReferenceEquals(entry.Group, group))
+                .OrderBy(entry => CategoryOrder(categoryOrder, entry.Category))
+                .ThenBy(entry => entry.Sequence))
+            {
+                group.AddItem(entry.Vm);
+            }
+        }
+
+        var otherItems = pending.Where(entry => ReferenceEquals(entry.Group, otherGroup)).ToList();
+        if (otherItems.Count > 0)
+        {
+            foreach (var entry in otherItems)
+            {
+                otherGroup.AddItem(entry.Vm);
+            }
+
+            Groups.Add(otherGroup);
+        }
+    }
+
+    private static OptimizePhase MapPhase(string? phaseId) => phaseId switch
+    {
+        "appx" => OptimizePhase.Appx,
+        "ui" => OptimizePhase.Ui,
+        "system" => OptimizePhase.System,
+        "security" => OptimizePhase.Security,
+        "brand" => OptimizePhase.Brand,
+        _ => OptimizePhase.Other
+    };
+
+    private static int CategoryOrder(List<string> order, string category)
+    {
+        for (var index = 0; index < order.Count; index++)
+        {
+            if (string.Equals(order[index], category, StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return int.MaxValue;
     }
 
     private void OnGroupSelectionChanged(OptimizeGroupViewModel group)
@@ -456,6 +913,12 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         _suppressSync = true;
         var selection = _session.Optimization.Selection;
         var catalogSelection = _session.Optimization.CatalogSelection;
+        if (catalogSelection is not null && _mergeMap is not null)
+        {
+            catalogSelection = _mergeMap.Normalize(catalogSelection);
+            _session.Optimization.CatalogSelection = catalogSelection;
+        }
+
         foreach (var group in Groups)
         {
             foreach (var item in group.Items)
@@ -525,14 +988,45 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         var appxItems = ItemsOf(OptimizeItemSource.DebloatAppx);
         var optimizeItems = ItemsOf(OptimizeItemSource.DebloatOptimize);
         var defenderItems = ItemsOf(OptimizeItemSource.DebloatDefender);
-        var selection = new DebloatSelection(
-            appxItems.Any(item => item.IsChecked),
-            SelectedGroupKeys(appxItems),
-            optimizeItems.Any(item => item.IsChecked),
-            SelectedGroupKeys(optimizeItems),
-            defenderItems.Any(item => item.IsChecked),
-            SelectedGroupKeys(defenderItems));
-        _session.Optimization.Selection = selection;
+        var previous = _session.Optimization.Selection;
+        DebloatSelection? selection;
+        if (_probeState == AppxProbeState.Completed)
+        {
+            selection = new DebloatSelection(
+                appxItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(appxItems),
+                optimizeItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(optimizeItems),
+                defenderItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(defenderItems));
+        }
+        else if (_probeState == AppxProbeState.Failed)
+        {
+            selection = new DebloatSelection(
+                false,
+                [],
+                optimizeItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(optimizeItems),
+                defenderItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(defenderItems));
+        }
+        else
+        {
+            selection = previous is null
+                ? null
+                : new DebloatSelection(
+                    previous.AppxEnabled,
+                    previous.AppxPackages,
+                    optimizeItems.Any(item => item.IsChecked),
+                    SelectedGroupKeys(optimizeItems),
+                    defenderItems.Any(item => item.IsChecked),
+                    SelectedGroupKeys(defenderItems));
+        }
+
+        if (selection is not null)
+        {
+            _session.Optimization.Selection = selection;
+        }
 
         var catalogSelection = new OptimizeCatalogSelection();
         foreach (var item in ItemsOf(OptimizeItemSource.Catalog))
@@ -563,7 +1057,14 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _session.Optimization.ImmunityEnabled = immunity.IsChecked;
         }
 
-        UpdateSummary(selection, catalogSelection);
+        var summarySelection = selection ?? new DebloatSelection(
+            false,
+            [],
+            optimizeItems.Any(item => item.IsChecked),
+            SelectedGroupKeys(optimizeItems),
+            defenderItems.Any(item => item.IsChecked),
+            SelectedGroupKeys(defenderItems));
+        UpdateSummary(summarySelection, catalogSelection);
     }
 
     private List<OptimizeItemViewModel> ItemsOf(OptimizeItemSource source)
@@ -699,194 +1200,56 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 ?? "-",
             session.ImageOs?.VersionText ?? "-");
 
-    /// <summary>把旧版五段式结构归一化为四个阶段卡片（无法归类的目录组进入“其他”）。</summary>
-    /// <param name="legacy">旧版配置快照。</param>
-    /// <returns>按阶段顺序排列的分组。</returns>
-    /// <summary>把旧版五段配置归一为阶段分组。</summary>
-    /// <param name="legacy">旧版配置。</param>
-    /// <param name="gpoMap">组策略等价映射（用于专家模式展示实际写入目标）；null 表示按清单原样展示。</param>
-    /// <param name="itemOverrides">条目显示覆盖（动作式名称与分节）；null 表示按清单原样展示。</param>
-    public static IReadOnlyList<OptimizeGroupViewModel> NormalizeToGroups(
-        LegacyOptimizeConfig legacy,
-        OptimizeGpoMap? gpoMap = null,
-        IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? itemOverrides = null)
+    private static OptimizeItemViewModel BuildDebloatOptimizeItem(
+        DebloatManifestSet set,
+        string groupName,
+        string category)
     {
-        ArgumentNullException.ThrowIfNull(legacy);
-        var groups = new List<OptimizeGroupViewModel>(5)
+        var registryItems = set.Optimizations.RegistryValues
+            .Where(item => string.Equals(item.Group, groupName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var taskItems = set.Optimizations.ScheduledTasks
+            .Where(task => string.Equals(task.Group, groupName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var badge = registryItems.Count > 0 && taskItems.Count > 0
+            ? $"注册表 {registryItems.Count} · 任务 {taskItems.Count}"
+            : taskItems.Count > 0
+                ? $"任务 {taskItems.Count}"
+                : $"注册表 {registryItems.Count}";
+        var detailLines = new List<string>
         {
-            new(
-                OptimizePhase.Appx,
-                "阶段 1 · AppX 应用清理",
-                "逐应用勾选，取消勾选即保留；框架包、资源包与 protected 名单始终保护，未安装的包自动跳过。",
-                OptimizeGroupSeverity.Normal,
-                string.Empty,
-                isExpanded: true,
-                useToggleTemplate: false),
-            new(
-                OptimizePhase.System,
-                "阶段 2 · 系统优化（注册表与计划任务）",
-                "按分类分节展示；注册表策略与计划任务逐项读回验证，已符合目标状态的项自动跳过（幂等）。",
-                OptimizeGroupSeverity.Normal,
-                string.Empty,
-                isExpanded: false,
-                useToggleTemplate: false,
-                groupByCategory: true),
-            new(
-                OptimizePhase.Defender,
-                "阶段 3 · 安全与服务优化（含 Defender 停用，需重启）",
-                "按分类分节展示；安全隐私与服务优化项逐项读回验证，受篡改保护影响时脚本如实回报。",
-                OptimizeGroupSeverity.Warning,
-                "需重启生效；受篡改保护影响的写入可能被拒绝或还原，脚本会如实回报。",
-                isExpanded: false,
-                useToggleTemplate: false,
-                groupByCategory: true)
+            $"注册表 {registryItems.Count} 项、计划任务 {taskItems.Count} 个（逐项读回验证）"
         };
-
-        AddDebloatAppxItems(groups[0], legacy.Debloat);
-        AddDebloatOptimizeItems(groups[1], legacy.Debloat);
-        AddDefenderItems(groups[2], legacy.Debloat);
-
-        var original = new OptimizeGroupViewModel(
-            OptimizePhase.Original,
-            "阶段 4 · 原创工具",
-            "不内置或下载任何厂商版权素材，不删除任何现有文件。",
-            OptimizeGroupSeverity.Normal,
-            string.Empty,
-            isExpanded: true,
-            useToggleTemplate: true);
-        AddOemItem(original, legacy.Oem);
-        AddImmunityItem(original, legacy.Immunity);
-        if (original.Items.Count > 0)
+        detailLines.AddRange(registryItems
+            .Take(6)
+            .Select(item => $"reg {item.Hive}\\{item.Key}\\{item.Name} = {item.Value}（{item.Type}）"
+                + (string.IsNullOrWhiteSpace(item.Description) ? string.Empty : "｜" + item.Description)));
+        if (registryItems.Count > 6)
         {
-            groups.Add(original);
+            detailLines.Add($"…另 {registryItems.Count - 6} 项注册表");
         }
 
-        OptimizeGroupViewModel? other = null;
-        foreach (var catalog in legacy.Catalogs)
+        detailLines.AddRange(taskItems
+            .Take(4)
+            .Select(task => $"schtasks /Change /TN \"{task.Path}\" /DISABLE"));
+        if (taskItems.Count > 4)
         {
-            var catalogName = catalog.Metadata?.DisplayName ?? catalog.Metadata?.Id ?? "未命名清单";
-            foreach (var catalogGroup in catalog.Groups)
-            {
-                var phase = OptimizePhaseClassifier.Classify(catalog, catalogGroup);
-                var target = phase switch
-                {
-                    OptimizePhase.Appx => groups[0],
-                    OptimizePhase.System => groups[1],
-                    OptimizePhase.Defender => groups[2],
-                    OptimizePhase.Original => groups[3],
-                    _ => other ??= new OptimizeGroupViewModel(
-                        OptimizePhase.Other,
-                        "其他（未能自动归类的优化项）",
-                        "以下目录分组未能按语义自动归入阶段，默认折叠；请展开核对后再决定是否保留。",
-                        OptimizeGroupSeverity.Normal,
-                        string.Empty,
-                        isExpanded: false,
-                        useToggleTemplate: false)
-                };
-                AddCatalogGroupItems(target, catalog, catalogGroup, catalogName, legacy.ImageOs, gpoMap, itemOverrides);
-            }
+            detailLines.Add($"…另 {taskItems.Count - 4} 个计划任务");
         }
 
-        if (other is not null)
-        {
-            groups.Add(other);
-        }
-
-        return groups;
-    }
-
-    private static void AddDebloatAppxItems(OptimizeGroupViewModel group, DebloatManifestSet set)
-    {
-        foreach (var groupName in DebloatCatalog.AppxGroups(set))
-        {
-            foreach (var package in set.AppxSelection.Packages)
-            {
-                if (package.Remove != true
-                    || !string.Equals(package.Group, groupName, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var displayName = string.IsNullOrWhiteSpace(package.DisplayName)
-                    ? package.Name
-                    : package.DisplayName;
-                var detail = string.Join(
-                    "\n",
-                    new[]
-                    {
-                        "程序包：" + package.Name,
-                        "分组：" + groupName,
-                        package.Note is null ? null : "备注：" + package.Note.Trim(),
-                        "移除方式：卸载当前用户与所有用户的已安装包，并移除系统预配（Remove-AppxPackage -AllUsers / Remove-AppxProvisionedPackage）。",
-                        "保护：protected 名单、框架包、资源包与 NonRemovable 包始终不触碰；未安装且无预配时自动跳过。",
-                        "还原：AppX 卸载不可撤销，需要时从 Microsoft Store 重新安装。"
-                    }.Where(line => !string.IsNullOrEmpty(line)));
-                group.AddItem(new OptimizeItemViewModel(
-                    "appx:" + package.Name,
-                    displayName!,
-                    "AppX · " + groupName,
-                    "清单 confirmed-remove 的预装应用；取消勾选即保留。",
-                    "移除",
-                    1,
-                    OptimizeItemSource.DebloatAppx,
-                    package.Name,
-                    isCombo: false,
-                    detail,
-                    impact: "卸载后该应用不可用，新建账户也不再预装；需要时从 Microsoft Store 重新安装。"));
-            }
-        }
-    }
-
-    private static void AddDebloatOptimizeItems(OptimizeGroupViewModel group, DebloatManifestSet set)
-    {
-        foreach (var groupName in DebloatCatalog.OptimizeGroups(set))
-        {
-            var registryItems = set.Optimizations.RegistryValues
-                .Where(item => string.Equals(item.Group, groupName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            var taskItems = set.Optimizations.ScheduledTasks
-                .Where(task => string.Equals(task.Group, groupName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            var badge = registryItems.Count > 0 && taskItems.Count > 0
-                ? $"注册表 {registryItems.Count} · 任务 {taskItems.Count}"
-                : taskItems.Count > 0
-                    ? $"任务 {taskItems.Count}"
-                    : $"注册表 {registryItems.Count}";
-            var detailLines = new List<string>
-            {
-                $"注册表 {registryItems.Count} 项、计划任务 {taskItems.Count} 个（逐项读回验证）"
-            };
-            detailLines.AddRange(registryItems
-                .Take(6)
-                .Select(item => $"reg {item.Hive}\\{item.Key}\\{item.Name} = {item.Value}（{item.Type}）"
-                    + (string.IsNullOrWhiteSpace(item.Description) ? string.Empty : "｜" + item.Description)));
-            if (registryItems.Count > 6)
-            {
-                detailLines.Add($"…另 {registryItems.Count - 6} 项注册表");
-            }
-
-            detailLines.AddRange(taskItems
-                .Take(4)
-                .Select(task => $"schtasks /Change /TN \"{task.Path}\" /DISABLE"));
-            if (taskItems.Count > 4)
-            {
-                detailLines.Add($"…另 {taskItems.Count - 4} 个计划任务");
-            }
-
-            group.AddItem(new OptimizeItemViewModel(
-                "optimize:" + groupName,
-                "关闭" + groupName,
-                "注册表与计划任务",
-                $"注册表 {registryItems.Count} 项、计划任务 {taskItems.Count} 个；逐项读回验证后执行。",
-                badge,
-                registryItems.Count + taskItems.Count,
-                OptimizeItemSource.DebloatOptimize,
-                groupName,
-                isCombo: false,
-                string.Join("\n", detailLines),
-                section: "基础优化（注册表与计划任务）",
-                impact: DebloatGroupImpact(groupName)));
-        }
+        return new OptimizeItemViewModel(
+            "optimize:" + groupName,
+            "关闭" + groupName,
+            category,
+            $"注册表 {registryItems.Count} 项、计划任务 {taskItems.Count} 个；逐项读回验证后执行。",
+            badge,
+            registryItems.Count + taskItems.Count,
+            OptimizeItemSource.DebloatOptimize,
+            groupName,
+            isCombo: false,
+            string.Join("\n", detailLines),
+            section: category,
+            impact: DebloatGroupImpact(groupName));
     }
 
     private static readonly Dictionary<string, string> DebloatGroupImpacts = new(StringComparer.Ordinal)
@@ -902,15 +1265,53 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             ? text
             : "执行后「" + groupName + "」相关的注册表与计划任务将被修改；可随时取消勾选并按专家明细恢复。";
 
-    private static void AddDefenderItems(OptimizeGroupViewModel group, DebloatManifestSet set)
+    private static OptimizeItemViewModel BuildDefenderItem(
+        DebloatManifestSet set,
+        string groupKey,
+        string category)
     {
-        const string Section = "Defender 停用";
         var defender = set.Optimizations.DefenderPolicy;
+        if (string.Equals(groupKey, DebloatCatalog.DefenderPoliciesGroup, StringComparison.Ordinal))
+        {
+            return new OptimizeItemViewModel(
+                "defender:" + DebloatCatalog.DefenderPoliciesGroup,
+                "关闭 Defender 防护策略",
+                category,
+                "写入禁用 Defender 的策略注册表值；需要重启生效。",
+                $"策略 {defender?.Policies.Count ?? 0} 项",
+                defender?.Policies.Count ?? 0,
+                OptimizeItemSource.DebloatDefender,
+                DebloatCatalog.DefenderPoliciesGroup,
+                isCombo: false,
+                BuildPolicyDetail(
+                    defender?.Policies ?? [],
+                    $"策略 {defender?.Policies.Count ?? 0} 项"),
+                section: category,
+                impact: "Defender 防病毒与实时保护被策略停用；系统将处于无实时防护状态，改回策略可恢复（需重启）。");
+        }
+
+        if (string.Equals(groupKey, DebloatCatalog.DefenderServicesGroup, StringComparison.Ordinal))
+        {
+            return new OptimizeItemViewModel(
+                "defender:" + DebloatCatalog.DefenderServicesGroup,
+                "禁用 Defender 服务",
+                category,
+                "将相关服务启动类型改为禁用；需要重启生效。",
+                $"服务 {defender?.Services.Count ?? 0} 个",
+                defender?.Services.Count ?? 0,
+                OptimizeItemSource.DebloatDefender,
+                DebloatCatalog.DefenderServicesGroup,
+                isCombo: false,
+                BuildServiceDetail(defender?.Services ?? []),
+                section: category,
+                impact: "Defender 相关后台服务不再自动启动；实时防护随之停止，需重启生效、手动恢复启动类型。");
+        }
+
         var tamper = defender?.TamperProtection;
-        group.AddItem(new OptimizeItemViewModel(
+        return new OptimizeItemViewModel(
             "defender:" + DebloatCatalog.DefenderTamperGroup,
             "关闭篡改保护",
-            "Defender 策略",
+            category,
             tamper?.Note ?? "尝试写入篡改保护相关注册表；受保护时脚本如实回报退出码。",
             tamper is null ? "未配置" : "策略 1 项",
             tamper is null ? 0 : 1,
@@ -918,49 +1319,15 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             DebloatCatalog.DefenderTamperGroup,
             isCombo: false,
             tamper is null ? string.Empty : $"reg {tamper.Hive}\\{tamper.Key}\\{tamper.Name} = {tamper.Value}",
-            section: Section,
-            impact: "Defender 的自我保护被关闭，后续停用策略更易写入；防护本身尚未改变，需配合其余两项，重启后生效。"));
-        group.AddItem(new OptimizeItemViewModel(
-            "defender:" + DebloatCatalog.DefenderPoliciesGroup,
-            "关闭 Defender 防护策略",
-            "Defender 策略",
-            "写入禁用 Defender 的策略注册表值；需要重启生效。",
-            $"策略 {defender?.Policies.Count ?? 0} 项",
-            defender?.Policies.Count ?? 0,
-            OptimizeItemSource.DebloatDefender,
-            DebloatCatalog.DefenderPoliciesGroup,
-            isCombo: false,
-            BuildPolicyDetail(
-                defender?.Policies ?? [],
-                $"策略 {defender?.Policies.Count ?? 0} 项"),
-            section: Section,
-            impact: "Defender 防病毒与实时保护被策略停用；系统将处于无实时防护状态，改回策略可恢复（需重启）。"));
-        group.AddItem(new OptimizeItemViewModel(
-            "defender:" + DebloatCatalog.DefenderServicesGroup,
-            "禁用 Defender 服务",
-            "Defender 服务",
-            "将相关服务启动类型改为禁用；需要重启生效。",
-            $"服务 {defender?.Services.Count ?? 0} 个",
-            defender?.Services.Count ?? 0,
-            OptimizeItemSource.DebloatDefender,
-            DebloatCatalog.DefenderServicesGroup,
-            isCombo: false,
-            BuildServiceDetail(defender?.Services ?? []),
-            section: Section,
-            impact: "Defender 相关后台服务不再自动启动；实时防护随之停止，需重启生效、手动恢复启动类型。"));
+            section: category,
+            impact: "Defender 的自我保护被关闭，后续停用策略更易写入；防护本身尚未改变，需配合其余两项，重启后生效。");
     }
 
-    private static void AddOemItem(OptimizeGroupViewModel group, OemBrandManifest? manifest)
-    {
-        if (manifest is null)
-        {
-            return;
-        }
-
-        group.AddItem(new OptimizeItemViewModel(
+    private static OptimizeItemViewModel BuildOemItem(OemBrandManifest manifest, string category)
+        => new(
             "oem:oeminformation",
             "电脑品牌厂商自动注入（OEMInformation）",
-            "原创工具",
+            category,
             "首次登录时识别主板厂商，自动写入品牌信息（OEMInformation）；可放入自备品牌位图 assets\\oem\\<品牌>\\logo.bmp。",
             $"品牌 {manifest.Brands.Count} 个",
             manifest.Brands.Count,
@@ -969,20 +1336,14 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             isCombo: false,
             string.Join("\n", manifest.Brands.Take(8).Select(brand => "匹配厂商 → " + brand.Manufacturer))
                 + (manifest.Brands.Count > 8 ? $"\n…另 {manifest.Brands.Count - 8} 个品牌" : string.Empty),
-            impact: "仅在“关于”页写入 OEM 品牌与支持信息；不改任何系统文件，取消勾选即不写入。"));
-    }
+            section: category,
+            impact: "仅在“关于”页写入 OEM 品牌与支持信息；不改任何系统文件，取消勾选即不写入。");
 
-    private static void AddImmunityItem(OptimizeGroupViewModel group, ImmunityCatalog? catalog)
-    {
-        if (catalog is null)
-        {
-            return;
-        }
-
-        group.AddItem(new OptimizeItemViewModel(
+    private static OptimizeItemViewModel BuildImmunityItem(ImmunityCatalog catalog, string category)
+        => new(
             "immunity:placeholder",
             "流氓软件免疫（占位阻断）",
-            "原创工具",
+            category,
             "在常见安装路径预建只读隐藏占位项阻断推广内容落地；不删除任何现有文件。",
             $"路径 {catalog.PathCount} 个",
             catalog.PathCount,
@@ -991,8 +1352,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             isCombo: false,
             string.Join("\n", catalog.Entries.Take(8).Select(entry => "占位族：" + entry.Name))
                 + (catalog.Entries.Count > 8 ? $"\n…另 {catalog.Entries.Count - 8} 个占位族" : string.Empty),
-            impact: "预建只读占位路径干扰捆绑推广落地；不删除现有文件，逐项删除占位即可还原。"));
-    }
+            section: category,
+            impact: "预建只读占位路径干扰捆绑推广落地；不删除现有文件，逐项删除占位即可还原。");
 
     private static string BuildPolicyDetail(List<DebloatRegistryItem> policies, string badge)
     {
@@ -1024,117 +1385,98 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         return string.Join("\n", lines);
     }
 
-    /// <summary>把清单显示名缩短为分类小节用的来源名（去括注、去“系统优化”等修饰）。</summary>
-    private static string ShortSourceName(string catalogName)
-    {
-        var name = catalogName.Trim();
-        var paren = name.IndexOfAny(['（', '(']);
-        if (paren > 0)
-        {
-            name = name[..paren].Trim();
-        }
-
-        var space = name.IndexOf(' ');
-        if (space > 0)
-        {
-            name = name[..space].Trim();
-        }
-
-        return name.EndsWith("系统优化", StringComparison.Ordinal) && name.Length > 4
-            ? name[..^4].Trim()
-            : name;
-    }
-
-    private static void AddCatalogGroupItems(
-        OptimizeGroupViewModel target,
-        OptimizeCatalog catalog,
-        OptimizeGroup catalogGroup,
-        string catalogName,
-        ImageOsInfo? imageOs,
+    private static OptimizeItemViewModel BuildCatalogItem(
+        OptimizeItem item,
+        string category,
         OptimizeGpoMap? gpoMap,
         IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? itemOverrides)
     {
-        var groupName = catalogGroup.Name ?? catalogGroup.Id ?? "未命名分组";
-        var defaultSection = ShortSourceName(catalogName) + " · " + groupName;
-        foreach (var item in catalogGroup.Items)
+        var displayName = CleanDisplayName(item.Name ?? item.Id ?? "未命名条目");
+        var impact = string.Empty;
+        if (item.Id is not null
+            && itemOverrides is not null
+            && itemOverrides.TryGetValue(item.Id, out var itemOverride))
         {
-            if (OptimizeConditionEvaluator.Evaluate(item.Condition, imageOs)
-                == OptimizeApplicability.DoesNotApply)
+            if (!string.IsNullOrWhiteSpace(itemOverride.DisplayName))
             {
-                continue;
+                displayName = CleanDisplayName(itemOverride.DisplayName!);
             }
 
-            var displayName = item.Name ?? item.Id ?? "未命名条目";
-            var category = catalogName + " · " + groupName;
-            var section = defaultSection;
-            var impact = string.Empty;
-            if (item.Id is not null
-                && itemOverrides is not null
-                && itemOverrides.TryGetValue(item.Id, out var itemOverride))
-            {
-                if (!string.IsNullOrWhiteSpace(itemOverride.DisplayName))
-                {
-                    displayName = itemOverride.DisplayName;
-                }
+            impact = itemOverride.Impact ?? string.Empty;
+        }
 
-                if (!string.IsNullOrWhiteSpace(itemOverride.Section))
-                {
-                    section = ShortSourceName(catalogName) + " · " + itemOverride.Section;
-                    category = section;
-                }
-
-                impact = itemOverride.Impact ?? string.Empty;
-            }
-
-            var isCombo = string.Equals(item.Kind, "combo", StringComparison.Ordinal);
-            var description = string.Join(
-                "\n",
-                new[] { item.Warning is null ? null : "警告：" + item.Warning.Trim(),
-                        item.Note is null ? null : "备注：" + item.Note.Trim() }
-                    .Where(line => !string.IsNullOrEmpty(line)));
-            var mapped = isCombo
-                ? gpoMap is not null
-                    && item.Options.Any(option => option.Operations.Count > 0
-                        && gpoMap.Resolve(option.Operations).AppliedEntries.Count > 0)
-                : gpoMap?.Resolve(item.Operations).AppliedEntries.Count > 0;
-            var badge = isCombo
-                ? mapped ? $"组合 {item.Options.Count} 选项 · 含组策略" : $"组合 {item.Options.Count} 选项"
-                : mapped ? $"{item.Operations.Count} 项操作 · 含组策略" : $"{item.Operations.Count} 项操作";
-            var vm = new OptimizeItemViewModel(
-                item.Id ?? string.Empty,
-                displayName,
-                category,
-                description,
-                badge,
-                isCombo ? item.Options.Count : item.Operations.Count,
-                OptimizeItemSource.Catalog,
-                groupKey: null,
-                isCombo,
-                isCombo
-                    ? "组合项：请在下拉框中选择目标状态；默认“不修改”。"
-                    : BuildOperationsDetail(item.Operations, gpoMap),
-                section: section,
-                impact: impact);
-            if (isCombo)
+        var isCombo = string.Equals(item.Kind, "combo", StringComparison.Ordinal);
+        var description = string.Join(
+            "\n",
+            new[] { item.Warning is null ? null : "警告：" + item.Warning.Trim(),
+                    item.Note is null ? null : "备注：" + item.Note.Trim() }
+                .Where(line => !string.IsNullOrEmpty(line)));
+        var mapped = isCombo
+            ? gpoMap is not null
+                && item.Options.Any(option => option.Operations.Count > 0
+                    && gpoMap.Resolve(option.Operations).AppliedEntries.Count > 0)
+            : gpoMap?.Resolve(item.Operations).AppliedEntries.Count > 0;
+        var badge = isCombo
+            ? mapped ? $"组合 {item.Options.Count} 选项 · 含组策略" : $"组合 {item.Options.Count} 选项"
+            : mapped ? $"{item.Operations.Count} 项操作 · 含组策略" : $"{item.Operations.Count} 项操作";
+        var vm = new OptimizeItemViewModel(
+            item.Id ?? string.Empty,
+            displayName,
+            category,
+            description,
+            badge,
+            isCombo ? item.Options.Count : item.Operations.Count,
+            OptimizeItemSource.Catalog,
+            groupKey: null,
+            isCombo,
+            isCombo
+                ? "组合项：请在下拉框中选择目标状态；默认“不修改”。"
+                : BuildOperationsDetail(item.Operations, gpoMap),
+            section: category,
+            impact: impact);
+        if (isCombo)
+        {
+            vm.Options.Add(new OptimizeItemOptionViewModel(
+                null,
+                "不修改",
+                "保留系统当前值，不写入任何内容。"));
+            foreach (var option in item.Options)
             {
                 vm.Options.Add(new OptimizeItemOptionViewModel(
-                    null,
-                    "不修改",
-                    "保留系统当前值，不写入任何内容。"));
-                foreach (var option in item.Options)
-                {
-                    vm.Options.Add(new OptimizeItemOptionViewModel(
-                        option.Id,
-                        option.Name ?? option.Id ?? "未命名选项",
-                        BuildOperationsDetail(option.Operations, gpoMap)));
-                }
-
-                vm.SelectedOption = vm.Options[0];
+                    option.Id,
+                    CleanDisplayName(option.Name ?? option.Id ?? "未命名选项"),
+                    BuildOperationsDetail(option.Operations, gpoMap)));
             }
 
-            target.AddItem(vm);
+            vm.SelectedOption = vm.Options[0];
         }
+
+        return vm;
     }
+
+    /// <summary>去掉条目名称末尾的作者署名（“（by xxx）”），只保留动作式名称。</summary>
+    /// <param name="value">原始名称。</param>
+    /// <returns>清理后的名称。</returns>
+    public static string CleanDisplayName(string value)
+    {
+        var original = value.Trim();
+        var result = original;
+        while (true)
+        {
+            var match = ByAuthorSuffixRegex().Match(result);
+            if (!match.Success)
+            {
+                break;
+            }
+
+            result = result[..match.Index].TrimEnd();
+        }
+
+        return result.Length == 0 ? original : result;
+    }
+
+    [GeneratedRegex(@"\s*[（(]\s*by\s+[^）)]*[）)]\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex ByAuthorSuffixRegex();
 
     private const int MaxDetailedOperations = 8;
 
@@ -1271,58 +1613,6 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     };
 }
 
-/// <summary>按清单来源与分组语义把目录条目归入阶段；未知分组按名称归入防御或系统优化。</summary>
-internal static class OptimizePhaseClassifier
-{
-    /// <summary>判定目录分组应归入的阶段。</summary>
-    /// <param name="catalog">分组所属清单。</param>
-    /// <param name="group">目录分组。</param>
-    /// <returns>阶段。</returns>
-    public static OptimizePhase Classify(OptimizeCatalog catalog, OptimizeGroup group)
-    {
-        var catalogId = catalog.Metadata?.Id;
-        var groupId = group.Id;
-        if (string.Equals(catalogId, "dismpp-system-optimization", StringComparison.Ordinal))
-        {
-            return groupId switch
-            {
-                "g03" or "g17" => OptimizePhase.Defender,
-                _ => OptimizePhase.System
-            };
-        }
-
-        if (string.Equals(catalogId, "win11-easy-optimize", StringComparison.Ordinal))
-        {
-            return groupId is "we-g2" or "we-g7"
-                ? OptimizePhase.Defender
-                : OptimizePhase.System;
-        }
-
-        if (string.Equals(catalogId, "xiaoyuer-optimize", StringComparison.Ordinal))
-        {
-            return groupId == "xy-g1"
-                ? OptimizePhase.Defender
-                : OptimizePhase.System;
-        }
-
-        var name = group.Name ?? string.Empty;
-        if (name.Contains("其他", StringComparison.Ordinal) || name.Contains("杂项", StringComparison.Ordinal))
-        {
-            return OptimizePhase.Other;
-        }
-
-        // 阶段 1 只收纳 debloat 清单的 AppX 包，目录分组一律归入系统优化或“其他”。
-        if (name.Contains("Defender", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("安全", StringComparison.Ordinal)
-            || name.Contains("服务", StringComparison.Ordinal))
-        {
-            return OptimizePhase.Defender;
-        }
-
-        return OptimizePhase.System;
-    }
-}
-
 /// <summary>阶段卡片显示模型：一个阶段（或其他分组）与其中的可勾选条目。</summary>
 public sealed partial class OptimizeGroupViewModel : ObservableObject
 {
@@ -1452,6 +1742,22 @@ public sealed partial class OptimizeGroupViewModel : ObservableObject
         }
 
         section.AddItem(item);
+    }
+
+    /// <summary>清空分组内的全部条目与分类小节（重新探测或重建条目时使用）。</summary>
+    public void ClearItems()
+    {
+        foreach (var item in Items)
+        {
+            item.SelectionChanged = null;
+        }
+
+        _bulkUpdating = true;
+        Items.Clear();
+        VisibleItems.Clear();
+        Sections.Clear();
+        _bulkUpdating = false;
+        RefreshState();
     }
 
     /// <summary>批量设置复选项（组合项保持不变）。</summary>

@@ -175,7 +175,7 @@ public static class DebloatScriptBuilder
                 throw new InvalidOperationException(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"AppX batch '{stepId}' cannot fit into one encoded command."));
+                        $"AppX batch '{stepId}' cannot fit into one encoded command (length {EncodeCommand(script).Length}, script {script.Length})."));
             }
 
             phases.Add(new DebloatPhaseScript(stepId, script, dryRun, RebootRequired: false));
@@ -191,10 +191,15 @@ public static class DebloatScriptBuilder
         bool dryRun,
         bool viaSystemTask)
     {
+        var allTargets = selection.Packages
+            .Where(static package => package.Remove == true)
+            .Select(static package => package.Name!)
+            .ToArray();
         var payload = new
         {
             dryRun,
             targets = targets.ToArray(),
+            allTargets,
             protectedNames = selection.Protected.ToArray()
         };
         if (!viaSystemTask)
@@ -207,6 +212,7 @@ public static class DebloatScriptBuilder
         {
             dryRun,
             targets = targets.ToArray(),
+            allTargets,
             protectedNames = selection.Protected.ToArray(),
             resultPath = LogDirectory + @"\" + stepId + "-result.json"
         };
@@ -214,7 +220,7 @@ public static class DebloatScriptBuilder
             stepId,
             innerPayload,
             AppxBody,
-            "$details = [pscustomobject]@{ via = $via; remaining = @($innerResult.details.remaining); remainingProvisioned = @($innerResult.details.remainingProvisioned) }",
+            "$details = [pscustomobject]@{ via = $via; remaining = @($innerResult.details.remaining); remainingProvisioned = @($innerResult.details.remainingProvisioned); remainingDependencies = @($innerResult.details.remainingDependencies) }",
             480);
     }
 
@@ -698,64 +704,65 @@ public static class DebloatScriptBuilder
         """;
 
     private const string AppxBody = """
-        $installed = @(Get-AppxPackage -AllUsers)
-        $provisioned = @(Get-AppxProvisionedPackage -Online)
-        foreach ($name in @($data.targets)) {
-            if (@($data.protectedNames) -contains $name) {
-                Add-Skip $name 'protected'
-                continue
-            }
-            $instances = @($installed | Where-Object { $_.Name -eq $name })
-            $provItems = @($provisioned | Where-Object { $_.DisplayName -eq $name })
-            if ($instances.Count -eq 0 -and $provItems.Count -eq 0) {
-                Add-Skip $name 'not-installed'
-                continue
-            }
-            $removable = @($instances | Where-Object { -not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.NonRemovable })
-            $guarded = @($instances | Where-Object { $_.IsFramework -or $_.IsResourcePackage -or $_.NonRemovable })
-            foreach ($pkg in $guarded) {
-                Add-Skip ($name + ' (' + $pkg.PackageFullName + ')') 'protected-package-kind'
-            }
-            if ($dryRun) {
-                foreach ($pkg in $removable) {
-                    Add-Change $name $pkg.PackageFullName 'absent' 'remove-appx'
-                }
-                foreach ($p in $provItems) {
-                    Add-Change $name $p.PackageName 'absent' 'remove-provisioned'
-                }
-                continue
-            }
-            foreach ($pkg in $removable) {
-                try {
-                    Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
-                    Add-Change $name $pkg.PackageFullName 'absent' 'remove-appx'
-                }
-                catch {
-                    Add-Skip ($name + ' (' + $pkg.PackageFullName + ')') ('remove-appx-failed: ' + $_.Exception.Message)
-                }
-            }
-            foreach ($p in $provItems) {
-                try {
-                    Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -ErrorAction Stop | Out-Null
-                    Add-Change $name $p.PackageName 'absent' 'remove-provisioned'
-                }
-                catch {
-                    Add-Skip ($name + ' (provisioned)') ('remove-provisioned-failed: ' + $_.Exception.Message)
-                }
-            }
+        $inst=@(Get-AppxPackage -AllUsers); $prov=@(Get-AppxProvisionedPackage -Online)
+        $all=@($data.allTargets); if($all.Count -eq 0){$all=@($data.targets)}
+        $tSet=@{}; foreach($t in $all){$tSet["$t"]=$true}
+        $pSet=@{}; foreach($n in @($data.protectedNames)){$pSet["$n"]=$true}
+        $by=@{}; foreach($p in $inst){$k="$($p.Name)"; if(-not $by.ContainsKey($k)){$by[$k]=@()}; $by[$k]+=$p}
+        function Dep-Names($p){@($p.Dependencies | Where-Object {$null -ne $_ -and $_.Name} | ForEach-Object {"$($_.Name)"})}
+        $kept=@{}
+        foreach($p in $inst){
+         if($tSet.ContainsKey("$($p.Name)")){continue}
+         $q=@(); foreach($d in (Dep-Names $p)){$q+=$d}
+         for($i=0;$i -lt $q.Count;$i++){
+          $c=$q[$i]; if($kept.ContainsKey($c)){continue}; $kept[$c]=$true
+          if($by.ContainsKey($c)){foreach($x in @($by[$c])){foreach($dd in (Dep-Names $x)){if(-not $kept.ContainsKey($dd)){$q+=$dd}}}}
+         }
         }
-        if ($dryRun) {
-            $details = [pscustomobject]@{ remaining = @(); remainingProvisioned = @() }
+        $deps=@(); $dSet=@{}
+        foreach($t in $all){
+         if(-not $by.ContainsKey("$t")){continue}
+         foreach($p in @($by["$t"])){foreach($d in (Dep-Names $p)){
+          if($dSet.ContainsKey($d) -or $tSet.ContainsKey($d) -or $pSet.ContainsKey($d) -or $kept.ContainsKey($d)){continue}
+          $dSet[$d]=$true; $deps+=$d
+         }}
         }
-        else {
-            $remaining = @(Get-AppxPackage -AllUsers | Where-Object { @($data.targets) -contains $_.Name -and -not $_.NonRemovable })
-            $remainingProv = @(Get-AppxProvisionedPackage -Online | Where-Object { @($data.targets) -contains $_.DisplayName })
-            $remainingNames = @($remaining | ForEach-Object { $_.Name })
-            $remainingProvNames = @($remainingProv | ForEach-Object { $_.DisplayName })
-            $details = [pscustomobject]@{ remaining = @($remainingNames); remainingProvisioned = @($remainingProvNames) }
-            if ($remainingNames.Count -gt 0 -or $remainingProvNames.Count -gt 0) {
-                $verified = $false
-            }
+        function Invoke-AppxRemoval($name,$instances,$provItems,$guardReason,$tag,$ptag){
+         $rem=@($instances | Where-Object {-not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.NonRemovable})
+         foreach($pkg in @($instances | Where-Object {$_.IsFramework -or $_.IsResourcePackage -or $_.NonRemovable})){Add-Skip ($name + ' (' + $pkg.PackageFullName + ')') $guardReason}
+         if($dryRun){
+          foreach($pkg in $rem){Add-Change $name $pkg.PackageFullName 'absent' $tag}
+          foreach($p in $provItems){Add-Change $name $p.PackageName 'absent' $ptag}
+          return
+         }
+         foreach($pkg in $rem){
+          try{Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop; Add-Change $name $pkg.PackageFullName 'absent' $tag}
+          catch{Add-Skip ($name + ' (' + $pkg.PackageFullName + ')') ($tag + '-failed: ' + $_.Exception.Message)}
+         }
+         foreach($p in $provItems){
+          try{Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -ErrorAction Stop | Out-Null; Add-Change $name $p.PackageName 'absent' $ptag}
+          catch{Add-Skip ($name + ' (provisioned)') ($ptag + '-failed: ' + $_.Exception.Message)}
+         }
+        }
+        foreach($name in @($data.targets)){
+         if($pSet.ContainsKey("$name")){Add-Skip $name 'protected'; continue}
+         $ins=@($by["$name"]); $pv=@($prov | Where-Object {$_.DisplayName -eq $name})
+         if($ins.Count -eq 0 -and $pv.Count -eq 0){Add-Skip $name 'not-installed'; continue}
+         Invoke-AppxRemoval $name $ins $pv 'protected-package-kind' 'remove-appx' 'remove-provisioned'
+        }
+        foreach($dep in $deps){
+         if($pSet.ContainsKey("$dep")){Add-Skip $dep 'dependency-protected'; continue}
+         $ins=@($by["$dep"]); $pv=@($prov | Where-Object {$_.DisplayName -eq $dep})
+         if($ins.Count -eq 0 -and $pv.Count -eq 0){continue}
+         Invoke-AppxRemoval $dep $ins $pv 'dependency-protected-package-kind' 'remove-appx-dependency' 'remove-provisioned-dependency'
+        }
+        if($dryRun){$details=[pscustomobject]@{remaining=@();remainingProvisioned=@();remainingDependencies=@()}}
+        else{
+         $rn=@(Get-AppxPackage -AllUsers | Where-Object {$tSet.ContainsKey("$($_.Name)") -and -not $_.NonRemovable} | ForEach-Object {$_.Name})
+         $rp=@(Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -in @($data.targets)} | ForEach-Object {$_.DisplayName})
+         $rd=@(Get-AppxPackage -AllUsers | Where-Object {$deps -contains "$($_.Name)" -and -not $_.NonRemovable} | ForEach-Object {$_.Name})
+         $details=[pscustomobject]@{remaining=@($rn);remainingProvisioned=@($rp);remainingDependencies=@($rd)}
+         if($rn.Count -gt 0 -or $rp.Count -gt 0 -or $rd.Count -gt 0){$verified=$false}
         }
         """;
 
