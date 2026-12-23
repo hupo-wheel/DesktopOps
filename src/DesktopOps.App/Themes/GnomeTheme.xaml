@@ -296,6 +296,20 @@
             <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="{ThemeResource Md3.Color.OnError}" />
 
+            <!-- MD3 浮层（对话框/浮出/菜单/提示/建议列表）：SurfaceContainerHigh 容器 + OutlineVariant 细描边 -->
+            <SolidColorBrush x:Key="ContentDialogBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ContentDialogBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ContentDialogSeparatorBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+
             <!-- MD3 填充式文本字段：仅保留底部指示线（常态 1px、聚焦 2px） -->
             <Thickness x:Key="TextControlBorderThemeThickness">0,0,0,1</Thickness>
             <Thickness x:Key="TextControlBorderThemeThicknessFocused">0,0,0,2</Thickness>
@@ -625,6 +639,20 @@
             <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.ErrorContainer}" />
             <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="{ThemeResource Md3.Color.OnError}" />
+
+            <!-- MD3 浮层（对话框/浮出/菜单/提示/建议列表）：SurfaceContainerHigh 容器 + OutlineVariant 细描边 -->
+            <SolidColorBrush x:Key="ContentDialogBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ContentDialogBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ContentDialogSeparatorBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ToolTipBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ToolTipBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="AutoSuggestBoxSuggestionsListBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
             <!-- MD3 填充式文本字段：仅保留底部指示线（常态 1px、聚焦 2px） -->
             <Thickness x:Key="TextControlBorderThemeThickness">0,0,0,1</Thickness>

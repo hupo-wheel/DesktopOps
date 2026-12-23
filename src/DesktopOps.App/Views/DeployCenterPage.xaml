@@ -113,7 +113,7 @@
                             Orientation="Horizontal"
                             Spacing="{StaticResource Md3.Spacing.Md}"
                             Visibility="{x:Bind PeViewModel.LoopProgressVisibility, Mode=OneWay}">
-                            <ProgressRing
+                            <controls:GnomeSpinner
                                 Width="20"
                                 Height="20"
                                 IsActive="True" />

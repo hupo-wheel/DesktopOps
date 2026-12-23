@@ -1,7 +1,8 @@
 <Page
     x:Class="DesktopOps.App.Views.DeployTargetStepPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls">
     <Grid Padding="0,0,0,24" RowSpacing="{StaticResource Md3.Spacing.Lg}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -64,7 +65,7 @@
                                 VerticalAlignment="Center"
                                 Orientation="Horizontal"
                                 Spacing="{StaticResource Md3.Spacing.Sm}">
-                                <ProgressRing
+                                <controls:GnomeSpinner
                                     Width="20"
                                     Height="20"
                                     IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
