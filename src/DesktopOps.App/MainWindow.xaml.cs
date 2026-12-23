@@ -1,5 +1,6 @@
 using System.Globalization;
 using DesktopOps.App.Controls;
+using DesktopOps.App.Services;
 using DesktopOps.App.Views;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -27,6 +28,8 @@ public sealed partial class MainWindow : Window
     private const double CompactSidebarWidth = 64;
     private const int OemCommaKey = 188;
     private const int OemQuestionKey = 191;
+    private const double PageSlideDistance = 16;
+    private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "logs", "appearance"];
 
     private readonly Dictionary<string, Button> _navButtons = new();
     private readonly (Button Button, TextBlock Label)[] _navItems;
@@ -34,6 +37,7 @@ public sealed partial class MainWindow : Window
     private bool _narrowWindow;
     private bool _sidebarCollapsed;
     private bool _compactSidebar;
+    private bool _slideForward = true;
 
     /// <summary>
     /// 初始化主窗口、启用自绘标题栏并进入执行页。
@@ -223,28 +227,49 @@ public sealed partial class MainWindow : Window
     private void OnFrameNavigated(object sender, NavigationEventArgs e)
     {
         UpdateNavSelection(e.SourcePageType);
-        PlayContentFade();
+        PlayContentFade(_slideForward);
+        _slideForward = true;
     }
 
-    private void PlayContentFade()
+    private void PlayContentFade(bool forward)
     {
         if (ContentFrame.Content is not UIElement content)
         {
             return;
         }
 
+        if (!MotionPreferences.AnimationsEnabled)
+        {
+            content.Opacity = 1;
+            content.RenderTransform = null;
+            return;
+        }
+
+        var offset = forward ? PageSlideDistance : -PageSlideDistance;
+        var translate = new TranslateTransform { X = offset };
+        content.RenderTransform = translate;
         content.Opacity = 0;
-        var animation = new DoubleAnimation
+        var storyboard = new Storyboard();
+        var fade = new DoubleAnimation
         {
             From = 0,
             To = 1,
             Duration = new Duration(TimeSpan.FromMilliseconds(180)),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
-        Storyboard.SetTarget(animation, content);
-        Storyboard.SetTargetProperty(animation, "Opacity");
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(animation);
+        Storyboard.SetTarget(fade, content);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        var slide = new DoubleAnimation
+        {
+            From = offset,
+            To = 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(180)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(slide, translate);
+        Storyboard.SetTargetProperty(slide, "X");
+        storyboard.Children.Add(fade);
+        storyboard.Children.Add(slide);
         storyboard.Begin();
     }
 
@@ -289,9 +314,21 @@ public sealed partial class MainWindow : Window
 
         if (pageType is not null && ContentFrame.CurrentSourcePageType != pageType)
         {
+            var currentTag = CurrentNavTag(ContentFrame.CurrentSourcePageType);
+            _slideForward = Array.IndexOf(NavOrder, tag) >= Array.IndexOf(NavOrder, currentTag);
             ContentFrame.Navigate(pageType);
         }
     }
+
+    private static string? CurrentNavTag(Type? pageType) => pageType switch
+    {
+        _ when pageType == typeof(ExecutionPage) => "execution",
+        _ when pageType == typeof(WizardPage) => "wizard",
+        _ when pageType == typeof(DeployCenterPage) => "deploycenter",
+        _ when pageType == typeof(LogsPage) => "logs",
+        _ when pageType == typeof(AppearancePage) => "appearance",
+        _ => null
+    };
 
     private void UpdateNavSelection(Type pageType)
     {

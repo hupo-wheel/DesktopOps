@@ -273,8 +273,11 @@
             Background="{ThemeResource Gnome.SwitcherSelectedBrush}"
             Visibility="Collapsed" />
 
-        <Frame
-            x:Name="WizardFrame"
-            Grid.Row="2" />
+        <Grid
+            Grid.Row="2"
+            MaxWidth="1000"
+            HorizontalAlignment="Stretch">
+            <Frame x:Name="WizardFrame" />
+        </Grid>
     </Grid>
 </Page>

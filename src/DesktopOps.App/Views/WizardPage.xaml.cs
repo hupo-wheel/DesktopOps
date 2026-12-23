@@ -26,6 +26,8 @@ public sealed partial class WizardPage : Page
     ];
 
     private bool _initializing;
+    private bool _slideForward = true;
+    private const double WizardSlideDistance = 12;
 
     /// <summary>初始化向导：恢复上次草稿并按当前模式进入对应步骤。</summary>
     public WizardPage()
@@ -46,7 +48,7 @@ public sealed partial class WizardPage : Page
         UpdateChipVisibility(mode);
 
         WizardFrame.Navigated += OnFrameNavigated;
-        WizardFrame.Navigate(GetEntryPage(mode, services.Wizard));
+        NavigateWizard(GetEntryPage(mode, services.Wizard));
     }
 
     private static Type GetEntryPage(WizardMode mode, WizardSession session)
@@ -99,18 +101,18 @@ public sealed partial class WizardPage : Page
             // 专家页切回新手：若当前不在四步流程内（如账户/审阅页），回到新手入口。
             if (current is null || !IsNoviceFlowPage(current))
             {
-                WizardFrame.Navigate(GetEntryPage(mode, services.Wizard));
+                NavigateWizard(GetEntryPage(mode, services.Wizard));
                 return;
             }
         }
         else if (current is null || current == typeof(NoviceAccountPage))
         {
-            WizardFrame.Navigate(typeof(ImageSourceStepPage));
+            NavigateWizard(typeof(ImageSourceStepPage));
             return;
         }
         else if (current == typeof(DomainJoinStepPage) || current == typeof(NetworkConfigStepPage))
         {
-            WizardFrame.Navigate(current);
+            NavigateWizard(current);
             return;
         }
 
@@ -155,7 +157,7 @@ public sealed partial class WizardPage : Page
     private MenuFlyoutItem CreateAdvancedNavItem(string text, Type pageType)
     {
         var item = new MenuFlyoutItem { Text = text };
-        item.Click += (_, _) => WizardFrame.Navigate(pageType);
+        item.Click += (_, _) => NavigateWizard(pageType);
         return item;
     }
 
@@ -184,7 +186,7 @@ public sealed partial class WizardPage : Page
             target = typeof(ImageSelectionStepPage);
         }
 
-        WizardFrame.Navigate(target);
+        NavigateWizard(target);
     }
 
     private void OnNoviceChipClick(object sender, RoutedEventArgs e)
@@ -205,7 +207,7 @@ public sealed partial class WizardPage : Page
         };
         if (target is not null && WizardFrame.Content?.GetType() != target)
         {
-            WizardFrame.Navigate(target);
+            NavigateWizard(target);
         }
     }
 
@@ -214,28 +216,68 @@ public sealed partial class WizardPage : Page
         var services = ((App)Application.Current).Services;
         PersistDraft(services);
         ApplyHighlightFor(services.Settings.WizardMode, e.SourcePageType);
-        PlayContentFade();
+        PlayContentFade(_slideForward);
+        _slideForward = true;
     }
 
-    private void PlayContentFade()
+    private void NavigateWizard(Type target)
+    {
+        _slideForward = GetStepRank(target) >= GetStepRank(WizardFrame.Content?.GetType());
+        WizardFrame.Navigate(target);
+    }
+
+    private static int GetStepRank(Type? pageType) => pageType switch
+    {
+        _ when pageType == typeof(ImageSourceStepPage) => 10,
+        _ when pageType == typeof(ImageSelectionStepPage) => 12,
+        _ when pageType == typeof(DeployTargetStepPage) => 20,
+        _ when pageType == typeof(AccountStepPage) || pageType == typeof(NoviceAccountPage) => 30,
+        _ when pageType == typeof(DomainJoinStepPage) => 40,
+        _ when pageType == typeof(NetworkConfigStepPage) => 50,
+        _ when pageType == typeof(OptimizationStepPage) => 60,
+        _ when pageType == typeof(ConfirmStepPage) => 70,
+        _ => 0
+    };
+
+    private void PlayContentFade(bool forward)
     {
         if (WizardFrame.Content is not UIElement content)
         {
             return;
         }
 
+        if (!MotionPreferences.AnimationsEnabled)
+        {
+            content.Opacity = 1;
+            content.RenderTransform = null;
+            return;
+        }
+
+        var offset = forward ? WizardSlideDistance : -WizardSlideDistance;
+        var translate = new TranslateTransform { X = offset };
+        content.RenderTransform = translate;
         content.Opacity = 0;
-        var animation = new DoubleAnimation
+        var storyboard = new Storyboard();
+        var fade = new DoubleAnimation
         {
             From = 0,
             To = 1,
             Duration = new Duration(TimeSpan.FromMilliseconds(160)),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
-        Storyboard.SetTarget(animation, content);
-        Storyboard.SetTargetProperty(animation, "Opacity");
-        var storyboard = new Storyboard();
-        storyboard.Children.Add(animation);
+        Storyboard.SetTarget(fade, content);
+        Storyboard.SetTargetProperty(fade, "Opacity");
+        var slide = new DoubleAnimation
+        {
+            From = offset,
+            To = 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(160)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(slide, translate);
+        Storyboard.SetTargetProperty(slide, "X");
+        storyboard.Children.Add(fade);
+        storyboard.Children.Add(slide);
         storyboard.Begin();
     }
 

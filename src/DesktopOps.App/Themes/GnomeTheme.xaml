@@ -733,7 +733,7 @@
     <SolidColorBrush x:Key="Terminal.CyanBrush" Color="#FF0DCDCD" />
     <SolidColorBrush x:Key="Terminal.MagentaBrush" Color="#FFCB1ED1" />
 
-    <!-- MD3 排版：Title→HeadlineSmall / Subtitle→TitleMedium / BodyStrong·Body→BodyMedium / Caption→BodySmall -->
+    <!-- HIG 排版阶梯：标题收紧字距、正文常规、说明文字略放宽 -->
     <Style
         x:Key="TitleTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
@@ -742,6 +742,7 @@
         <Setter Property="FontSize" Value="24" />
         <Setter Property="LineHeight" Value="32" />
         <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="CharacterSpacing" Value="-15" />
     </Style>
     <Style
         x:Key="SubtitleTextBlockStyle"
@@ -751,6 +752,7 @@
         <Setter Property="FontSize" Value="16" />
         <Setter Property="LineHeight" Value="24" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="-5" />
     </Style>
     <Style
         x:Key="BodyStrongTextBlockStyle"
@@ -773,6 +775,7 @@
         TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="LineHeight" Value="16" />
+        <Setter Property="CharacterSpacing" Value="15" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
