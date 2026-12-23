@@ -58,6 +58,9 @@ public sealed class ThemeService : IDisposable
     /// <summary>壁纸取色是否可用（取到过有效壁纸像素）。</summary>
     public bool HasWallpaperSample => _wallpaperStamp >= 0;
 
+    /// <summary>最近一次采样到的壁纸路径；未读取到时为 null。</summary>
+    public string? WallpaperPath { get; private set; }
+
     /// <summary>系统当前强调色；读取失败时为 null。</summary>
     public uint? SystemAccent => _systemAccent ??= ReadSystemAccent();
 
@@ -118,6 +121,7 @@ public sealed class ThemeService : IDisposable
             }
 
             _wallpaperStamp = sample.Stamp;
+            WallpaperPath = sample.Path;
             _wallpaperSeed = WallpaperSeedExtractor.ExtractSeed(
                 sample.Pixels is uint[] array ? array : sample.Pixels.ToArray());
             await ReapplyOnUiAsync().ConfigureAwait(false);

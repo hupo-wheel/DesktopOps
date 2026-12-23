@@ -90,6 +90,17 @@
                                 <TextBlock Text="日志" />
                             </StackPanel>
                         </Button>
+                        <Button
+                            x:Name="NavAppearance"
+                            AutomationProperties.Name="外观"
+                            Click="OnNavClick"
+                            Style="{StaticResource Gnome.SidebarItemStyle}"
+                            Tag="appearance">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon FontSize="15" Glyph="&#xE790;" />
+                                <TextBlock Text="外观" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <Border

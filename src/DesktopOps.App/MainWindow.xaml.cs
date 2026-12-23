@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
         _navButtons["wizard"] = NavWizard;
         _navButtons["deploycenter"] = NavDeployCenter;
         _navButtons["logs"] = NavLogs;
+        _navButtons["appearance"] = NavAppearance;
 
         ContentFrame.Navigated += (_, args) => UpdateNavSelection(args.SourcePageType);
         ApplyThemeMode(((App)Application.Current).Services.Settings.Appearance.ThemeMode);
@@ -60,6 +61,7 @@ public sealed partial class MainWindow : Window
             "wizard" => typeof(WizardPage),
             "deploycenter" => typeof(DeployCenterPage),
             "logs" => typeof(LogsPage),
+            "appearance" => typeof(AppearancePage),
             _ => null
         };
 
@@ -77,6 +79,7 @@ public sealed partial class MainWindow : Window
             _ when pageType == typeof(WizardPage) => "wizard",
             _ when pageType == typeof(DeployCenterPage) => "deploycenter",
             _ when pageType == typeof(LogsPage) => "logs",
+            _ when pageType == typeof(AppearancePage) => "appearance",
             _ => null
         };
 
