@@ -63,7 +63,7 @@ public sealed partial class DomainJoinStepViewModel : ObservableObject
         _strings = strings;
         _join = session.Configuration.DomainJoin;
         _mode = settings.WizardMode;
-        JoinModeOptions = ["离线加域（djoin）", "在线加域（specialize）"];
+        JoinModeOptions = [_strings.Get("Join.ModeOfflineOption"), _strings.Get("Join.ModeOnlineOption")];
 
         _loading = true;
         IsJoinEnabled = _join.IsJoinEnabled;

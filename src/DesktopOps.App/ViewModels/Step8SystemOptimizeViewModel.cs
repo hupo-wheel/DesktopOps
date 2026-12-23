@@ -118,6 +118,9 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     private IReadOnlyDictionary<string, OptimizeItemOverrideEntry>? _itemOverrides;
     private OptimizeTaxonomyMap? _taxonomy;
     private OptimizeMergeMap? _mergeMap;
+    private OptimizeDefaultsMap? _defaults;
+    private OptimizeApplicabilityMap? _applicability;
+    private OptimizeConflictMap? _conflicts;
     private readonly Dictionary<OptimizePhase, OptimizeTaxonomyPhase> _phaseDefs = [];
     private OptimizeGroupViewModel? _appxGroup;
     private AppxProbeState _probeState = AppxProbeState.NotStarted;
@@ -268,17 +271,28 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 switch (item.Source)
                 {
                     case OptimizeItemSource.Catalog:
-                        item.IsChecked = false;
-                        if (item.IsCombo && item.Options.Count > 0)
+                        if (group.Phase == OptimizePhase.Security)
                         {
-                            item.SelectedOption = item.Options[0];
+                            ApplySecurityDefault(item);
+                        }
+                        else
+                        {
+                            item.IsChecked = false;
+                            if (item.IsCombo && item.Options.Count > 0)
+                            {
+                                item.SelectedOption = item.Options[0];
+                            }
+
+                            ApplyDefaultCatalogItem(item);
                         }
 
+                        break;
+                    case OptimizeItemSource.DebloatOptimize:
+                        item.IsChecked = IsDefaultDebloatEnabled(item.GroupKey);
                         break;
                     case OptimizeItemSource.Oem:
                     case OptimizeItemSource.Immunity:
                     case OptimizeItemSource.DebloatAppx:
-                    case OptimizeItemSource.DebloatOptimize:
                     case OptimizeItemSource.DebloatDefender:
                         item.IsChecked = true;
                         break;
@@ -334,6 +348,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
 
         BuildGroups();
+        ApplyPreScannedAppx();
         RestoreFromSession();
         _suppressSync = false;
         IsReady = true;
@@ -343,6 +358,56 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
 
         SyncSession();
+    }
+
+    private void ApplyPreScannedAppx()
+    {
+        var image = _session.AcquiredImage;
+        var index = _session.SelectedIndex?.Index ?? 0;
+        var snapshot = _session.LastAppxProbe;
+        if (image is null || index <= 0 || snapshot is null || !snapshot.Matches(image, index))
+        {
+            return;
+        }
+
+        if (snapshot.Result.Succeeded)
+        {
+            _probeState = AppxProbeState.Completed;
+            ApplyAppxProbeItems(snapshot.Result);
+            AppxRetryVisibility = Visibility.Collapsed;
+            ApplyCompletedProbeBanner();
+        }
+        else
+        {
+            _probeState = AppxProbeState.Failed;
+            ApplyFailedProbeBanner(snapshot.Result.ErrorMessage);
+        }
+    }
+
+    private void ApplyCompletedProbeBanner()
+    {
+        var removableCount = _appxGroup?.Items.Count ?? 0;
+        if (removableCount == 0)
+        {
+            AppxProbeSeverity = InfoBarSeverity.Warning;
+            IsAppxProbeOpen = true;
+            AppxProbeMessage = "探测完成：当前镜像中未发现可移除的预装应用（仅含受保护包或框架/资源包）。";
+        }
+        else
+        {
+            IsAppxProbeOpen = false;
+            AppxProbeMessage = string.Empty;
+        }
+    }
+
+    private void ApplyFailedProbeBanner(string? errorMessage)
+    {
+        IsAppxProbing = false;
+        AppxProbeSeverity = InfoBarSeverity.Error;
+        IsAppxProbeOpen = true;
+        AppxRetryVisibility = Visibility.Visible;
+        var reason = string.IsNullOrWhiteSpace(errorMessage) ? "未知原因" : errorMessage!.Trim();
+        AppxProbeMessage = "预装应用探测失败：" + reason + "。未探测成功前不列出预装应用清理条目；请检查镜像后重试。";
     }
 
     private bool LoadCatalogs()
@@ -366,8 +431,14 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _itemOverrides = LoadItemOverrides();
             _taxonomy = OptimizeTaxonomyMap.LoadDefault(AppContext.BaseDirectory);
             _mergeMap = OptimizeMergeMap.LoadDefault(AppContext.BaseDirectory);
+            _defaults = OptimizeDefaultsMap.LoadDefault(AppContext.BaseDirectory);
+            _applicability = OptimizeApplicabilityMap.LoadDefault(AppContext.BaseDirectory);
+            _conflicts = OptimizeConflictMap.LoadDefault(AppContext.BaseDirectory);
             _taxonomy.ValidateAgainst(_catalogs);
             _mergeMap.ValidateAgainst(_catalogs);
+            _defaults.ValidateAgainst(_catalogs);
+            _applicability.ValidateAgainst(_catalogs);
+            _conflicts.ValidateAgainst(_catalogs);
         }
         catch (OptimizeCatalogException exception)
         {
@@ -375,7 +446,10 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _itemOverrides = null;
             _taxonomy = null;
             _mergeMap = null;
-            ErrorMessage = "系统优化清单、分类映射、雷同合并表或组策略映射无效，已禁止继续：" + exception.Message;
+            _defaults = null;
+            _applicability = null;
+            _conflicts = null;
+            ErrorMessage = "系统优化清单、分类映射、雷同合并表、适用性覆盖、冲突登记或组策略映射无效，已禁止继续：" + exception.Message;
             IsErrorOpen = true;
             SummaryText = NoSelectionSummary;
             return false;
@@ -385,21 +459,22 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         var mergedCount = _mergeMap?.MergedToKeep.Count ?? 0;
         var itemCount = _catalogs.Sum(catalog => catalog.Groups.Sum(group =>
             group.Items.Count(item => _mergeMap is null || !_mergeMap.IsMerged(item.Id))));
-        var hidden = _catalogs
-            .SelectMany(catalog => catalog.AllItems())
-            .Count(item => (_mergeMap is null || !_mergeMap.IsMerged(item.Id))
-                && OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
-                    == OptimizeApplicability.DoesNotApply);
+        var hidden = _catalogs.Sum(catalog =>
+            catalog.AllItems().Count(item => (_mergeMap is null || !_mergeMap.IsMerged(item.Id))
+                && !IsItemVisible(catalog.Metadata?.Id, item)));
         var sources = _catalogs
             .Select(catalog => catalog.Metadata?.DisplayName ?? catalog.Metadata?.Id ?? "未命名清单");
+        var versionNote = _session.ImageOs is null
+            ? " · 目标镜像版本未识别：仅显示通用项，系统专属项已隐藏"
+            : string.Empty;
         var hiddenText = hidden > 0 ? $"（已按目标镜像隐藏 {hidden} 项）" : string.Empty;
         var mergedText = mergedCount > 0 ? $" · 已合并雷同项 {mergedCount} 项" : string.Empty;
         CatalogMetaText =
-            $"{groupCount} 个分组 · {itemCount} 个条目{mergedText}{hiddenText} · 数据来源：{string.Join("、", sources)}";
+            $"{groupCount} 个分组 · {itemCount} 个条目{mergedText}{hiddenText}{versionNote} · 数据来源：{string.Join("、", sources)}";
 
         var lines = new List<string>(_catalogs.Count * 3 + 4)
         {
-            "预装应用清理：进入本步骤后自动只读挂载当前镜像（DISM /Mount-Image /ReadOnly），读取系统预配 AppX 与清单依赖，并按镜像 SHA256 + 镜像索引缓存；不内置静态应用列表，探测成功后才会列出条目。"
+            "预装应用清理：镜像复制到本地并解析索引时自动只读挂载扫描预配 AppX 与清单依赖并缓存（按镜像 SHA256 + 镜像索引）；进入本步骤直接显示结果，无需再次等待挂载。不内置静态应用列表，扫描成功后才会列出条目。"
         };
         foreach (var catalog in _catalogs)
         {
@@ -530,17 +605,17 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         IsAppxProbeOpen = true;
         AppxProbeSeverity = InfoBarSeverity.Informational;
         AppxRetryVisibility = Visibility.Collapsed;
-        AppxProbeMessage = "正在探测当前镜像中的预装应用：只读挂载镜像并读取预配包与依赖（首次可能需要 1–2 分钟），探测完成后才会列出条目…";
+        AppxProbeMessage = "正在读取镜像解析阶段已启动的预装应用扫描结果（只读挂载，约 1–2 分钟）；完成后立即列出条目…";
         _suppressSync = true;
         _appxGroup?.ClearItems();
         _suppressSync = false;
         RefreshGroupStates();
 
         AppxProbeResult result;
+        var image = _session.AcquiredImage;
+        var index = _session.SelectedIndex?.Index ?? 0;
         try
         {
-            var image = _session.AcquiredImage;
-            var index = _session.SelectedIndex?.Index ?? 0;
             result = image is null || index <= 0
                 ? AppxProbeResult.Failed("尚未获取系统镜像或未选择镜像索引，无法探测预装应用")
                 : await _appxProbe.ProbeAsync(image.FilePath, index, image.Sha256, cts.Token).ConfigureAwait(true);
@@ -559,15 +634,20 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             return;
         }
 
+        if (image is not null
+            && index > 0
+            && _session.AcquiredImage is { } currentImage
+            && string.Equals(currentImage.Sha256, image.Sha256, StringComparison.OrdinalIgnoreCase)
+            && _session.SelectedIndex?.Index == index)
+        {
+            _session.LastAppxProbe = new AppxProbeSnapshot(image.Sha256, index, result);
+        }
+
         IsAppxProbing = false;
         if (!result.Succeeded)
         {
             _probeState = AppxProbeState.Failed;
-            AppxProbeSeverity = InfoBarSeverity.Error;
-            IsAppxProbeOpen = true;
-            AppxRetryVisibility = Visibility.Visible;
-            var reason = string.IsNullOrWhiteSpace(result.ErrorMessage) ? "未知原因" : result.ErrorMessage!.Trim();
-            AppxProbeMessage = "预装应用探测失败：" + reason + "。未探测成功前不列出预装应用清理条目；请检查镜像后重试。";
+            ApplyFailedProbeBanner(result.ErrorMessage);
             SyncSession();
             RefreshGroupStates();
             return;
@@ -578,18 +658,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         ApplyAppxProbeItems(result);
         RestoreAppxSelection();
         _suppressSync = false;
-        var removableCount = _appxGroup?.Items.Count ?? 0;
-        if (removableCount == 0)
-        {
-            AppxProbeSeverity = InfoBarSeverity.Warning;
-            IsAppxProbeOpen = true;
-            AppxProbeMessage = "探测完成：当前镜像中未发现可移除的预装应用（仅含受保护包或框架/资源包）。";
-        }
-        else
-        {
-            IsAppxProbeOpen = false;
-            AppxProbeMessage = string.Empty;
-        }
+        AppxRetryVisibility = Visibility.Collapsed;
+        ApplyCompletedProbeBanner();
 
         if (!string.IsNullOrEmpty(SearchText))
         {
@@ -722,10 +792,15 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
 
         var selection = _session.Optimization.Selection;
+        var resetForCurrentPolicy = selection is null
+            || !string.Equals(
+                _session.Optimization.AppxPolicyVersion,
+                OptimizationState.CurrentAppxPolicyVersion,
+                StringComparison.Ordinal);
         foreach (var item in _appxGroup.Items)
         {
-            item.IsChecked = selection is null
-                || (selection.AppxEnabled
+            item.IsChecked = resetForCurrentPolicy
+                || (selection!.AppxEnabled
                     && selection.AppxPackages.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
         }
     }
@@ -831,8 +906,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                         continue;
                     }
 
-                    if (OptimizeConditionEvaluator.Evaluate(item.Condition, _session.ImageOs)
-                        == OptimizeApplicability.DoesNotApply)
+                    if (!IsItemVisible(catalogId, item))
                     {
                         continue;
                     }
@@ -873,6 +947,12 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
             Groups.Add(otherGroup);
         }
+    }
+
+    private bool IsItemVisible(string? catalogId, OptimizeItem item)
+    {
+        var condition = _applicability?.EffectiveCondition(catalogId, item) ?? item.Condition;
+        return OptimizeConditionEvaluator.IsVisible(condition, _session.ImageOs);
     }
 
     private static OptimizePhase MapPhase(string? phaseId) => phaseId switch
@@ -919,6 +999,12 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _session.Optimization.CatalogSelection = catalogSelection;
         }
 
+        var resetAppxForPolicy = selection is not null
+            && !string.Equals(
+                _session.Optimization.AppxPolicyVersion,
+                OptimizationState.CurrentAppxPolicyVersion,
+                StringComparison.Ordinal);
+
         foreach (var group in Groups)
         {
             foreach (var item in group.Items)
@@ -927,13 +1013,15 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 {
                     case OptimizeItemSource.DebloatAppx:
                         item.IsChecked = selection is null
+                            || resetAppxForPolicy
                             || (selection.AppxEnabled
                                 && selection.AppxPackages.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
                         break;
                     case OptimizeItemSource.DebloatOptimize:
                         item.IsChecked = selection is null
-                            || (selection.OptimizeEnabled
-                                && selection.OptimizeGroups.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
+                            ? IsDefaultDebloatEnabled(item.GroupKey)
+                            : selection.OptimizeEnabled
+                                && selection.OptimizeGroups.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase);
                         break;
                     case OptimizeItemSource.DebloatDefender:
                         item.IsChecked = selection is null
@@ -941,7 +1029,22 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                                 && selection.DefenderGroups.Contains(item.GroupKey!, StringComparer.OrdinalIgnoreCase));
                         break;
                     case OptimizeItemSource.Catalog:
-                        RestoreCatalogItem(item, catalogSelection);
+                        if (catalogSelection is null)
+                        {
+                            if (group.Phase == OptimizePhase.Security)
+                            {
+                                ApplySecurityDefault(item);
+                            }
+                            else
+                            {
+                                ApplyDefaultCatalogItem(item);
+                            }
+                        }
+                        else
+                        {
+                            RestoreCatalogItem(item, catalogSelection);
+                        }
+
                         break;
                     case OptimizeItemSource.Oem:
                         item.IsChecked = _session.Optimization.OemEnabled;
@@ -954,6 +1057,40 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
 
         _suppressSync = false;
+    }
+
+    private bool IsDefaultDebloatEnabled(string? groupKey)
+        => _defaults is null
+            || !_defaults.DisabledDebloatGroups.Contains(groupKey ?? string.Empty, StringComparer.Ordinal);
+
+    private void ApplyDefaultCatalogItem(OptimizeItemViewModel item)
+    {
+        if (item.IsCombo)
+        {
+            if (_defaults is not null
+                && item.Id is not null
+                && _defaults.ComboOptions.TryGetValue(item.Id, out var optionId)
+                && item.Options.FirstOrDefault(option =>
+                    string.Equals(option.OptionId, optionId, StringComparison.Ordinal)) is { } match)
+            {
+                item.SelectedOption = match;
+            }
+
+            return;
+        }
+
+        item.IsChecked = _defaults?.EnabledItems.Contains(item.Id, StringComparer.Ordinal) == true;
+    }
+
+    private static void ApplySecurityDefault(OptimizeItemViewModel item)
+    {
+        if (item.IsCombo)
+        {
+            item.SelectedOption = item.Options.Skip(1).FirstOrDefault() ?? item.Options[0];
+            return;
+        }
+
+        item.IsChecked = true;
     }
 
     private static void RestoreCatalogItem(OptimizeItemViewModel item, OptimizeCatalogSelection? selection)
@@ -1026,6 +1163,10 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         if (selection is not null)
         {
             _session.Optimization.Selection = selection;
+            if (_probeState == AppxProbeState.Completed)
+            {
+                _session.Optimization.AppxPolicyVersion = OptimizationState.CurrentAppxPolicyVersion;
+            }
         }
 
         var catalogSelection = new OptimizeCatalogSelection();

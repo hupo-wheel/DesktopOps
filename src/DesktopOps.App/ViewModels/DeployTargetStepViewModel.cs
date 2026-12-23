@@ -7,6 +7,7 @@ using DesktopOps.App.Services;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Drivers;
 using DesktopOps.Infrastructure.Manifests.P4C;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -18,6 +19,8 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
 {
     private readonly WizardSession _session;
     private readonly LocalDiskProbe _probe;
+    private readonly VirtualMachineDetector? _virtualMachine;
+    private readonly StorageControllerProbe? _storageControllers;
     private readonly IStructuredLogger? _logger;
     private bool _suspendEvaluate;
     private DeployTargetLimits? _limits;
@@ -85,23 +88,40 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
     [ObservableProperty]
     public partial bool CanGoNext { get; set; }
 
+    [ObservableProperty]
+    public partial bool IsVirtualMachine { get; set; }
+
+    [ObservableProperty]
+    public partial string VirtualMachinePlatform { get; set; }
+
+    [ObservableProperty]
+    public partial string StorageControllerSummary { get; set; }
+
     /// <summary>创建第 3 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
     /// <param name="probe">本机只读探测器。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
+    /// <param name="virtualMachine">虚拟机探测器（可选）。</param>
+    /// <param name="storageControllers">存储控制器探测器（可选）。</param>
     public DeployTargetStepViewModel(
         WizardSession session,
         LocalDiskProbe probe,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        VirtualMachineDetector? virtualMachine = null,
+        StorageControllerProbe? storageControllers = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(probe);
         _session = session;
         _probe = probe;
+        _virtualMachine = virtualMachine;
+        _storageControllers = storageControllers;
         _logger = logger;
+        VirtualMachinePlatform = string.Empty;
+        StorageControllerSummary = string.Empty;
         StatusMessage = string.Empty;
         StatusSeverity = InfoBarSeverity.Informational;
-        ProbeSummary = "尚未探测本机磁盘。";
+        ProbeSummary = "进入本页后将自动探测本机磁盘（只读）…";
         EspMessage = string.Empty;
         ValidationText = string.Empty;
         ValidationSeverity = InfoBarSeverity.Informational;
@@ -144,6 +164,18 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
     /// <summary>diskpart 预览可见性。</summary>
     public Visibility PreviewVisibility => PreviewText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>进入本页或切回探测模式时自动执行只读磁盘探测，无需人工点击。</summary>
+    /// <returns>执行任务。</returns>
+    public async Task AutoProbeOnEnterAsync()
+    {
+        if (IsManualMode || IsBusy)
+        {
+            return;
+        }
+
+        await ProbeAsync().ConfigureAwait(true);
+    }
+
     /// <summary>执行本机只读探测。</summary>
     /// <returns>执行任务。</returns>
     [RelayCommand]
@@ -168,9 +200,15 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
                 string.IsNullOrWhiteSpace(snapshot.FirmwareType) ? "未知" : snapshot.FirmwareType,
                 snapshot.CollectedAtUtc?.ToLocalTime() ?? DateTimeOffset.Now);
             PopulateFromSnapshot();
+            var environment = await ProbeDriverEnvironmentAsync().ConfigureAwait(true);
+            var summary = ProbeSummary + (environment.Length > 0 ? "｜" + environment : string.Empty);
+            var skipDrivers = IsVirtualMachine;
             SetStatus(
                 InfoBarSeverity.Success,
-                "本机磁盘探测完成（只读）；请选择目标磁盘、安装分区与引导分区。");
+                skipDrivers
+                    ? "已自动探测本机磁盘（只读），并预选目标磁盘、安装分区与引导分区；检测到虚拟机环境，将跳过全部驱动相关步骤。"
+                    : "已自动探测本机磁盘（只读），并预选目标磁盘、安装分区与引导分区；可按需调整。");
+            ProbeSummary = summary;
         }
         catch (EspProbeException exception)
         {
@@ -189,6 +227,44 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             IsBusy = false;
             Evaluate();
         }
+    }
+
+    private async Task<string> ProbeDriverEnvironmentAsync()
+    {
+        var notes = new List<string>();
+        IsVirtualMachine = false;
+        VirtualMachinePlatform = string.Empty;
+        StorageControllerSummary = string.Empty;
+        if (_virtualMachine is not null)
+        {
+            var vm = await _virtualMachine.DetectAsync(CancellationToken.None).ConfigureAwait(true);
+            IsVirtualMachine = vm.IsVirtualMachine;
+            VirtualMachinePlatform = vm.Platform ?? string.Empty;
+            if (vm.IsVirtualMachine)
+            {
+                notes.Add("虚拟机环境（" + (vm.Platform ?? "未知") + "）：跳过全部驱动相关步骤");
+                return string.Join("｜", notes);
+            }
+        }
+
+        if (_storageControllers is not null)
+        {
+            var storage = await _storageControllers.DetectAsync(CancellationToken.None).ConfigureAwait(true);
+            StorageControllerSummary = storage.Kind switch
+            {
+                DesktopOps.Core.Drivers.StorageControllerKind.IntelVmd => "Intel VMD（需要阵列驱动）",
+                DesktopOps.Core.Drivers.StorageControllerKind.AmdRaid => "AMD RAID（需要阵列驱动）",
+                DesktopOps.Core.Drivers.StorageControllerKind.Ahci => "AHCI",
+                DesktopOps.Core.Drivers.StorageControllerKind.Nvme => "NVMe",
+                _ => string.Empty
+            };
+            if (!string.IsNullOrEmpty(StorageControllerSummary))
+            {
+                notes.Add("存储控制器：" + StorageControllerSummary);
+            }
+        }
+
+        return string.Join("｜", notes);
     }
 
     partial void OnSelectedDiskChanged(DiskItem? value)

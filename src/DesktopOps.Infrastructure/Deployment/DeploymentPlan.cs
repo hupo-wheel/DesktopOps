@@ -354,7 +354,11 @@ public sealed record DeploymentCleanupAction(
 /// <param name="ReportRelativePath">清理结果报告相对路径。</param>
 public sealed record DeploymentCleanup(
     IReadOnlyList<DeploymentCleanupAction> FirstLogon,
-    string? ReportRelativePath);
+    string? ReportRelativePath)
+{
+    /// <summary>是否在新系统首次登录时执行 Windows Update 驱动更新（过滤/隐藏 AMD 显卡驱动）。</summary>
+    public bool RunWindowsUpdateDrivers { get; init; }
+}
 
 /// <summary>PE 内进度心跳与阶段。</summary>
 /// <param name="HeartbeatRelativePath">心跳文件相对路径。</param>

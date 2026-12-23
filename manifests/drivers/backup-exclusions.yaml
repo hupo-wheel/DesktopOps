@@ -1,0 +1,77 @@
+schemaVersion: 1
+kind: drivers.backup-exclusions
+metadata:
+  id: backup-exclusions
+  displayName: 驱动备份排除清单
+  description: 远程控制虚拟显示、虚拟网卡、虚拟机虚拟设备与过滤驱动不迁移到新系统
+rules:
+  - id: oray-remote
+    providerContains: []
+    nameContains:
+      - 'OrayIddDriver'
+      - 'OrayUSBVHCI'
+      - 'Oray Virtual'
+      - 'Oray Display'
+    hardwareIdContains:
+      - 'ORAY'
+  - id: remote-virtual-display
+    providerContains: []
+    nameContains:
+      - 'ToDesk Virtual'
+      - 'ToDesk Display'
+      - 'Parsec Virtual'
+      - 'Virtual Display Driver'
+      - 'IddCx'
+      - 'DeskView'
+      - 'Virtual-Display'
+    hardwareIdContains: []
+  - id: virtual-machine-network
+    providerContains:
+      - 'VMware'
+      - 'VirtualBox'
+      - 'Oracle'
+      - 'Red Hat'
+      - 'Xen'
+      - 'Parallels'
+    nameContains:
+      - 'VMXNET'
+      - 'Virtual Ethernet'
+      - 'Host-Only'
+      - 'VirtIO'
+      - 'Hyper-V Virtual'
+      - 'Hyper-V Network'
+    hardwareIdContains:
+      - 'VEN_15AD'
+      - 'VEN_80EE'
+      - 'VEN_1AF4'
+  - id: vpn-tunnel-virtual-nic
+    providerContains: []
+    nameContains:
+      - 'TAP-Windows'
+      - 'Wintun'
+      - 'WireGuard'
+      - 'OpenVPN'
+      - 'ZeroTier'
+      - 'Tailscale'
+      - 'WAN Miniport'
+      - 'Microsoft Loopback'
+    hardwareIdContains:
+      - 'SWD\WANMP'
+      - 'ROOT\NET'
+  - id: virtual-audio-input
+    providerContains: []
+    nameContains:
+      - 'Virtual Audio'
+      - 'Virtual Cable'
+      - 'VB-Audio'
+      - 'Virtual HID'
+      - 'Virtual Game Controller'
+      - 'Virtual Serial'
+    hardwareIdContains: []
+  - id: security-network-filter
+    providerContains: []
+    nameContains:
+      - 'Filter Driver'
+      - 'Network Filter'
+      - 'Firewall Driver'
+    hardwareIdContains: []

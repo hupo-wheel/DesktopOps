@@ -20,6 +20,7 @@ internal sealed class ImageCacheLayout
         SourceKey = ComputeSourceKey($"{source.Kind}:{normalizedLocation}");
         PartPath = Path.Combine(IncomingDirectory, SourceKey + ".part");
         StatePath = PartPath + ".state.json";
+        P2PWorkingDirectory = Path.Combine(IncomingDirectory, SourceKey + ".p2p");
         FileName = ResolveFileName(source, normalizedLocation);
     }
 
@@ -41,6 +42,9 @@ internal sealed class ImageCacheLayout
     /// <summary>断点状态文件路径。</summary>
     public string StatePath { get; }
 
+    /// <summary>P2P 下载引擎工作目录（元数据、分片与快速恢复数据）。</summary>
+    public string P2PWorkingDirectory { get; }
+
     /// <summary>用于缓存对象的文件名。</summary>
     public string FileName { get; }
 
@@ -61,6 +65,10 @@ internal sealed class ImageCacheLayout
         {
             ImageSourceKind.Http => new Uri(location, UriKind.Absolute).AbsoluteUri,
             ImageSourceKind.LocalFile => Path.GetFullPath(location),
+            ImageSourceKind.Ed2k when P2PLinkParser.TryParseEd2k(location, out var ed2k) && ed2k is not null
+                => ed2k.ToUri().ToLowerInvariant(),
+            ImageSourceKind.BitTorrent when P2PLinkParser.TryParseMagnet(location, out var magnet) && magnet is not null
+                => $"magnet:btih:{magnet.InfoHashHex}",
             _ => location
         };
     }
@@ -73,9 +81,17 @@ internal sealed class ImageCacheLayout
 
     private static string ResolveFileName(ImageSourceDescriptor source, string normalizedLocation)
     {
-        var fileName = source.Kind == ImageSourceKind.Http
-            ? GetFileNameFromUrl(normalizedLocation)
-            : Path.GetFileName(normalizedLocation);
+        string? rawFileName = source.Kind switch
+        {
+            ImageSourceKind.Http => GetFileNameFromUrl(normalizedLocation),
+            ImageSourceKind.Ed2k when P2PLinkParser.TryParseEd2k(source.Location, out var ed2k) && ed2k is not null
+                => ed2k.FileName,
+            ImageSourceKind.BitTorrent when P2PLinkParser.TryParseMagnet(source.Location, out var magnet) && magnet is not null
+                => string.IsNullOrWhiteSpace(magnet.DisplayName) ? magnet.InfoHashHex + ".bin" : magnet.DisplayName,
+            ImageSourceKind.BitTorrent => GetFileNameFromUrlOrPath(normalizedLocation),
+            _ => Path.GetFileName(normalizedLocation)
+        };
+        var fileName = rawFileName;
 
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -110,6 +126,14 @@ internal sealed class ImageCacheLayout
         {
             return "image";
         }
+    }
+
+    private static string GetFileNameFromUrlOrPath(string location)
+    {
+        return Uri.TryCreate(location, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? GetFileNameFromUrl(location)
+            : Path.GetFileName(location);
     }
 
     private static string TruncateFileName(string fileName)

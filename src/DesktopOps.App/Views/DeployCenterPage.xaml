@@ -128,6 +128,11 @@
                             Content="{StaticResource PeDeploy.SetBoot}"
                             Style="{StaticResource AccentButtonStyle}"
                             Visibility="{x:Bind PeViewModel.SetBootVisibility, Mode=OneWay}" />
+                        <Button
+                            Click="OnChangeImageClick"
+                            Content="{x:Bind PeViewModel.ChangeImageText, Mode=OneWay}"
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                            Visibility="{x:Bind PeViewModel.ChangeImageVisibility, Mode=OneWay}" />
                         <StackPanel
                             Orientation="Horizontal"
                             Spacing="{StaticResource Md3.Spacing.Md}"
@@ -193,6 +198,30 @@
                             Message="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
                             Severity="{x:Bind PeViewModel.LoopStatusSeverity, Mode=OneWay}" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- 驱动准备摘要：虚拟机跳过 / 存储控制器 / 备份 / 版本选择 -->
+            <Border
+                Padding="24"
+                Style="{StaticResource Gnome.CardStyle}"
+                Visibility="{x:Bind PeViewModel.DriverSummaryVisibility, Mode=OneWay}">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{StaticResource PeDeploy.DriverSummaryTitle}" />
+                    <ItemsControl
+                        AutomationProperties.Name="{StaticResource PeDeploy.DriverSummaryAria}"
+                        ItemsSource="{x:Bind PeViewModel.DriverSummaryLines}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{Binding}"
+                                    TextWrapping="Wrap" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
 

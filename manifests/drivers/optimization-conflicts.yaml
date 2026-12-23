@@ -1,0 +1,10 @@
+schemaVersion: 1
+kind: drivers.optimization-conflicts
+metadata:
+  id: optimization-conflicts
+  description: 系统优化中会关闭 Windows Update 驱动更新的条目；勾选后驱动流程不得依赖 WU 驱动更新
+items:
+  - id: xy-1-28
+    reason: 禁止自动下载驱动更新；驱动需手动安装
+  - id: g14-i03
+    reason: Windows 更新不包括驱动程序

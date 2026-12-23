@@ -31,9 +31,9 @@ public sealed class DebloatSelectionTests
         DebloatCatalog.AppxGroups(set).Should().Equal(
             "资讯与广告",
             "影音与媒体",
+            "系统与工具",
             "办公与通讯",
-            "Xbox 与游戏",
-            "系统与工具");
+            "Xbox 与游戏");
         DebloatCatalog.OptimizeGroups(set).Should().Equal(
             "搜索与联机内容",
             "游戏录制",
@@ -63,11 +63,21 @@ public sealed class DebloatSelectionTests
     {
         var removals = DebloatCatalog.AppxRemovals(LoadSet());
 
-        removals.Should().HaveCount(32);
+        removals.Should().HaveCount(38);
         removals.Should().OnlyContain(package =>
             !string.IsNullOrWhiteSpace(package.DisplayName) && !string.IsNullOrWhiteSpace(package.Group));
         removals.Select(package => package.DisplayName)
             .Should().OnlyHaveUniqueItems("显示名重复会让逐应用勾选产生歧义");
+        removals.Should().Contain(package => package.Name == "Microsoft.Paint");
+        removals.Select(package => package.Name).Should().NotContain(
+            "Microsoft.WindowsStore",
+            "Microsoft.StorePurchaseApp",
+            "Microsoft.DesktopAppInstaller",
+            "Microsoft.MicrosoftEdge.Stable",
+            "Microsoft.Windows.Photos",
+            "Microsoft.WindowsCalculator",
+            "Microsoft.WindowsNotepad",
+            "Microsoft.ScreenSketch");
     }
 
     [Fact]
@@ -122,7 +132,7 @@ public sealed class DebloatSelectionTests
                 true,
                 DebloatCatalog.DefenderGroups));
 
-        filtered.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(32);
+        filtered.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(38);
         filtered.Optimizations.RegistryValues.Should().HaveCount(4);
         filtered.Optimizations.ScheduledTasks.Should().HaveCount(4);
         filtered.Optimizations.DefenderPolicy.Should().NotBeNull();

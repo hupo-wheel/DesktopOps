@@ -1,0 +1,26 @@
+schemaVersion: 1
+kind: drivers.storage-controllers
+metadata:
+  id: storage-controllers
+  displayName: 存储控制器（Intel VMD / AMD RAID）识别清单
+  description: 用于判断目标磁盘是否处于 VMD/AMD RAID 模式并需要注入阵列驱动
+rules:
+  - id: intel-vmd
+    kind: IntelVmd
+    vendorToken: 'VEN_8086'
+    nameContains:
+      - 'Volume Management Device'
+      - 'Intel(R) VMD'
+      - 'VMD Controller'
+    serviceContains:
+      - 'iaStorVD'
+  - id: amd-raid
+    kind: AmdRaid
+    vendorToken: 'VEN_1022'
+    nameContains:
+      - 'AMD RAID'
+      - 'AMD-RAID'
+      - 'RAID Controller'
+    serviceContains:
+      - 'rcraid'
+      - 'amdraid'

@@ -14,7 +14,7 @@
                 <TextBlock
                     Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="支持本地文件、SMB/UNC 共享与匿名 HTTP(S)。选择本地 ISO 后会自动挂载，定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验；仅支持 Windows 镜像。"
+                    Text="支持本地文件、SMB/UNC 共享、匿名 HTTP(S)、ED2K 链接与 BitTorrent 磁力链接。粘贴或导入 ED2K / 磁力链接后会自动识别并直接开始下载；本地选择 ISO 后会自动挂载、定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验。复制完成后在下一步解析系统版本并同步扫描预装应用。仅支持 Windows 镜像。"
                     TextWrapping="Wrap" />
             </StackPanel>
 
@@ -112,7 +112,7 @@
                         Spacing="{StaticResource Md3.Spacing.Xs}">
                         <TextBlock
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="缓存目录：" />
+                            Text="缓存目录（关闭程序时自动清空）：" />
                         <TextBlock
                             Style="{StaticResource CaptionTextBlockStyle}"
                             IsTextSelectionEnabled="True"
@@ -142,7 +142,7 @@
             <InfoBar
                 IsClosable="False"
                 IsOpen="True"
-                Message="支持完整 WIM/ESD 与 ISO（选 ISO 后自动挂载、定位安装映像并缓存校验）。Linux 发行版、PE 镜像、Windows XP 及更早镜像会被拒绝；Windows Vista / 7 / 8 / 8.1 会提示处理器兼容风险（Windows 7 可能需要离线注入 USB 3.0 / NVMe / AHCI 驱动并使用传统引导）。.swm 拆分镜像暂不支持。SMB 共享使用当前 Windows 身份访问；HTTP 地址中不能包含账号密码。"
+                Message="支持完整 WIM/ESD 与 ISO（选 ISO 后自动挂载、定位安装映像并缓存校验）。新增 ED2K 文件链接与 BitTorrent 磁力/单文件种子：粘贴或导入链接后自动开始下载，可按核心数自适应多线程分段并限制并发避免封禁。Linux 发行版、PE 镜像、Windows XP 及更早镜像会被拒绝；Windows Vista / 7 / 8 / 8.1 会提示处理器兼容风险。.swm 拆分镜像与多文件种子暂不支持。SMB 共享使用当前 Windows 身份访问；HTTP 地址中不能包含账号密码。"
                 Severity="Informational"
                 Title="支持范围" />
         </StackPanel>

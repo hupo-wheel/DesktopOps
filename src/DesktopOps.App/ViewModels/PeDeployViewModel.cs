@@ -68,6 +68,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
     private readonly DeploymentDraft _draft;
     private readonly Func<(bool Succeeded, string? Error)>? _ensureUnattend;
     private bool _initializing;
+    private CancellationTokenSource? _deployCts;
+    private TaskCompletionSource? _deployCompletion;
 
     /// <summary>执行轨迹事件：阶段推进、计划输出与错误信息，供执行中心终端显示。</summary>
     public event Action<ExecutionLogLevel, string>? LogEmitted;
@@ -329,8 +331,29 @@ public sealed partial class PeDeployViewModel : ObservableObject
             ? Visibility.Visible
             : Visibility.Collapsed;
 
+    /// <summary>是否允许取消当前准备并返回更换镜像（尚未真正开始安装）。</summary>
+    public bool CanChangeImage
+        => IsLoopRunning || (IsLoopIdle && CenterState is DeploymentCenterState.Prepared or DeploymentCenterState.BootRegistered);
+
+    /// <summary>「更换镜像」按钮可见性（准备中、已准备或已设引导但尚未重启安装）。</summary>
+    public Visibility ChangeImageVisibility
+        => CanChangeImage ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>「更换镜像」按钮文案（准备进行中提示会取消当前准备）。</summary>
+    public string ChangeImageText
+        => IsLoopRunning && !IsLoopAwaitingConfirm
+            ? _strings.Get("PeDeploy.CancelAndChangeImage")
+            : _strings.Get("PeDeploy.ChangeImage");
+
     /// <summary>过程输出行。</summary>
     public ObservableCollection<string> Lines { get; } = [];
+
+    /// <summary>驱动准备摘要行（虚拟机跳过、存储控制器、备份与版本选择）。</summary>
+    public ObservableCollection<string> DriverSummaryLines { get; } = [];
+
+    /// <summary>驱动准备摘要卡可见性（存在最近一次驱动准备结果时显示）。</summary>
+    public Visibility DriverSummaryVisibility
+        => _service.LastDriverPreparation is null ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>状态栏是否打开。</summary>
     public bool IsStatusOpen => StatusMessage.Length > 0;
@@ -373,6 +396,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
             UpdateTargetText();
             await UpdateBootStatusAsync().ConfigureAwait(true);
             await RefreshCenterStateAsync().ConfigureAwait(true);
+            RefreshDriverSummary();
         }
         finally
         {
@@ -538,7 +562,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
     }
 
-    /// <summary>一键部署：预检 → 校验载体 → 注入载荷 → 生成计划 → 停在二次确认。</summary>
+    /// <summary>一键部署：预检 → 校验载体 → 注入载荷 → 生成计划 → 停在二次确认；准备期间可取消并更换镜像。</summary>
     public async Task StartDeploymentAsync()
     {
         if (!IsLoopIdle)
@@ -546,51 +570,57 @@ public sealed partial class PeDeployViewModel : ObservableObject
             return;
         }
 
-        ErrorCard = null;
-        RunProgress = 0;
-        RunStepIndex = 1;
-        Emit(ExecutionLogLevel.Info, _strings.Get("DeployCenter.TraceStart"));
-        var preflight = await RunPreflightAsync().ConfigureAwait(true);
-        var failures = preflight.Where(item => !item.Passed).ToList();
-        if (failures.Count > 0)
-        {
-            FailLoop(_strings.Format(
-                "PeDeploy.PreflightFailed",
-                string.Join("；", failures.Select(item => item.Name + "：" + item.Detail))));
-            return;
-        }
-
-        Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TracePreflightPassed", preflight.Count));
-        var source = BuildCarrierSource(out var error);
-        if (source is null)
-        {
-            FailLoop(error!);
-            return;
-        }
-
-        // 按当前向导会话（用户名/密码/优化等）重新生成真实 unattend.xml，确保进入 v2 计划与暂存目录。
-        if (_ensureUnattend is not null)
-        {
-            var generated = _ensureUnattend();
-            if (!generated.Succeeded)
-            {
-                FailLoop("生成自动安装配置文件失败：" + (generated.Error ?? "未知原因"));
-                return;
-            }
-        }
-
-        _injectedWimPath = null;
-        _injectedSdiPath = null;
-        LoopState = ClosedLoopState.Running;
-        LoopStatusSeverity = InfoBarSeverity.Informational;
+        var cts = new CancellationTokenSource();
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _deployCts = cts;
+        _deployCompletion = completion;
         try
         {
+            ErrorCard = null;
+            ClearDriverSummary();
+            RunProgress = 0;
+            RunStepIndex = 1;
+            Emit(ExecutionLogLevel.Info, _strings.Get("DeployCenter.TraceStart"));
+            var preflight = await RunPreflightAsync().ConfigureAwait(true);
+            var failures = preflight.Where(item => !item.Passed).ToList();
+            if (failures.Count > 0)
+            {
+                FailLoop(_strings.Format(
+                    "PeDeploy.PreflightFailed",
+                    string.Join("；", failures.Select(item => item.Name + "：" + item.Detail))));
+                return;
+            }
+
+            Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TracePreflightPassed", preflight.Count));
+            var source = BuildCarrierSource(out var error);
+            if (source is null)
+            {
+                FailLoop(error!);
+                return;
+            }
+
+            // 按当前向导会话（用户名/密码/优化等）重新生成真实 unattend.xml，确保进入 v2 计划与暂存目录。
+            if (_ensureUnattend is not null)
+            {
+                var generated = _ensureUnattend();
+                if (!generated.Succeeded)
+                {
+                    FailLoop("生成自动安装配置文件失败：" + (generated.Error ?? "未知原因"));
+                    return;
+                }
+            }
+
+            _injectedWimPath = null;
+            _injectedSdiPath = null;
+            LoopState = ClosedLoopState.Running;
+            LoopStatusSeverity = InfoBarSeverity.Informational;
+
             RunStepIndex = 2;
             RunProgress = 12;
             LoopStage = ClosedLoopStage.ProbeCarrier;
             LoopStatusText = _strings.Get("PeDeploy.LoopProbeCarrier");
             Emit(ExecutionLogLevel.Info, LoopStatusText);
-            var probe = await _service.ProbeCarrierAsync(source).ConfigureAwait(true);
+            var probe = await _service.ProbeCarrierAsync(source, cts.Token).ConfigureAwait(true);
             if (!probe.Usable)
             {
                 FailLoop(string.Join("；", probe.Errors));
@@ -610,7 +640,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
                     _service.PeBuildsDirectory,
                     ReuseIfValid: true,
                     DryRun: false),
-                new Progress<InjectProgress>(OnInjectProgress)).ConfigureAwait(true);
+                new Progress<InjectProgress>(OnInjectProgress),
+                cts.Token).ConfigureAwait(true);
             if (inject.Status is InjectStatus.Blocked or InjectStatus.Failed)
             {
                 FailLoop(string.Join("；", inject.Errors));
@@ -644,7 +675,9 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 {
                     LoopStatusText = text;
                     Emit(ExecutionLogLevel.Info, text);
-                })).ConfigureAwait(true);
+                }),
+                cancellationToken: cts.Token).ConfigureAwait(true);
+            RefreshDriverSummary();
             if (!prepare.Succeeded)
             {
                 FailLoop(string.Join("；", prepare.Errors));
@@ -659,6 +692,10 @@ public sealed partial class PeDeployViewModel : ObservableObject
             LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
             Emit(ExecutionLogLevel.Warning, LoopStatusText);
         }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            HandleDeployCanceled();
+        }
         catch (Exception exception) when (
             exception is IOException
                 or UnauthorizedAccessException
@@ -668,6 +705,120 @@ public sealed partial class PeDeployViewModel : ObservableObject
         {
             FailLoop(exception.Message);
         }
+        finally
+        {
+            if (ReferenceEquals(_deployCts, cts))
+            {
+                _deployCts = null;
+            }
+
+            cts.Dispose();
+            if (ReferenceEquals(_deployCompletion, completion))
+            {
+                _deployCompletion = null;
+            }
+
+            completion.TrySetResult();
+        }
+    }
+
+    private void HandleDeployCanceled()
+    {
+        _service.ResetPreparation();
+        ResetToDraftState();
+        LoopStatusSeverity = InfoBarSeverity.Warning;
+        LoopStatusText = _strings.Get("PeDeploy.LoopCanceled");
+        Emit(ExecutionLogLevel.Warning, LoopStatusText);
+    }
+
+    /// <summary>取消当前准备（未真正开始安装），清除旧计划状态并允许返回更换镜像。</summary>
+    /// <returns>已回到未准备状态时返回 true；取消失败返回 false。</returns>
+    public async Task<bool> CancelDeploymentForImageChangeAsync()
+    {
+        if (IsBusy)
+        {
+            return false;
+        }
+
+        var completion = _deployCompletion;
+        if (completion is not null)
+        {
+            _deployCts?.Cancel();
+            await completion.Task.ConfigureAwait(true);
+
+            // 取消与收尾可能同时发生：统一把尚未注册引导的作业和界面状态回退到草稿。
+            if (!_service.ResetPreparation())
+            {
+                Fail(_strings.Get("PeDeploy.ChangeImageResetFailed"));
+                return false;
+            }
+
+            ResetToDraftState();
+            LoopStatusText = string.Empty;
+            return true;
+        }
+
+        if (IsLoopRebootPending || CenterState == DeploymentCenterState.BootRegistered)
+        {
+            IsBusy = true;
+            try
+            {
+                var outcome = await _service.UnregisterBootAsync(apply: true).ConfigureAwait(true);
+                if (!outcome.Succeeded)
+                {
+                    Fail(_strings.Format(
+                        "PeDeploy.ChangeImageUnregisterFailed",
+                        string.Join("；", outcome.Errors)));
+                    return false;
+                }
+
+                Emit(ExecutionLogLevel.Success, _strings.Format(
+                    "PeDeploy.UnregisterApplyOk",
+                    outcome.PlanFile ?? string.Empty));
+                ApplyBootOutcome(outcome, apply: true, register: false);
+                await UpdateBootStatusAsync().ConfigureAwait(true);
+                ResetToDraftState();
+                LoopStatusText = string.Empty;
+                _service.ResetPreparation();
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is BcdException
+                    or IOException
+                    or UnauthorizedAccessException
+                    or InvalidOperationException)
+            {
+                Fail(_strings.Format("PeDeploy.ChangeImageUnregisterFailed", exception.Message));
+                return false;
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        if (!_service.ResetPreparation())
+        {
+            Fail(_strings.Get("PeDeploy.ChangeImageResetFailed"));
+            return false;
+        }
+
+        ResetToDraftState();
+        LoopStatusText = string.Empty;
+        return true;
+    }
+
+    private void ResetToDraftState()
+    {
+        LoopStage = ClosedLoopStage.None;
+        LoopState = ClosedLoopState.Idle;
+        CenterState = DeploymentCenterState.Draft;
+        RunProgress = 0;
+        RunStepIndex = 0;
+        ErrorCard = null;
+        _injectedWimPath = null;
+        _injectedSdiPath = null;
+        ClearDriverSummary();
     }
 
     /// <summary>二次确认后写入一次性 PE 引导（用注入后的 WIM/BOOT.SDI）。</summary>
@@ -889,6 +1040,90 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
     partial void OnLoopStageChanged(ClosedLoopStage value) => NotifyCenterButtons();
 
+    private void ClearDriverSummary()
+    {
+        DriverSummaryLines.Clear();
+        OnPropertyChanged(nameof(DriverSummaryVisibility));
+    }
+
+    private void RefreshDriverSummary()
+    {
+        DriverSummaryLines.Clear();
+        if (_service.LastDriverPreparation is not { } driver)
+        {
+            OnPropertyChanged(nameof(DriverSummaryVisibility));
+            return;
+        }
+
+        if (driver.SkippedAllDrivers)
+        {
+            DriverSummaryLines.Add(_strings.Format(
+                "PeDeploy.DriverSummaryVmSkip",
+                driver.VirtualMachine.Platform ?? _strings.Get("PeDeploy.None")));
+            OnPropertyChanged(nameof(DriverSummaryVisibility));
+            return;
+        }
+
+        DriverSummaryLines.Add(_strings.Format(
+            "PeDeploy.DriverSummaryStorage",
+            FormatStorageKind(driver.StorageController.Kind),
+            _strings.Get(driver.StorageController.RequiresDriverInjection
+                ? "PeDeploy.DriverSummaryStorageRequired"
+                : "PeDeploy.DriverSummaryStorageNormal")));
+        if (driver.Backup is { } backup)
+        {
+            DriverSummaryLines.Add(_strings.Format(
+                "PeDeploy.DriverSummaryBackup",
+                backup.Packages.Count,
+                backup.Excluded.Count,
+                backup.DestinationDirectory));
+            if (backup.Errors.Count > 0)
+            {
+                DriverSummaryLines.Add(_strings.Format("PeDeploy.DriverSummaryBackupErrors", backup.Errors.Count));
+            }
+        }
+
+        if (driver.StorageController.RequiresDriverInjection)
+        {
+            DriverSummaryLines.Add(_strings.Format(
+                "PeDeploy.DriverSummaryStorageDriver",
+                _strings.Get(driver.StorageDriverAvailable
+                    ? "PeDeploy.DriverSummaryStorageReady"
+                    : "PeDeploy.DriverSummaryStorageMissing"),
+                driver.StorageDriverDirectories.Count));
+        }
+
+        var newer = driver.SelectionDecisions.Count(item =>
+            item.SelectedSource == DesktopOps.Core.Drivers.DriverPackageSource.WindowsUpdate);
+        DriverSummaryLines.Add(_strings.Format(
+            "PeDeploy.DriverSummarySelection",
+            driver.SelectionDecisions.Count,
+            newer));
+        foreach (var note in driver.Notes)
+        {
+            DriverSummaryLines.Add(_strings.Format("PeDeploy.DriverSummaryNote", note));
+        }
+
+        if (driver.Backup is { DryRun: false } written)
+        {
+            DriverSummaryLines.Add(_strings.Format(
+                "PeDeploy.DriverSummaryReport",
+                Path.Combine(written.DestinationDirectory, "driver-decision-report.json")));
+        }
+
+        OnPropertyChanged(nameof(DriverSummaryVisibility));
+    }
+
+    private string FormatStorageKind(DesktopOps.Core.Drivers.StorageControllerKind kind)
+        => _strings.Get(kind switch
+        {
+            DesktopOps.Core.Drivers.StorageControllerKind.Ahci => "PeDeploy.StorageKindAhci",
+            DesktopOps.Core.Drivers.StorageControllerKind.Nvme => "PeDeploy.StorageKindNvme",
+            DesktopOps.Core.Drivers.StorageControllerKind.IntelVmd => "PeDeploy.StorageKindIntelVmd",
+            DesktopOps.Core.Drivers.StorageControllerKind.AmdRaid => "PeDeploy.StorageKindAmdRaid",
+            _ => "PeDeploy.StorageKindUnknown"
+        });
+
     private void NotifyCenterButtons()
     {
         OnPropertyChanged(nameof(StartDeployVisibility));
@@ -899,6 +1134,9 @@ public sealed partial class PeDeployViewModel : ObservableObject
         OnPropertyChanged(nameof(LoopIdleVisibility));
         OnPropertyChanged(nameof(LoopRebootPendingVisibility));
         OnPropertyChanged(nameof(LoopFailedVisibility));
+        OnPropertyChanged(nameof(CanChangeImage));
+        OnPropertyChanged(nameof(ChangeImageVisibility));
+        OnPropertyChanged(nameof(ChangeImageText));
     }
 
     private FirpeCarrierSource? BuildCarrierSource(out string? error)
@@ -1042,6 +1280,25 @@ public sealed partial class PeDeployViewModel : ObservableObject
             "PeDeploy.PlanDrivers",
             plan.DriverDirs.Count,
             plan.DriverPackages.Count));
+        if (_service.LastDriverPreparation is { } driver)
+        {
+            if (driver.SkippedAllDrivers)
+            {
+                Lines.Add(_strings.Format(
+                    "PeDeploy.PlanDriverVmSkip",
+                    driver.VirtualMachine.Platform ?? _strings.Get("PeDeploy.None")));
+            }
+            else
+            {
+                var packages = driver.Backup?.Packages.Count ?? 0;
+                var excluded = driver.Backup?.Excluded.Count ?? 0;
+                var newer = driver.SelectionDecisions.Count(item =>
+                    item.SelectedSource == DesktopOps.Core.Drivers.DriverPackageSource.WindowsUpdate);
+                Lines.Add(_strings.Format("PeDeploy.PlanDriverBackup", packages, excluded, newer));
+                Lines.Add(_strings.Format("PeDeploy.PlanDriverStorage", driver.StorageController.Kind));
+            }
+        }
+
         if (plan.Mode == PeGuidedMode.Auto)
         {
             Lines.Add(_strings.Format(

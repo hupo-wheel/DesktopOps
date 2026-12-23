@@ -28,7 +28,7 @@
     <x:String x:Key="Net.OffDescription">不开启时，装好系统后由路由器自动分配 IP（DHCP），插上网线或连上 Wi-Fi 就能上网。</x:String>
     <x:String x:Key="Net.AdvancedToggle">我需要固定 IP，展开填写</x:String>
     <x:String x:Key="Net.RiskBody">IP、掩码、网关、DNS 任一项填错，装好后可能无法上网。建议先跳过、用 DHCP 跑通整个安装流程，确认没问题后再回来配置静态 IP。</x:String>
-    <x:String x:Key="Net.InterfaceHint">请选择要配置的网卡（可点「检测本机网卡」获取 MAC 地址）</x:String>
+    <x:String x:Key="Net.InterfaceHint">已自动检测本机网卡；请选择要配置的网卡，或直接填写 MAC 地址。</x:String>
     <x:String x:Key="Net.SummarySkipped">网络：跳过（使用 DHCP 自动获取）</x:String>
     <x:String x:Key="Net.SummaryConfigured">网络：静态 IP {IPv4} / {Mask}，网关 {Gateway}</x:String>
 

@@ -6,7 +6,8 @@ namespace DesktopOps.Infrastructure.Deployment;
 /// <summary>介质落位请求。</summary>
 /// <param name="SourcePath">已校验的镜像文件（ISO / WIM / ESD）。</param>
 /// <param name="TargetDriveRoot">将被格式化的目标分区盘符根（如 C:）；介质不得落在该分区。</param>
-public sealed record MediaStageRequest(string SourcePath, string TargetDriveRoot);
+/// <param name="SourceSha256">源镜像 SHA256（可选；用于确认已有暂存介质属于同一镜像，避免同大小换镜像时误复用）。</param>
+public sealed record MediaStageRequest(string SourcePath, string TargetDriveRoot, string? SourceSha256 = null);
 
 /// <summary>介质落位结果。</summary>
 /// <param name="Succeeded">是否成功。</param>
@@ -261,7 +262,7 @@ public sealed class DeploymentMediaStager
             }
 
             return await Task.Run(
-                () => CopyImage(sourceFull, extension, target, progress),
+                () => CopyImage(sourceFull, extension, target, progress, request.SourceSha256),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -278,7 +279,7 @@ public sealed class DeploymentMediaStager
             if (File.Exists(wim))
             {
                 return await Task.Run(
-                    () => CopyImage(wim, ".wim", target, progress),
+                    () => CopyImage(wim, ".wim", target, progress, request.SourceSha256),
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -286,7 +287,7 @@ public sealed class DeploymentMediaStager
             if (File.Exists(esd))
             {
                 return await Task.Run(
-                    () => CopyImage(esd, ".esd", target, progress),
+                    () => CopyImage(esd, ".esd", target, progress, request.SourceSha256),
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -300,7 +301,8 @@ public sealed class DeploymentMediaStager
         string sourceImageFile,
         string extension,
         string targetRoot,
-        IProgress<string>? progress)
+        IProgress<string>? progress,
+        string? sourceSha256)
     {
         var size = new FileInfo(sourceImageFile).Length;
         var destination = MediaStagingPlanner.ChooseDestinationRoot(targetRoot, _drives(), size);
@@ -315,8 +317,11 @@ public sealed class DeploymentMediaStager
         var mediaRoot = destination + "\\" + MediaStagingPlanner.MediaDirectoryName;
         var relative = "sources\\install" + extension;
         var destinationFile = mediaRoot + "\\" + relative;
+        var sidecarFile = destinationFile + SourceHashSidecarSuffix;
         var existing = new FileInfo(destinationFile);
-        if (existing.Exists && existing.Length == size)
+        if (existing.Exists
+            && existing.Length == size
+            && IsSameSource(sourceImageFile, destinationFile, sidecarFile, sourceSha256))
         {
             return new MediaStageResult(true, mediaRoot, relative, destinationFile, size, Reused: true, []);
         }
@@ -328,7 +333,130 @@ public sealed class DeploymentMediaStager
         var tempFile = destinationFile + ".tmp";
         File.Copy(sourceImageFile, tempFile, overwrite: true);
         File.Move(tempFile, destinationFile, overwrite: true);
+        if (IsSha256Hex(sourceSha256))
+        {
+            TryWriteSourceHash(sidecarFile, sourceSha256!);
+        }
+        else
+        {
+            TryDeleteFile(sidecarFile);
+        }
+
         return new MediaStageResult(true, mediaRoot, relative, destinationFile, size, Reused: false, []);
+    }
+
+    private const string SourceHashSidecarSuffix = ".source.sha256";
+
+    private static bool IsSameSource(
+        string sourceImageFile,
+        string destinationFile,
+        string sidecarFile,
+        string? sourceSha256)
+    {
+        if (IsSha256Hex(sourceSha256) && TryReadSourceHash(sidecarFile) is { } recorded
+            && string.Equals(recorded, sourceSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!FilesHaveSameContent(sourceImageFile, destinationFile))
+        {
+            return false;
+        }
+
+        if (IsSha256Hex(sourceSha256))
+        {
+            TryWriteSourceHash(sidecarFile, sourceSha256!);
+        }
+
+        return true;
+    }
+
+    private static bool FilesHaveSameContent(string leftPath, string rightPath)
+    {
+        const int bufferSize = 81920;
+        try
+        {
+            using var left = new FileStream(
+                leftPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.SequentialScan);
+            using var right = new FileStream(
+                rightPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, FileOptions.SequentialScan);
+            if (left.Length != right.Length)
+            {
+                return false;
+            }
+
+            var leftBuffer = new byte[bufferSize];
+            var rightBuffer = new byte[bufferSize];
+            while (true)
+            {
+                var leftRead = left.Read(leftBuffer, 0, bufferSize);
+                var rightRead = right.Read(rightBuffer, 0, bufferSize);
+                if (leftRead != rightRead)
+                {
+                    return false;
+                }
+
+                if (leftRead == 0)
+                {
+                    return true;
+                }
+
+                if (!leftBuffer.AsSpan(0, leftRead).SequenceEqual(rightBuffer.AsSpan(0, rightRead)))
+                {
+                    return false;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSha256Hex(string? value)
+        => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+
+    private static string? TryReadSourceHash(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void TryWriteSourceHash(string path, string sha256)
+    {
+        try
+        {
+            File.WriteAllText(path, sha256.Trim().ToLowerInvariant());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 记录来源哈希失败只影响下次是否复用，不阻断介质落位。
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private static MediaStageResult Fail(string error)

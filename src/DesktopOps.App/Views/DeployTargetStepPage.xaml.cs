@@ -18,7 +18,9 @@ public sealed partial class DeployTargetStepPage : Page
         ViewModel = new DeployTargetStepViewModel(
             services.Wizard,
             new LocalDiskProbe(services.ProcessRunner),
-            services.Logger);
+            services.Logger,
+            services.VirtualMachine,
+            services.StorageControllers);
         InitializeComponent();
         var novice = services.Settings.WizardMode == WizardMode.Novice;
         StepTitle.Text = novice ? "第 2 步：装到哪（目标与分区）" : "第 2 步：安装位置（目标与分区）";
@@ -26,10 +28,17 @@ public sealed partial class DeployTargetStepPage : Page
         _initializingMode = true;
         ModeButtons.SelectedIndex = services.Wizard.DeployTarget.ManualMode ? 1 : 0;
         _initializingMode = false;
+        Loaded += OnLoaded;
     }
 
     /// <summary>第 3 步显示模型。</summary>
     public DeployTargetStepViewModel ViewModel { get; }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= OnLoaded;
+        await ViewModel.AutoProbeOnEnterAsync();
+    }
 
     private void OnModeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -39,6 +48,10 @@ public sealed partial class DeployTargetStepPage : Page
         }
 
         ViewModel.IsManualMode = ModeButtons.SelectedIndex == 1;
+        if (!ViewModel.IsManualMode)
+        {
+            _ = ViewModel.AutoProbeOnEnterAsync();
+        }
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e)

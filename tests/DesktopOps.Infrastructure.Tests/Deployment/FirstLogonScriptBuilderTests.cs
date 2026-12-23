@@ -72,6 +72,20 @@ public sealed class FirstLogonScriptBuilderTests
     }
 
     [Fact]
+    public void BuildScript_WithWindowsUpdateDrivers_Includes_Install_And_Hide()
+    {
+        var cleanup = new DeploymentCleanup([], null) { RunWindowsUpdateDrivers = true };
+        FirstLogonScriptBuilder.NeedsScript(false, cleanup).Should().BeTrue();
+
+        var script = FirstLogonScriptBuilder.BuildScript(false, null, cleanup);
+
+        script.Should().Contain("Microsoft.Update.Session");
+        script.Should().Contain("CreateUpdateInstaller");
+        script.Should().Contain("IsHidden");
+        script.Should().Contain("wu-drivers-result.json");
+    }
+
+    [Fact]
     public void BuildScript_Escapes_SingleQuotes_In_Target()
     {
         var cleanup = new DeploymentCleanup(

@@ -31,7 +31,40 @@ public sealed class DeploymentPreflightEvaluatorTests
 
         checks.Should().OnlyContain(item => item.Severity == PreflightSeverity.Pass);
         checks.Select(item => item.Id).Should().Equal(
-            "admin", "os", "image", "target", "carrier", "staging", "boot", "residual");
+            "admin", "os", "image", "target", "drivers", "carrier", "staging", "boot", "residual");
+    }
+
+    [Fact]
+    public void VirtualMachine_Skips_Driver_Checks()
+    {
+        var check = Check(
+            DeploymentPreflightEvaluator.Evaluate(ReadyFacts() with
+            {
+                IsVirtualMachine = true,
+                VirtualMachinePlatform = "VMware",
+                StorageDriverRequired = true,
+                StorageDriverAvailable = false
+            }),
+            "drivers");
+
+        check.Severity.Should().Be(PreflightSeverity.Pass);
+        check.Message.Should().Contain("虚拟机");
+    }
+
+    [Fact]
+    public void Missing_StorageDriver_Blocks()
+    {
+        var check = Check(
+            DeploymentPreflightEvaluator.Evaluate(ReadyFacts() with
+            {
+                StorageDriverRequired = true,
+                StorageDriverAvailable = false,
+                StorageControllerName = "Intel VMD"
+            }),
+            "drivers");
+
+        check.Severity.Should().Be(PreflightSeverity.Fail);
+        check.FixHint.Should().Contain("VMD");
     }
 
     [Fact]

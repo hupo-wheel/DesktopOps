@@ -53,6 +53,18 @@
              Link="manifests\pe\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+
+    <!-- 驱动备份排除、RAID/VMD 识别与虚拟机短路清单。 -->
+    <Content Include="..\..\manifests\drivers\**\*.yaml"
+             Link="manifests\drivers\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
+    <!-- ED2K 服务器清单（自研 ED2K 客户端选路与源查询必需）。 -->
+    <Content Include="..\..\manifests\ed2k\**\*.yaml"
+             Link="manifests\ed2k\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\assets\oem\**\*"
              Link="assets\oem\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"

@@ -78,6 +78,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     {
         Loaded -= OnLoaded;
         Review.Generate();
+        await Review.GenerateDeployPlanAsync();
         await Pe.RefreshAsync();
         await RefreshPreflightAsync();
     }

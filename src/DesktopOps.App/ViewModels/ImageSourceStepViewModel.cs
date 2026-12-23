@@ -29,8 +29,18 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         new(
             ImageSourceKind.Http,
             "HTTP(S) 下载",
-            "匿名下载，支持 Range 断点续传；URL 中不得包含用户名或密码。",
-            "https://服务器地址/路径/install.wim")
+            "匿名下载，支持 Range 断点续传，大文件自动多线程分段加速；URL 中不得包含用户名或密码。",
+            "https://服务器地址/路径/install.wim"),
+        new(
+            ImageSourceKind.Ed2k,
+            "ED2K 链接",
+            "粘贴 ed2k://|file|文件名|大小|哈希|/ 链接后自动识别并开始下载；多服务器并发探测低延迟优选，多源分片并行与断点续传。",
+            "ed2k://|file|镜像文件名.iso|文件字节数|32位哈希|/"),
+        new(
+            ImageSourceKind.BitTorrent,
+            "BitTorrent / 磁力链接",
+            "粘贴 magnet:?xt=urn:btih:... 磁力链接，或浏览/填写 .torrent 文件后自动开始下载；仅支持单文件资源，多 Tracker 与 DHT 自动优选快节点。",
+            "magnet:?xt=urn:btih:40位十六进制信息哈希&dn=镜像文件名.iso")
     ];
 
     private readonly IImageAcquisitionService _acquisition;
@@ -40,6 +50,8 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     private readonly IsoMediaMounter? _isoMedia;
     private readonly ProcessorProbe? _processorProbe;
     private CancellationTokenSource? _cancellation;
+    private CancellationTokenSource? _autoStartDebounce;
+    private bool _autoKindSwitch;
     private string? _mountedIsoPath;
     private string? _mountedIsoRoot;
     private string? _osWarning;
@@ -163,9 +175,11 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     /// <summary>当前是否空闲。</summary>
     public bool IsNotBusy => !IsBusy;
 
-    /// <summary>浏览按钮可见性：仅本地文件源支持文件选择。</summary>
+    /// <summary>浏览按钮可见性：本地文件与 BitTorrent（选择 .torrent）支持文件选择。</summary>
     public Visibility BrowseVisibility
-        => SelectedSourceKind.Kind == ImageSourceKind.LocalFile ? Visibility.Visible : Visibility.Collapsed;
+        => SelectedSourceKind.Kind is ImageSourceKind.LocalFile or ImageSourceKind.BitTorrent
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     /// <summary>获取中状态可见性。</summary>
     public Visibility BusyVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
@@ -255,6 +269,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             _session.AcquiredImage = image;
             _session.ImageOs = cachedInfo;
             _session.SelectedIndex = null;
+            _session.LastAppxProbe = null;
             AcquiredSummary = BuildAcquiredSummary(image);
             AcquiredHashText = BuildAcquiredHashText(image);
             var acquiredMessage = image.Deduplicated
@@ -315,12 +330,25 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
+        var extension = Path.GetExtension(pickedPath);
+        if (extension.Equals(".torrent", StringComparison.OrdinalIgnoreCase))
+        {
+            var torrentOption = KindOptions.First(item => item.Kind == ImageSourceKind.BitTorrent);
+            if (SelectedSourceKind.Kind != ImageSourceKind.BitTorrent)
+            {
+                SelectedSourceKind = torrentOption;
+            }
+
+            Location = pickedPath;
+            return;
+        }
+
         if (SelectedSourceKind.Kind != ImageSourceKind.LocalFile)
         {
             SelectedSourceKind = KindOptions[0];
         }
 
-        var isIso = string.Equals(Path.GetExtension(pickedPath), ".iso", StringComparison.OrdinalIgnoreCase);
+        var isIso = extension.Equals(".iso", StringComparison.OrdinalIgnoreCase);
         if (!isIso)
         {
             await UnmountMountedIsoAsync().ConfigureAwait(true);
@@ -407,6 +435,10 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     /// <summary>释放取消源并卸载本页挂载的 ISO；页面卸载时调用，不影响再次进入向导。</summary>
     public void Dispose()
     {
+        IsDisposed = true;
+        _autoStartDebounce?.Cancel();
+        _autoStartDebounce?.Dispose();
+        _autoStartDebounce = null;
         var cancellation = _cancellation;
         _cancellation = null;
         cancellation?.Cancel();
@@ -486,12 +518,97 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         OnPropertyChanged(nameof(Placeholder));
         OnPropertyChanged(nameof(KindDescription));
         OnPropertyChanged(nameof(BrowseVisibility));
-        InvalidateAcquired();
+        if (!_autoKindSwitch)
+        {
+            InvalidateAcquired();
+        }
     }
 
-    partial void OnLocationChanged(string value) => InvalidateAcquired();
+    partial void OnLocationChanged(string value)
+    {
+        if (!_autoKindSwitch)
+        {
+            InvalidateAcquired();
+        }
+
+        TryDetectAndAutoDownload(value);
+    }
 
     partial void OnExpectedSha256Changed(string value) => InvalidateAcquired();
+
+    private void TryDetectAndAutoDownload(string value)
+    {
+        if (_initializing || IsBusy || string.IsNullOrWhiteSpace(value))
+        {
+            return;
+        }
+
+        var kind = P2PLinkParser.DetectKind(value);
+        if (kind is null)
+        {
+            return;
+        }
+
+        if (SelectedSourceKind.Kind != kind.Value)
+        {
+            var option = KindOptions.FirstOrDefault(item => item.Kind == kind.Value);
+            if (option is null)
+            {
+                return;
+            }
+
+            _autoKindSwitch = true;
+            try
+            {
+                SelectedSourceKind = option;
+            }
+            finally
+            {
+                _autoKindSwitch = false;
+            }
+
+            InvalidateAcquired();
+        }
+
+        var pending = _autoStartDebounce;
+        _autoStartDebounce = new CancellationTokenSource();
+        pending?.Cancel();
+        pending?.Dispose();
+        _ = AutoStartAfterDebounceAsync(value.Trim(), _autoStartDebounce.Token);
+    }
+
+    private async Task AutoStartAfterDebounceAsync(string link, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(500, cancellationToken).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested || IsBusy || IsDisposed)
+        {
+            return;
+        }
+
+        if (!string.Equals(link, Location.Trim(), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var source = new ImageSourceDescriptor(SelectedSourceKind.Kind, link, ExpectedSha256.Trim());
+        if (ImageSourceValidator.Validate(source).Count > 0)
+        {
+            return;
+        }
+
+        await AcquireAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>页面释放后阻止防抖自动下载继续触发。</summary>
+    public bool IsDisposed { get; private set; }
 
     private void InvalidateAcquired()
     {
@@ -512,6 +629,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         _session.AcquiredImage = null;
         _session.ImageOs = null;
         _session.SelectedIndex = null;
+        _session.LastAppxProbe = null;
         AcquiredSummary = string.Empty;
         AcquiredHashText = string.Empty;
         IsStatusOpen = false;

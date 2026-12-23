@@ -41,6 +41,7 @@ public sealed partial class WizardPage : Page
         }
 
         var mode = services.Settings.WizardMode;
+        var openImageSource = services.ConsumeImageSourceStep();
         _initializing = true;
         ModeButtons.SelectedIndex = mode == WizardMode.Expert ? 1 : 0;
         ModeTip.Text = services.Strings.Get(mode == WizardMode.Expert ? "Mode.ExpertTip" : "Mode.NoviceTip");
@@ -48,7 +49,7 @@ public sealed partial class WizardPage : Page
         UpdateChipVisibility(mode);
 
         WizardFrame.Navigated += OnFrameNavigated;
-        NavigateWizard(GetEntryPage(mode, services.Wizard));
+        NavigateWizard(openImageSource ? typeof(ImageSourceStepPage) : GetEntryPage(mode, services.Wizard));
     }
 
     private static Type GetEntryPage(WizardMode mode, WizardSession session)
@@ -179,14 +180,8 @@ public sealed partial class WizardPage : Page
             return;
         }
 
-        var target = group[0];
-        if (target == typeof(ImageSourceStepPage)
-            && ((App)Application.Current).Services.Wizard.AcquiredImage is not null)
-        {
-            target = typeof(ImageSelectionStepPage);
-        }
-
-        NavigateWizard(target);
+        // 已获取镜像后仍允许回到来源页更换镜像（ISO / WIM / 下载源），索引页只做版本选择。
+        NavigateWizard(group[0]);
     }
 
     private void OnNoviceChipClick(object sender, RoutedEventArgs e)
@@ -199,7 +194,7 @@ public sealed partial class WizardPage : Page
         var services = ((App)Application.Current).Services;
         Type? target = tag switch
         {
-            "1" => services.Wizard.AcquiredImage is null ? typeof(ImageSourceStepPage) : typeof(ImageSelectionStepPage),
+            "1" => typeof(ImageSourceStepPage),
             "2" => typeof(DeployTargetStepPage),
             "3" => typeof(NoviceAccountPage),
             "4" => typeof(ConfirmStepPage),

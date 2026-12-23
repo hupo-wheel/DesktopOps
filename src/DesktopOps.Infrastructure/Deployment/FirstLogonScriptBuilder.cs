@@ -1,4 +1,5 @@
 using System.Text;
+using DesktopOps.Infrastructure.Drivers;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
@@ -34,7 +35,9 @@ public static class FirstLogonScriptBuilder
     /// <param name="cleanup">清理清单。</param>
     /// <returns>是否需要首登任务。</returns>
     public static bool NeedsScript(bool emitFirstBootEvidence, DeploymentCleanup? cleanup)
-        => emitFirstBootEvidence || cleanup is { FirstLogon.Count: > 0 };
+        => emitFirstBootEvidence
+            || cleanup is { FirstLogon.Count: > 0 }
+            || cleanup is { RunWindowsUpdateDrivers: true };
 
     /// <summary>构造注册 SYSTEM onlogon 计划任务的命令行（specialize RunSynchronousCommand 的 Path）。</summary>
     /// <returns>命令行文本。</returns>
@@ -105,6 +108,25 @@ public static class FirstLogonScriptBuilder
             builder.AppendLine();
         }
 
+        if (cleanup is { RunWindowsUpdateDrivers: true })
+        {
+            builder.AppendLine();
+            builder.AppendLine("# windows update driver updates (filter/hide blocked AMD display drivers)");
+            builder.AppendLine("try {");
+            builder.AppendLine("    $wuOut = & {");
+            foreach (var line in BuildWindowsUpdateDriverScript().Split('\n'))
+            {
+                builder.AppendLine("        " + line.TrimEnd('\r'));
+            }
+
+            builder.AppendLine("    }");
+            builder.AppendLine("    if ($wuOut) {");
+            builder.AppendLine("        Set-Content -LiteralPath (Join-Path $resultDir 'wu-drivers-result.json') -Value ($wuOut -join [Environment]::NewLine) -Encoding UTF8 -Force");
+            builder.AppendLine("    }");
+            builder.AppendLine("} catch { }");
+            builder.AppendLine();
+        }
+
         builder.AppendLine("$report = [ordered]@{");
         builder.AppendLine("    task = '" + Literal(TaskName) + "'");
         builder.AppendLine("    jobId = '" + Literal(jobId ?? string.Empty) + "'");
@@ -133,6 +155,15 @@ public static class FirstLogonScriptBuilder
         builder.AppendLine("schtasks.exe /delete /f /tn '" + Literal(TaskName) + "' 2>$null | Out-Null");
         builder.AppendLine("Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue");
         return builder.ToString();
+    }
+
+    private static string BuildWindowsUpdateDriverScript()
+    {
+        var rules = DriverManifestLoader.LoadWindowsUpdateBlockRules(
+            Path.Combine(AppContext.BaseDirectory, "manifests", "drivers"));
+        var install = WindowsUpdateDriverService.BuildInstallScript(rules);
+        var hide = WindowsUpdateDriverService.BuildHideBlockedScript(rules);
+        return install + Environment.NewLine + "& {" + Environment.NewLine + hide + Environment.NewLine + "} | Out-Null";
     }
 
     private static string KindName(DeploymentCleanupActionKind kind) => kind switch

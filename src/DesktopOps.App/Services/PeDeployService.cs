@@ -6,6 +6,7 @@ using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Drivers;
 using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Paths;
@@ -125,8 +126,13 @@ public sealed class PeDeployService
     private readonly DeploymentDraftStore _drafts;
     private readonly DeploymentMediaStager _mediaStager;
     private readonly SettingsService? _settings;
+    private readonly DriverPreparationService? _driverPreparation;
+    private readonly VirtualMachineDetector? _virtualMachine;
+    private readonly StorageControllerProbe? _storageControllers;
+    private DriverPreparationResult? _lastDriverPreparation;
     private string? _currentJobId;
     private string? _currentPlanFile;
+    private int _preparingMedia;
 
     /// <summary>创建服务。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -143,7 +149,10 @@ public sealed class PeDeployService
         IFirpeInjector injector,
         IStructuredLogger logger,
         SettingsService? settings = null,
-        IIsoMounter? isoMounter = null)
+        IIsoMounter? isoMounter = null,
+        DriverPreparationService? driverPreparation = null,
+        VirtualMachineDetector? virtualMachine = null,
+        StorageControllerProbe? storageControllers = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(paths);
@@ -158,6 +167,9 @@ public sealed class PeDeployService
         _jobs = new DeploymentJobCoordinator(_paths.JobsDirectory);
         _drafts = new DeploymentDraftStore(_paths.JobsDirectory);
         _settings = settings;
+        _driverPreparation = driverPreparation;
+        _virtualMachine = virtualMachine;
+        _storageControllers = storageControllers;
         _mediaStager = new DeploymentMediaStager(isoMounter);
     }
 
@@ -169,6 +181,9 @@ public sealed class PeDeployService
 
     /// <summary>载体注入产物目录（产出注入后的 WIM / BOOT.SDI）。</summary>
     public string PeBuildsDirectory => _paths.PeBuildsDirectory;
+
+    /// <summary>最近一次驱动准备结果（虚拟机跳过、备份、存储控制器与版本选择）。</summary>
+    public DriverPreparationResult? LastDriverPreparation => _lastDriverPreparation;
 
     /// <summary>探测 FirPE 载体：结构校验 + 源指纹（只读，不写盘）。</summary>
     /// <param name="source">载体来源。</param>
@@ -286,13 +301,14 @@ public sealed class PeDeployService
             return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, ["暂存目录不能为空。"]);
         }
 
+        // 闭环默认 auto：确认串留空时按当前四要素自动生成并固化进计划（计划哈希 + 人工授权负责绑定）。
+        _lastDriverPreparation = null;
         var planInput = BuildPlanInput(options, out var errors);
         if (planInput is null)
         {
             return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
         }
 
-        // 闭环默认 auto：确认串留空时按当前四要素自动生成并固化进计划（计划哈希 + 人工授权负责绑定）。
         planInput = PeGuidedPlanFactory.WithAutoTokens(planInput);
 
         // 介质落位：把 install 映像放到非目标分区的 DesktopOpsMedia\sources\（格式化目标分区后 PE 仍可读取）。
@@ -308,6 +324,71 @@ public sealed class PeDeployService
 
             mediaStage = staged;
             progress?.Report("安装介质已就绪：" + staged.MediaRoot + (staged.Reused ? "（复用已有）" : "（已复制）"));
+
+            if (_driverPreparation is not null)
+            {
+                progress?.Report("正在自动探测硬件并备份当前系统驱动…");
+                var mediaDriveRoot = Path.GetPathRoot(staged.MediaRoot);
+                var backupDirectory = string.IsNullOrWhiteSpace(mediaDriveRoot)
+                    ? Path.Combine(_paths.RootDirectory, "driver-backup")
+                    : Path.Combine(mediaDriveRoot, "DesktopOpsDrivers");
+                _lastDriverPreparation = await _driverPreparation
+                    .PrepareAsync(
+                        new DriverPreparationRequest(
+                            backupDirectory,
+                            AllowWindowsUpdateDrivers: !IsWindowsUpdateDriverDisabledByOptimization()),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                progress?.Report(_lastDriverPreparation.SkippedAllDrivers
+                    ? "检测到虚拟机环境：已跳过全部驱动相关步骤。"
+                    : "驱动备份完成：" + (_lastDriverPreparation.Backup?.Packages.Count ?? 0) + " 个驱动包。");
+
+                if (!_lastDriverPreparation.SkippedAllDrivers
+                    && _lastDriverPreparation.StorageDriverDirectories.Count > 0)
+                {
+                    if (string.IsNullOrWhiteSpace(options.WimPath) || !File.Exists(options.WimPath))
+                    {
+                        return new DeploymentPrepareResult(
+                            false,
+                            string.Empty,
+                            string.Empty,
+                            0,
+                            null,
+                            ["检测到 Intel VMD / AMD RAID，需要把阵列驱动注入 PE 启动镜像，但未提供有效的 FirPE WIM 路径。"]);
+                    }
+
+                    var peInjector = new PeDriverInjector(_runner);
+                    foreach (var driverDirectory in _lastDriverPreparation.StorageDriverDirectories)
+                    {
+                        var injectMount = Path.Combine(
+                            _paths.RootDirectory,
+                            "pe-driver-mount-" + Guid.NewGuid().ToString("N")[..8]);
+                        var injected = await peInjector
+                            .InjectAsync(options.WimPath, 1, driverDirectory, injectMount, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (!injected.Succeeded)
+                        {
+                            return new DeploymentPrepareResult(
+                                false,
+                                string.Empty,
+                                string.Empty,
+                                0,
+                                null,
+                                [injected.Message]);
+                        }
+                    }
+
+                    progress?.Report("阵列驱动已注入 PE 启动镜像。");
+                }
+
+                planInput = BuildPlanInput(options, out errors);
+                if (planInput is null)
+                {
+                    return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
+                }
+
+                planInput = PeGuidedPlanFactory.WithAutoTokens(planInput);
+            }
         }
 
         var unattendContent = _session.LastGeneratedXml;
@@ -327,7 +408,10 @@ public sealed class PeDeployService
                 string.IsNullOrWhiteSpace(options.Description) ? DefaultBootDescription : options.Description!.Trim(),
                 OneShot: true,
                 ClearEspBootSequenceOnSuccess: true),
-            Cleanup = DeploymentCleanupDefaults.CreateDefault()
+            Cleanup = DeploymentCleanupDefaults.CreateDefault() with
+            {
+                RunWindowsUpdateDrivers = _lastDriverPreparation is { SkippedAllDrivers: false }
+            }
         });
 
         var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
@@ -417,8 +501,118 @@ public sealed class PeDeployService
                 ["无法确定目标分区盘符：无法为安装介质选择非目标分区。"]);
         }
 
-        return await _mediaStager.StageAsync(new MediaStageRequest(image.FilePath, driveRoot), progress, cancellationToken)
-            .ConfigureAwait(false);
+        Interlocked.Increment(ref _preparingMedia);
+        try
+        {
+            return await _mediaStager.StageAsync(
+                    new MediaStageRequest(image.FilePath, driveRoot, image.Sha256),
+                    progress,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _preparingMedia);
+        }
+    }
+
+    /// <summary>是否正在把镜像复制到暂存介质（此时退出不清理缓存，避免打断复制）。</summary>
+    /// <returns>正在复制安装介质时返回 true。</returns>
+    public bool IsPreparingDeploymentMedia => Volatile.Read(ref _preparingMedia) > 0;
+
+    /// <summary>把尚未注册引导的已准备作业回退为草稿；已注册引导或安装中的作业不会被静默重置。</summary>
+    /// <returns>是否已重置为草稿。</returns>
+    public bool ResetPreparation()
+    {
+        DeploymentJob? job;
+        try
+        {
+            job = _jobs.FindLatest(out _);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        if (job is not null)
+        {
+            if (job.State is DeploymentJobState.BootRegistered or DeploymentJobState.Installing
+                or DeploymentJobState.Succeeded or DeploymentJobState.Cleaned)
+            {
+                return false;
+            }
+
+            if ((job.State is DeploymentJobState.Staged or DeploymentJobState.CarrierReady)
+                && _jobs.TryAdvance(job.JobId, DeploymentJobState.Draft, out _) is null)
+            {
+                return false;
+            }
+        }
+
+        _lastDriverPreparation = null;
+        _currentJobId = null;
+        _currentPlanFile = null;
+        return true;
+    }
+
+    /// <summary>若向导会话已切换到另一镜像，把此前已准备但尚未注册引导的作业回退为草稿。</summary>
+    private void ReconcilePreparedJobWithSession()
+    {
+        var image = _session.AcquiredImage;
+        if (image is null)
+        {
+            return;
+        }
+
+        DeploymentJob? job;
+        try
+        {
+            job = _jobs.FindLatest(out _);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        if (job is null || job.State is not (DeploymentJobState.Staged or DeploymentJobState.CarrierReady))
+        {
+            return;
+        }
+
+        var draft = _drafts.TryLoad(job.JobId, out _);
+        if (draft is null
+            || (string.IsNullOrWhiteSpace(draft.ImageSha256) && string.IsNullOrWhiteSpace(draft.ImageFilePath)))
+        {
+            return;
+        }
+
+        var sameSha = !string.IsNullOrWhiteSpace(draft.ImageSha256)
+            && string.Equals(draft.ImageSha256, image.Sha256, StringComparison.OrdinalIgnoreCase);
+        var samePath = false;
+        try
+        {
+            samePath = !string.IsNullOrWhiteSpace(draft.ImageFilePath)
+                && string.Equals(
+                    Path.GetFullPath(draft.ImageFilePath),
+                    Path.GetFullPath(image.FilePath),
+                    StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+
+        if (sameSha || samePath)
+        {
+            return;
+        }
+
+        if (_jobs.TryAdvance(job.JobId, DeploymentJobState.Draft, out _) is not null)
+        {
+            _lastDriverPreparation = null;
+            _currentJobId = null;
+            _currentPlanFile = null;
+        }
     }
 
     private static DeploymentPeCarrier? BuildPeCarrierNode(PeDeployPlanOptions options)
@@ -492,14 +686,32 @@ public sealed class PeDeployService
             var driverDirs = drivers?.Directories
                 .Where(item => item.Enabled)
                 .Select(item => item.Path!.Trim())
-                .ToArray() ?? [];
+                .ToList() ?? [];
             var driverPackages = drivers?.Packages
                 .Where(item => item.Enabled)
                 .Select(item => item.Path!.Trim())
-                .ToArray() ?? [];
+                .ToList() ?? [];
+            if (_lastDriverPreparation is { SkippedAllDrivers: true })
+            {
+                driverDirs.Clear();
+                driverPackages.Clear();
+            }
+            else if (_lastDriverPreparation?.Backup is { Packages.Count: > 0 } backup)
+            {
+                driverDirs.Add(backup.DestinationDirectory);
+            }
 
             // 真实执行时驱动注入发生在格式化之后；启用的路径缺失必须在计划态阻断。
             var missing = new List<string>();
+            if (_lastDriverPreparation is
+                {
+                    SkippedAllDrivers: false,
+                    StorageController.RequiresDriverInjection: true,
+                    StorageDriverAvailable: false
+                })
+            {
+                missing.Add("检测到 Intel VMD / AMD RAID 存储控制器，但备份中未找到匹配的阵列驱动：请先在当前系统安装对应驱动或提供离线驱动目录。");
+            }
             foreach (var directory in driverDirs)
             {
                 if (!Directory.Exists(directory))
@@ -721,6 +933,7 @@ public sealed class PeDeployService
     /// <returns>状态快照。</returns>
     public async Task<DeploymentCenterSnapshot> GetCenterSnapshotAsync(CancellationToken cancellationToken = default)
     {
+        ReconcilePreparedJobWithSession();
         var job = _jobs.FindLatest(out _);
         var staging = ResolveJobStaging(job) ?? PeBootOrchestrator.DefaultStagingDirectory;
         var result = ReadStagedResult(staging);
@@ -835,8 +1048,41 @@ public sealed class PeDeployService
         var hasResult = ReadStagedResult(staging).Exists
             || File.Exists(Path.Combine(PeBootOrchestrator.DefaultStagingDirectory, PeGuidedPlanStore.ResultFileName));
 
+        var isVirtualMachine = false;
+        string? virtualMachinePlatform = null;
+        if (_virtualMachine is not null)
+        {
+            var vm = await _virtualMachine.DetectAsync(cancellationToken).ConfigureAwait(false);
+            isVirtualMachine = vm.IsVirtualMachine;
+            virtualMachinePlatform = vm.Platform;
+        }
+
+        var storageDriverRequired = false;
+        var storageDriverAvailable = false;
+        string? storageControllerName = null;
+        if (!isVirtualMachine && _storageControllers is not null)
+        {
+            var storage = await _storageControllers.DetectAsync(cancellationToken).ConfigureAwait(false);
+            storageDriverRequired = storage.RequiresDriverInjection;
+            // 当前系统能识别该控制器，说明驱动已加载；部署准备阶段会实际导出并再次校验。
+            storageDriverAvailable = storage.RequiresDriverInjection;
+            storageControllerName = storage.Kind switch
+            {
+                DesktopOps.Core.Drivers.StorageControllerKind.IntelVmd => "Intel VMD",
+                DesktopOps.Core.Drivers.StorageControllerKind.AmdRaid => "AMD RAID",
+                DesktopOps.Core.Drivers.StorageControllerKind.Ahci => "AHCI",
+                DesktopOps.Core.Drivers.StorageControllerKind.Nvme => "NVMe",
+                _ => null
+            };
+        }
+
         var facts = new DeploymentPreflightFacts
         {
+            IsVirtualMachine = isVirtualMachine,
+            VirtualMachinePlatform = virtualMachinePlatform,
+            StorageDriverRequired = storageDriverRequired,
+            StorageDriverAvailable = storageDriverAvailable,
+            StorageControllerName = storageControllerName,
             IsElevated = IsCurrentProcessElevated(),
             OsBuildNumber = Environment.OSVersion.Version.Build,
             ImageAcquired = image is not null,
@@ -885,6 +1131,19 @@ public sealed class PeDeployService
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
         }
+    }
+
+    private bool IsWindowsUpdateDriverDisabledByOptimization()
+    {
+        var selection = _session.Optimization.CatalogSelection;
+        if (selection is null || selection.EnabledItems.Count == 0)
+        {
+            return false;
+        }
+
+        var conflictItems = DriverManifestLoader.LoadWindowsUpdateDisabledOptimizationItems(
+            Path.Combine(AppContext.BaseDirectory, "manifests", "drivers"));
+        return conflictItems.Any(item => selection.EnabledItems.Contains(item, StringComparer.Ordinal));
     }
 
     private static string? ResolveJobStaging(DeploymentJob? job)

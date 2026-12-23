@@ -5,8 +5,10 @@ using DesktopOps.Core.Logging;
 using DesktopOps.Core.SelfCheck;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Desktop;
+using DesktopOps.Infrastructure.Drivers;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
+using DesktopOps.Infrastructure.Images.P2P;
 using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Logging;
 using DesktopOps.Infrastructure.Manifests;
@@ -52,15 +54,17 @@ public sealed class AppServices : IDisposable
         Processor = new ProcessorProbe(ProcessRunner);
         ServerHardware = new ServerHardwareProbe(ProcessRunner);
         DismService = new DismService(ProcessRunner, logger: Logger);
-        AppxProbe = new DismAppxImageProbe(
+        AppxProbe = new SharedAppxImageProbe(new DismAppxImageProbe(
             ProcessRunner,
             Path.Combine(Paths.CacheRoot, "appx-probe"),
             Path.Combine(Paths.RootDirectory, "temp"),
-            Logger);
+            Logger));
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
             _httpClient,
-            Logger);
+            Logger,
+            new MonoTorrentImageDownloader(_httpClient),
+            new Ed2kImageDownloader(Path.Combine(AppContext.BaseDirectory, "manifests", "ed2k", "servers.yaml")));
         ImageIndexes = new WimImageIndexService(DismService, Logger);
         SelfCheck = new SelfCheckService(new WindowsSelfCheckProbe(), Logger);
         StartupSelfCheck = new StartupSelfCheckViewModel(
@@ -71,6 +75,18 @@ public sealed class AppServices : IDisposable
         Settings = new SettingsService(new JsonSettingsStore(Paths.SettingsFilePath, Logger));
         Theme = new ThemeService(new DesktopWallpaperSampler(), Settings, Logger, dispatcherQueue);
         var manifestDirectory = Path.Combine(AppContext.BaseDirectory, "manifests");
+        var driverManifestDirectory = Path.Combine(manifestDirectory, "drivers");
+        DriverBackup = new DriverBackupService(
+            ProcessRunner,
+            DriverManifestLoader.LoadExclusionPolicy(driverManifestDirectory));
+        VirtualMachine = new VirtualMachineDetector(ProcessRunner, driverManifestDirectory);
+        StorageControllers = new StorageControllerProbe(ProcessRunner, driverManifestDirectory);
+        WindowsUpdateDrivers = new WindowsUpdateDriverService(ProcessRunner, driverManifestDirectory);
+        DriverPreparation = new DriverPreparationService(
+            VirtualMachine,
+            StorageControllers,
+            DriverBackup,
+            WindowsUpdateDrivers);
         DnsPresets = new DnsPresetStore(Path.Combine(manifestDirectory, "dns-presets.json"), Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
@@ -83,7 +99,17 @@ public sealed class AppServices : IDisposable
             new FirPeSourceProvider(),
             new PeWimBuilder(DismService, Logger),
             Logger);
-        PeDeploy = new PeDeployService(Wizard, Paths, ProcessRunner, FirpeInjector, Logger, Settings, isoMounter);
+        PeDeploy = new PeDeployService(
+            Wizard,
+            Paths,
+            ProcessRunner,
+            FirpeInjector,
+            Logger,
+            Settings,
+            isoMounter,
+            DriverPreparation,
+            VirtualMachine,
+            StorageControllers);
     }
 
     /// <summary>UI 线程调度队列。</summary>
@@ -131,6 +157,21 @@ public sealed class AppServices : IDisposable
     /// <summary>启动自检 UI 状态。</summary>
     public StartupSelfCheckViewModel StartupSelfCheck { get; }
 
+    /// <summary>当前系统驱动备份服务（排除虚拟显示/虚拟网卡）。</summary>
+    public DriverBackupService DriverBackup { get; }
+
+    /// <summary>虚拟机环境探测器（命中后跳过全部驱动流程）。</summary>
+    public VirtualMachineDetector VirtualMachine { get; }
+
+    /// <summary>存储控制器（Intel VMD / AMD RAID）探测器。</summary>
+    public StorageControllerProbe StorageControllers { get; }
+
+    /// <summary>Windows Update 驱动更新查询服务。</summary>
+    public WindowsUpdateDriverService WindowsUpdateDrivers { get; }
+
+    /// <summary>驱动准备编排（虚拟机短路、阵列探测、备份与版本选择）。</summary>
+    public DriverPreparationService DriverPreparation { get; }
+
     /// <summary>资源文案访问器。</summary>
     public StringResources Strings { get; }
 
@@ -165,12 +206,19 @@ public sealed class AppServices : IDisposable
     public IFirpeInjector FirpeInjector { get; }
 
     private int _pendingExecutionStart;
+    private int _pendingImageSourceStep;
 
     /// <summary>由确认页在用户确认“开始执行”后置位：进入执行中心时自动开始执行。</summary>
     public void RequestExecutionStart() => Interlocked.Exchange(ref _pendingExecutionStart, 1);
 
     /// <summary>消费一次性的自动开始请求；返回是否应自动开始。</summary>
     public bool ConsumeExecutionStart() => Interlocked.Exchange(ref _pendingExecutionStart, 0) == 1;
+
+    /// <summary>由执行中心“更换镜像”置位：进入向导时直接打开镜像来源步骤。</summary>
+    public void RequestImageSourceStep() => Interlocked.Exchange(ref _pendingImageSourceStep, 1);
+
+    /// <summary>消费一次性的“打开镜像来源步骤”请求。</summary>
+    public bool ConsumeImageSourceStep() => Interlocked.Exchange(ref _pendingImageSourceStep, 0) == 1;
 
     /// <summary>按当前向导会话重新生成 unattend.xml 并写入会话（供一键闭环在 prepare 前调用）。</summary>
     /// <returns>是否成功与失败说明。</returns>
@@ -186,6 +234,51 @@ public sealed class AppServices : IDisposable
             DeployPlans,
             Paths.DeployDirectory);
         return review.Generate() ? (true, null) : (false, review.StatusMessage);
+    }
+
+    /// <summary>窗口关闭：未在复制暂存介质时自动清空镜像/探测缓存（已准备的暂存介质不受影响），再释放服务。</summary>
+    public void Shutdown()
+    {
+        try
+        {
+            if (!PeDeploy.IsPreparingDeploymentMedia)
+            {
+                var cleanup = CacheCleanupService.Clear(Paths.CacheRoot);
+                Logger.LogAsync(LogEntry.Create(
+                    cleanup.Succeeded ? LogLevel.Information : LogLevel.Warning,
+                    "app.cache.cleared",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["cacheRoot"] = Paths.CacheRoot,
+                        ["succeeded"] = cleanup.Succeeded,
+                        ["filesDeleted"] = cleanup.FilesDeleted,
+                        ["bytesFreed"] = cleanup.BytesFreed,
+                        ["error"] = cleanup.Error
+                    }),
+                    CancellationToken.None).GetAwaiter().GetResult();
+            }
+            else
+            {
+                Logger.LogAsync(LogEntry.Create(
+                    LogLevel.Information,
+                    "app.cache.kept",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["cacheRoot"] = Paths.CacheRoot,
+                        ["reason"] = "preparing-media"
+                    }),
+                    CancellationToken.None).GetAwaiter().GetResult();
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // 退出清理失败不阻断关闭。
+        }
+        finally
+        {
+            Dispose();
+        }
     }
 
     /// <summary>释放文件日志、主题运行时与 HTTP 客户端。</summary>

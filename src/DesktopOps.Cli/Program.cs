@@ -34,6 +34,7 @@ internal static class Program
                 "pe" => await PeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "pe-guided" => await PeGuidedCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "optimize" => await OptimizeCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "drivers" => await DriversCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "help" or "--help" or "-h" => PrintUsage(),
                 _ => UnknownCommand(args[0])
             };
@@ -94,6 +95,12 @@ internal static class Program
         Console.WriteLine("                   --capacity-gb <n> --index <n> [--mode manual|auto|probe] ...（主机端写计划）");
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize check   --catalog <dismpp-catalog.yaml>");
+        Console.WriteLine("  optimize audit   [--root <manifests/optimize>]");
+        Console.WriteLine("  drivers probe    [--manifest-root <dir>] [--out <file>]");
+        Console.WriteLine("  drivers backup   --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]");
+        Console.WriteLine("  drivers prepare  --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update]");
+        Console.WriteLine("                   [--out <file>] [--manifest-root <dir>]");
+        Console.WriteLine("  drivers wu-search [--manifest-root <dir>]");
         Console.WriteLine();
         Console.WriteLine("目标解析顺序：--target 参数，其次环境变量 DESKTOPOPS_VM_HOST；不会使用任何默认目标。");
         Console.WriteLine("凭据：DPAPI 加密文件，先用 scripts\\vm-credential.ps1 -Name <name> 登记。");

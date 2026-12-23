@@ -97,7 +97,7 @@ public partial class App : Application
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
-        Services.Dispose();
+        Services.Shutdown();
         _window = null;
     }
 }

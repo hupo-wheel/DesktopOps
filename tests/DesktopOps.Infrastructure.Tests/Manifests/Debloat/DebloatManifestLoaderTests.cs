@@ -10,9 +10,17 @@ public sealed class DebloatManifestLoaderTests
     {
         var set = DebloatManifestLoader.Load(FindManifestRoot());
 
-        set.AppxSelection.Protected.Should().HaveCount(14);
-        set.AppxSelection.Packages.Should().HaveCount(44);
-        set.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(32);
+        set.AppxSelection.Protected.Should().BeEquivalentTo(
+            "Microsoft.WindowsStore",
+            "Microsoft.StorePurchaseApp",
+            "Microsoft.DesktopAppInstaller",
+            "Microsoft.MicrosoftEdge.Stable",
+            "Microsoft.Windows.Photos",
+            "Microsoft.WindowsCalculator",
+            "Microsoft.WindowsNotepad",
+            "Microsoft.ScreenSketch");
+        set.AppxSelection.Packages.Should().HaveCount(46);
+        set.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(38);
         set.AppxSelection.Packages
             .Where(package => package.Remove == true)
             .Should().OnlyContain(package => !string.IsNullOrWhiteSpace(package.Group));

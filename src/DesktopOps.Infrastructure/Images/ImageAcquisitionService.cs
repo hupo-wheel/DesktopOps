@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Images.P2P;
 
 namespace DesktopOps.Infrastructure.Images;
 
@@ -17,10 +18,14 @@ public sealed class ImageAcquisitionService : IImageAcquisitionService
     /// <param name="options">缓存选项。</param>
     /// <param name="httpClient">HTTP 客户端。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
+    /// <param name="torrentDownloader">BitTorrent 下载器（可选）。</param>
+    /// <param name="ed2kDownloader">ED2K 下载器（可选）。</param>
     public ImageAcquisitionService(
         ImageCacheOptions options,
         HttpClient httpClient,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        IBitTorrentImageDownloader? torrentDownloader = null,
+        IEd2kImageDownloader? ed2kDownloader = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(httpClient);
@@ -37,7 +42,12 @@ public sealed class ImageAcquisitionService : IImageAcquisitionService
         _cacheRoot = Path.GetFullPath(options.CacheRoot);
         _logger = logger;
         _bufferSize = options.BufferSize;
-        _transferOperations = new ImageTransferOperations(httpClient, _bufferSize, logger);
+        _transferOperations = new ImageTransferOperations(
+            httpClient,
+            _bufferSize,
+            logger,
+            torrentDownloader,
+            ed2kDownloader);
     }
 
     /// <inheritdoc />

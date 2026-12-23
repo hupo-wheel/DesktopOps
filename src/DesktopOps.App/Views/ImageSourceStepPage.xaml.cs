@@ -42,6 +42,7 @@ public sealed partial class ImageSourceStepPage : Page
         picker.FileTypeFilter.Add(".iso");
         picker.FileTypeFilter.Add(".wim");
         picker.FileTypeFilter.Add(".esd");
+        picker.FileTypeFilter.Add(".torrent");
 
         var result = await picker.PickSingleFileAsync();
         if (result is not null)

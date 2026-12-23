@@ -89,6 +89,22 @@ public static class ImageSourceValidator
 
                     break;
 
+                case ImageSourceKind.Ed2k:
+                    if (!P2PLinkParser.TryParseEd2k(location, out _))
+                    {
+                        errors.Add("ED2K 源必须是 ed2k://|file|文件名|大小|32位哈希|/ 格式的文件链接。");
+                    }
+
+                    break;
+
+                case ImageSourceKind.BitTorrent:
+                    if (!P2PLinkParser.IsValidTorrentSource(location))
+                    {
+                        errors.Add("BT 源必须是 magnet:?xt=urn:btih:... 磁力链接、本地 .torrent 文件或 http(s) .torrent 地址。");
+                    }
+
+                    break;
+
                 default:
                     errors.Add("未知的镜像源类型。");
                     break;
@@ -115,6 +131,41 @@ public static class ImageSourceDisplay
         ArgumentNullException.ThrowIfNull(source);
 
         var location = source.Location?.Trim() ?? string.Empty;
+        if (source.Kind == ImageSourceKind.Ed2k)
+        {
+            if (P2PLinkParser.TryParseEd2k(location, out var ed2k) && ed2k is not null)
+            {
+                return $"ed2k:{ed2k.FileName}（{ed2k.SizeBytes} 字节，{ed2k.FileHashHex[..8]}…）";
+            }
+
+            return "(无效的 ED2K 源)";
+        }
+
+        if (source.Kind == ImageSourceKind.BitTorrent)
+        {
+            if (P2PLinkParser.TryParseMagnet(location, out var magnet) && magnet is not null)
+            {
+                var name = string.IsNullOrWhiteSpace(magnet.DisplayName) ? string.Empty : " " + magnet.DisplayName;
+                return $"magnet:btih:{magnet.InfoHashHex[..8]}…{name}";
+            }
+
+            var torrentSource = P2PLinkParser.GetTorrentFileSource(location) ?? location;
+            if (Uri.TryCreate(torrentSource, UriKind.Absolute, out var torrentUri)
+                && (torrentUri.Scheme == Uri.UriSchemeHttp || torrentUri.Scheme == Uri.UriSchemeHttps))
+            {
+                var torrentBuilder = new UriBuilder(torrentUri)
+                {
+                    UserName = string.Empty,
+                    Password = string.Empty,
+                    Query = string.Empty,
+                    Fragment = string.Empty
+                };
+                return torrentBuilder.Uri.GetLeftPart(UriPartial.Path);
+            }
+
+            return torrentSource;
+        }
+
         if (source.Kind != ImageSourceKind.Http)
         {
             return location;

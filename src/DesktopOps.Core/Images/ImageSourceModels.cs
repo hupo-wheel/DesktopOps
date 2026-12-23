@@ -10,7 +10,13 @@ public enum ImageSourceKind
     SmbShare,
 
     /// <summary>HTTP 或 HTTPS 下载地址。</summary>
-    Http
+    Http,
+
+    /// <summary>ED2K 文件链接（ed2k://|file|...|/）。</summary>
+    Ed2k,
+
+    /// <summary>BitTorrent 磁力链接或 .torrent 种子。</summary>
+    BitTorrent
 }
 
 /// <summary>用户配置的镜像源。</summary>

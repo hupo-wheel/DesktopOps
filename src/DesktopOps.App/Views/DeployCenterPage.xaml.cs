@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
+using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Pe;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -196,6 +197,38 @@ public sealed partial class DeployCenterPage : Page
     private async void OnStartDeploymentClick(object sender, RoutedEventArgs e)
     {
         await PeViewModel.StartDeploymentAsync();
+    }
+
+    private async void OnChangeImageClick(object sender, RoutedEventArgs e)
+    {
+        var bodyKey = PeViewModel.IsLoopRebootPending || PeViewModel.CenterState == DeploymentCenterState.BootRegistered
+            ? "PeDeploy.ChangeImage.ConfirmBoot"
+            : PeViewModel.IsLoopRunning && !PeViewModel.IsLoopAwaitingConfirm
+                ? "PeDeploy.ChangeImage.ConfirmRunning"
+                : "PeDeploy.ChangeImage.ConfirmPrepared";
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("PeDeploy.ChangeImage.ConfirmTitle"),
+            Content = _strings.Get(bodyKey),
+            PrimaryButtonText = _strings.Get("PeDeploy.ChangeImage.ConfirmPrimary"),
+            CloseButtonText = _strings.Get("PeDeploy.ConfirmCancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        if (!await PeViewModel.CancelDeploymentForImageChangeAsync())
+        {
+            return;
+        }
+
+        if (!ShellNavigation.NavigateToWizardImageSource())
+        {
+            ((App)Application.Current).ShowToast(_strings.Get("PeDeploy.ChangeImageNavFailed"));
+        }
     }
 
     private async void OnConfirmRegisterClick(object sender, RoutedEventArgs e)

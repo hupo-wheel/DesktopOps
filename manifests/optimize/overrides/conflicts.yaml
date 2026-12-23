@@ -1,0 +1,19 @@
+# 冲突与重叠登记（手工维护，非生成物）。
+# 用途：同注册表目标但方向相反或数据不同的条目允许并存（不是重复项），在此显式登记以便审计；
+# 同目标且同效果的条目应合并到 merges.yaml，而不是登记在这里。
+# 校验（fail-closed）：items 恰好两个不同 id；kind 仅允许 opposite / value-conflict / overlap；id 必须存在。
+schemaVersion: 1
+kind: 'optimize.conflicts'
+entries:
+  - items: ['g04-i02', 'xy-1-19']
+    kind: 'value-conflict'
+    reason: '两者都写 HKCU\...\ContentDeliveryManager\SubscribedContent-338389Enabled；Dism++ 写 1、小鱼儿写 0。保留两者但依赖脚本顺序（小鱼儿清单在后覆盖为 0），结果与“禁止获取技巧和建议”一致。'
+  - items: ['g04-i13', 'xy-8-12']
+    kind: 'opposite'
+    reason: '首次登录动画：g04-i13 写 1 并删除策略值（显示），xy-8-12 写 0（关闭），方向相反。'
+  - items: ['g14-i01', 'xy-1-22']
+    kind: 'opposite'
+    reason: 'Windows 更新策略：g14-i01 自动安装无需重启的小更新，xy-1-22 禁止全部更新，方向相反。'
+  - items: ['g21-i03', 'xy-8-6']
+    kind: 'opposite'
+    reason: '蓝屏后行为：g21-i03 自动重启，xy-8-6 禁止自动重启，方向相反。'

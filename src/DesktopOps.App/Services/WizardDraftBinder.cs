@@ -68,6 +68,7 @@ public static class WizardDraftBinder
         draft.Network.CustomDnsServers = configuration.Network.CustomDnsServers;
         draft.Optimization.Debloat = session.Optimization.Selection;
         draft.Optimization.Catalog = session.Optimization.CatalogSelection;
+        draft.Optimization.AppxPolicyVersion = session.Optimization.AppxPolicyVersion;
         draft.Optimization.OemEnabled = session.Optimization.OemEnabled;
         draft.Optimization.ImmunityEnabled = session.Optimization.ImmunityEnabled;
         return draft;
@@ -97,6 +98,12 @@ public static class WizardDraftBinder
                 draft.ImageSourceDisplay ?? string.Empty,
                 Deduplicated: true);
             applied = true;
+        }
+
+        // 草稿不直接保存 ImageOs；恢复镜像后立即从缓存文件重读，避免优化页把 OS 条件全部当成未知。
+        if (session.ImageOs is null && session.AcquiredImage is not null)
+        {
+            session.ImageOs = WimOsVersionReader.TryRead(session.AcquiredImage.FilePath);
         }
 
         if (session.SelectedIndex is null
@@ -180,6 +187,7 @@ public static class WizardDraftBinder
         {
             optimization.Selection = draft.Optimization.Debloat;
             optimization.CatalogSelection = draft.Optimization.Catalog;
+            optimization.AppxPolicyVersion = draft.Optimization.AppxPolicyVersion;
             optimization.OemEnabled = draft.Optimization.OemEnabled;
             optimization.ImmunityEnabled = draft.Optimization.ImmunityEnabled;
             applied = true;

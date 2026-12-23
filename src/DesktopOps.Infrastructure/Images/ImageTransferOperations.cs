@@ -5,24 +5,33 @@ using System.Net;
 using System.Net.Http.Headers;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Images.P2P;
 
 namespace DesktopOps.Infrastructure.Images;
 
-/// <summary>本地/SMB 复制与 HTTP Range 下载。</summary>
+/// <summary>本地/SMB 复制、HTTP 下载（含多线程分段）与 P2P 下载编排。</summary>
 internal sealed class ImageTransferOperations
 {
     private readonly HttpClient _httpClient;
     private readonly IStructuredLogger? _logger;
     private readonly int _bufferSize;
+    private readonly HttpSegmentedDownloader _segmented;
+    private readonly IBitTorrentImageDownloader? _torrentDownloader;
+    private readonly IEd2kImageDownloader? _ed2kDownloader;
 
     public ImageTransferOperations(
         HttpClient httpClient,
         int bufferSize,
-        IStructuredLogger? logger)
+        IStructuredLogger? logger,
+        IBitTorrentImageDownloader? torrentDownloader = null,
+        IEd2kImageDownloader? ed2kDownloader = null)
     {
         _httpClient = httpClient;
         _bufferSize = bufferSize;
         _logger = logger;
+        _segmented = new HttpSegmentedDownloader(httpClient);
+        _torrentDownloader = torrentDownloader;
+        _ed2kDownloader = ed2kDownloader;
     }
 
     public Task TransferAsync(
@@ -36,8 +45,66 @@ internal sealed class ImageTransferOperations
                 => CopyLocalAsync(layout, source, progress, cancellationToken),
             ImageSourceKind.Http
                 => DownloadHttpAsync(layout, source, progress, cancellationToken),
+            ImageSourceKind.Ed2k
+                => DownloadEd2kAsync(layout, source, progress, cancellationToken),
+            ImageSourceKind.BitTorrent
+                => DownloadBitTorrentAsync(layout, source, progress, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(source), "未知的镜像源类型。")
         };
+
+    private async Task DownloadEd2kAsync(
+        ImageCacheLayout layout,
+        ImageSourceDescriptor source,
+        IProgress<ImageTransferProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (_ed2kDownloader is null)
+        {
+            throw new ImageAcquisitionException("当前环境未配置 ED2K 下载组件。");
+        }
+
+        await _ed2kDownloader.DownloadAsync(
+            new P2PDownloadRequest(
+                source.Location.Trim(),
+                layout.P2PWorkingDirectory,
+                layout.PartPath,
+                DownloadConcurrency.DetectParallelism()),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+        EnsureDownloadedFile(layout.PartPath, "ED2K");
+    }
+
+    private async Task DownloadBitTorrentAsync(
+        ImageCacheLayout layout,
+        ImageSourceDescriptor source,
+        IProgress<ImageTransferProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (_torrentDownloader is null)
+        {
+            throw new ImageAcquisitionException("当前环境未配置 BitTorrent 下载组件。");
+        }
+
+        Directory.CreateDirectory(layout.IncomingDirectory);
+        await _torrentDownloader.DownloadAsync(
+            new P2PDownloadRequest(
+                source.Location.Trim(),
+                layout.P2PWorkingDirectory,
+                layout.PartPath,
+                DownloadConcurrency.DetectParallelism()),
+            progress,
+            cancellationToken).ConfigureAwait(false);
+        EnsureDownloadedFile(layout.PartPath, "BitTorrent");
+    }
+
+    private static void EnsureDownloadedFile(string path, string kind)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length == 0)
+        {
+            throw new ImageAcquisitionException($"{kind} 下载结束但未生成有效文件。");
+        }
+    }
 
     private async Task CopyLocalAsync(
         ImageCacheLayout layout,
@@ -133,6 +200,7 @@ internal sealed class ImageTransferOperations
             ImageTransferStateStore.TryDeleteFile(layout.PartPath);
         }
 
+        var segmentedTried = false;
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var partInfo = new FileInfo(layout.PartPath);
@@ -197,6 +265,36 @@ internal sealed class ImageTransferOperations
                     ?? (contentLength is { } length
                         ? isResume ? length + partLength : length
                         : null);
+
+                if (!segmentedTried
+                    && !isResume
+                    && totalBytes is >= DownloadConcurrency.HttpSegmentThresholdBytes)
+                {
+                    segmentedTried = true;
+                    var seeded = await _segmented.TryDownloadAsync(
+                        layout,
+                        uri,
+                        totalBytes.Value,
+                        response.Headers.ETag?.ToString(),
+                        response.Content.Headers.LastModified?.ToString("R", CultureInfo.InvariantCulture),
+                        progress,
+                        cancellationToken).ConfigureAwait(false);
+                    if (seeded)
+                    {
+                        await LogAsync(
+                            LogLevel.Information,
+                            "image.transfer.segmented",
+                            new Dictionary<string, object?>
+                            {
+                                ["threads"] = DownloadConcurrency.DetectParallelism(),
+                                ["totalBytes"] = totalBytes
+                            }).ConfigureAwait(false);
+                        return;
+                    }
+
+                    // 服务器不支持 Range 或分段不可用：释放当前响应，重新发起单连接下载。
+                    continue;
+                }
 
                 state = new IncomingTransferState(
                     TotalBytes: totalBytes,

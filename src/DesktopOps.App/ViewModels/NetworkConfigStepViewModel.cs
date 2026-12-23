@@ -142,6 +142,7 @@ public sealed partial class NetworkConfigStepViewModel : ObservableObject
         GatewayError = string.Empty;
         DnsError = string.Empty;
         _loading = false;
+        DetectAdapters();
     }
 
     /// <summary>当前是否为专家模式。</summary>
@@ -215,8 +216,7 @@ public sealed partial class NetworkConfigStepViewModel : ObservableObject
     public Visibility NodePathVisibility
         => IsExpert && IsStaticIpEnabled ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>检测本机物理网卡。</summary>
-    [RelayCommand]
+    /// <summary>自动读取本机物理网卡。</summary>
     private void DetectAdapters()
     {
         Adapters.Clear();

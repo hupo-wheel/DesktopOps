@@ -1,0 +1,17 @@
+schemaVersion: 1
+kind: drivers.wu-filters
+metadata:
+  id: wu-filters
+  description: Windows Update 驱动更新检查屏蔽规则；默认保留驱动更新，只屏蔽独立处理的显卡驱动
+rules:
+  - id: amd-graphics
+    reason: 屏蔽 AMD 显卡驱动更新（显卡驱动由专用流程处理）
+    driverClasses:
+      - 'Display'
+    vendorContains:
+      - 'AMD'
+      - 'Advanced Micro Devices'
+      - 'Radeon'
+      - 'ATI'
+    hardwareIdContains:
+      - 'VEN_1002'

@@ -22,6 +22,17 @@ public enum OptimizeApplicability
 /// </summary>
 public static class OptimizeConditionEvaluator
 {
+    /// <summary>
+    /// 界面可见性判定：镜像版本已知时仅隐藏确定不适用项；版本未知时只显示确定适用项（fail-safe）。
+    /// </summary>
+    /// <param name="condition">条件树（可为 null）。</param>
+    /// <param name="imageOs">待安装镜像的 Windows 版本。</param>
+    /// <returns>是否在界面上显示该条目。</returns>
+    public static bool IsVisible(OptimizeCondition? condition, ImageOsInfo? imageOs)
+        => imageOs is null
+            ? Evaluate(condition, null) == OptimizeApplicability.Applies
+            : Evaluate(condition, imageOs) != OptimizeApplicability.DoesNotApply;
+
     /// <summary>评估条目条件；无条件视为适用。</summary>
     /// <param name="condition">条件树（可为 null）。</param>
     /// <param name="imageOs">待安装镜像的 Windows 版本；null 表示未识别，os 条件返回未知。</param>

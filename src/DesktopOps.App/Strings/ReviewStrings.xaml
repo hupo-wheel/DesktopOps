@@ -85,8 +85,8 @@
     <x:String x:Key="Review.FinalConfirmedPlan">已确认。已生成部署计划预览，未对系统或磁盘做任何更改；真正开始重装请到「执行中心」通过 WinPE 引导完成。</x:String>
     <x:String x:Key="Review.FinalConfirmedPlanBlocked">已确认。部署计划存在阻断项，请先处理后再重新生成。</x:String>
     <x:String x:Key="Review.DeployChainCard">部署计划预览（只读探测，不写盘）</x:String>
-    <x:String x:Key="Review.DeployChainHint">根据「安装位置」步骤选择的目标分区生成逐步执行预览，并检查是否存在阻断项；真正开始重装请在「执行中心」通过 WinPE 引导启动，并在 WinPE 中输入确认码。</x:String>
-    <x:String x:Key="Review.DeployChainGenerate">生成部署计划</x:String>
+    <x:String x:Key="Review.DeployChainHint">进入本页后会自动根据「安装位置」步骤选择的目标分区生成逐步执行预览（只读探测，不写盘），并检查是否存在阻断项；真正开始重装请在「执行中心」通过 WinPE 引导启动，并在 WinPE 中输入确认码。</x:String>
+    <x:String x:Key="Review.DeployChainGenerate">重新生成部署计划</x:String>
     <x:String x:Key="Review.DeployChainRunning">正在生成部署计划预览（只读探测，不写盘）…</x:String>
     <x:String x:Key="Review.DeployChainReady">部署计划已生成，无阻断；可继续核对步骤与命令。</x:String>
     <x:String x:Key="Review.DeployChainBlocked">部署计划已生成，但存在 {Count} 项阻断；请先处理后再重新生成。</x:String>

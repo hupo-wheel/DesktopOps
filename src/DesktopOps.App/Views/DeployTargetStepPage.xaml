@@ -70,10 +70,11 @@
                                     Height="20"
                                     IsActive="{x:Bind ViewModel.IsBusy, Mode=OneWay}"
                                     Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}" />
-                                <Button
-                                    Command="{x:Bind ViewModel.ProbeCommand}"
-                                    Content="探测本机磁盘"
-                                    IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="自动探测中…"
+                                    Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}" />
                             </StackPanel>
                         </Grid>
 

@@ -37,9 +37,4 @@ public sealed partial class NetworkConfigStepPage : Page
             Frame?.Navigate(typeof(OptimizationStepPage));
         }
     }
-
-    private void OnDetectClick(object sender, RoutedEventArgs e)
-    {
-        ViewModel.DetectAdaptersCommand.Execute(null);
-    }
 }

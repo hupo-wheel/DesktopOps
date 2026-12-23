@@ -3,8 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="Net.AdapterLabel">网卡</x:String>
-    <x:String x:Key="Net.AdapterHint">可点击检测按钮读取本机网卡，或直接填写 MAC 地址。</x:String>
-    <x:String x:Key="Net.DetectButton">检测本机网卡</x:String>
+    <x:String x:Key="Net.AdapterHint">已自动读取本机网卡，请选择或直接填写 MAC 地址。</x:String>
     <x:String x:Key="Net.MacLabel">MAC 地址</x:String>
     <x:String x:Key="Net.MacHint">格式 AA-BB-CC-DD-EE-FF；检测失败时可手动填写。</x:String>
     <x:String x:Key="Net.IpLabel">IPv4 地址</x:String>

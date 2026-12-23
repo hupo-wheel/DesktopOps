@@ -20,7 +20,7 @@
             <TextBlock
                 Style="{StaticResource BodyTextBlockStyle}"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="从镜像中读取可安装的系统版本列表；这里只做选择，不会写入磁盘。"
+                Text="从镜像中读取可安装的系统版本列表，并在解析阶段自动只读扫描所选版本的预装应用（约 1–2 分钟），完成后进入“系统优化”直接显示；这里只做选择，不会写入磁盘。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -52,12 +52,21 @@
                 Style="{StaticResource Gnome.OutlinedButtonStyle}" />
         </Grid>
 
-        <InfoBar
-            Grid.Row="2"
-            IsClosable="False"
-            IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
-            Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-            Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}" />
+        <StackPanel Grid.Row="2" Spacing="{StaticResource Md3.Spacing.Sm}">
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
+                Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsAppxScanOpen, Mode=OneWay}"
+                Message="{x:Bind ViewModel.AppxScanMessage, Mode=OneWay}"
+                Severity="{x:Bind ViewModel.AppxScanSeverity, Mode=OneWay}" />
+            <ProgressBar
+                IsIndeterminate="True"
+                Visibility="{x:Bind ViewModel.AppxScanProgressVisibility, Mode=OneWay}" />
+        </StackPanel>
 
         <Border
             Grid.Row="3"
@@ -147,12 +156,13 @@
             </Grid.ColumnDefinitions>
             <Button
                 Click="OnBackClick"
-                Content="上一步：选择镜像来源"
+                Content="更换镜像 / 返回来源"
                 Style="{StaticResource Gnome.TextButtonStyle}" />
             <Button
                 Grid.Column="1"
                 Click="OnNextClick"
                 Content="下一步：安装位置"
+                IsEnabled="{x:Bind ViewModel.CanGoNext, Mode=OneWay}"
                 Style="{StaticResource AccentButtonStyle}" />
             <StackPanel
                 Grid.Column="2"

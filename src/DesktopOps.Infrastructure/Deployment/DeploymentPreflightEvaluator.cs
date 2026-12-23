@@ -75,6 +75,21 @@ public sealed record DeploymentPreflightFacts
 
     /// <summary>是否检测到上次安装留下的结果标记。</summary>
     public bool ExistingResultMarker { get; init; }
+
+    /// <summary>是否为虚拟机环境（虚拟机跳过全部驱动流程）。</summary>
+    public bool IsVirtualMachine { get; init; }
+
+    /// <summary>虚拟机平台名称（可选）。</summary>
+    public string? VirtualMachinePlatform { get; init; }
+
+    /// <summary>存储控制器是否需要阵列驱动（Intel VMD / AMD RAID）。</summary>
+    public bool StorageDriverRequired { get; init; }
+
+    /// <summary>阵列/VMD 所需驱动是否已从备份中找到。</summary>
+    public bool StorageDriverAvailable { get; init; }
+
+    /// <summary>存储控制器名称（显示用）。</summary>
+    public string? StorageControllerName { get; init; }
 }
 
 /// <summary>部署前预检评估器（纯函数，只读，不产生任何写操作）。</summary>
@@ -95,6 +110,7 @@ public static class DeploymentPreflightEvaluator
             CheckOs(facts),
             CheckImage(facts),
             CheckTarget(facts),
+            CheckDrivers(facts),
             CheckCarrier(facts),
             CheckStaging(facts),
             CheckBoot(facts),
@@ -150,6 +166,40 @@ public static class DeploymentPreflightEvaluator
             : new("target", "安装位置", PreflightSeverity.Fail,
                 string.IsNullOrWhiteSpace(facts.TargetMessage) ? "还没有选定要安装到的分区。" : facts.TargetMessage!,
                 "请回到「装到哪」完成磁盘探测并选定分区。");
+
+    private static PreflightCheck CheckDrivers(DeploymentPreflightFacts facts)
+    {
+        if (facts.IsVirtualMachine)
+        {
+            var platform = string.IsNullOrWhiteSpace(facts.VirtualMachinePlatform)
+                ? "虚拟机"
+                : facts.VirtualMachinePlatform;
+            return new("drivers", "驱动与存储控制器", PreflightSeverity.Pass,
+                "检测到虚拟机环境（" + platform + "）：将跳过全部驱动相关步骤。", null);
+        }
+
+        if (!facts.StorageDriverRequired)
+        {
+            var name = string.IsNullOrWhiteSpace(facts.StorageControllerName)
+                ? string.Empty
+                : "（" + facts.StorageControllerName + "）";
+            return new("drivers", "驱动与存储控制器", PreflightSeverity.Pass,
+                "存储控制器无需额外阵列驱动" + name + "；将自动备份当前系统驱动。", null);
+        }
+
+        if (facts.StorageDriverAvailable)
+        {
+            var name = string.IsNullOrWhiteSpace(facts.StorageControllerName)
+                ? "Intel VMD / AMD RAID"
+                : facts.StorageControllerName;
+            return new("drivers", "驱动与存储控制器", PreflightSeverity.Pass,
+                "检测到 " + name + "：已从当前系统驱动备份中找到匹配阵列驱动，将注入 PE 启动镜像与新系统。", null);
+        }
+
+        return new("drivers", "驱动与存储控制器", PreflightSeverity.Fail,
+            "检测到 " + (facts.StorageControllerName ?? "Intel VMD / AMD RAID") + "，但备份中未找到匹配阵列驱动；PE 可能无法识别目标磁盘。",
+            "请先在当前系统安装对应的 Intel VMD / AMD RAID 驱动，或在 BIOS 中切换 AHCI 后重试。");
+    }
 
     private static PreflightCheck CheckCarrier(DeploymentPreflightFacts facts)
     {

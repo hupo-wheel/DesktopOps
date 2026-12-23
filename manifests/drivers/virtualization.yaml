@@ -1,0 +1,34 @@
+schemaVersion: 1
+kind: drivers.virtualization
+metadata:
+  id: virtualization
+  displayName: 虚拟机环境识别清单
+  description: 命中任意特征即判定为虚拟机，跳过全部驱动相关流程
+patterns:
+  - platform: VMware
+    keywords:
+      - 'VMware'
+      - 'VMware Virtual'
+      - 'VMWARE'
+  - platform: VirtualBox
+    keywords:
+      - 'VirtualBox'
+      - 'innotek'
+      - 'VBOX'
+  - platform: Hyper-V
+    keywords:
+      - 'Hyper-V'
+      - 'Virtual Machine'
+  - platform: QEMU/KVM
+    keywords:
+      - 'QEMU'
+      - 'KVM'
+      - 'Bochs'
+      - 'Standard PC (Q35'
+  - platform: Xen
+    keywords:
+      - 'Xen'
+      - 'HVM domU'
+  - platform: Parallels
+    keywords:
+      - 'Parallels'

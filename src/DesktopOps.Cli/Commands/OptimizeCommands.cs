@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Optimization;
 
 namespace DesktopOps.Cli.Commands;
@@ -30,6 +31,7 @@ internal static class OptimizeCommands
         {
             "import-dismpp" => ImportDismpp(options),
             "check" => Check(options),
+            "audit" => Audit(options),
             _ => UnknownCommand(command)
         });
     }
@@ -95,6 +97,62 @@ internal static class OptimizeCommands
         return 0;
     }
 
+    private static int Audit(CommandOptions options)
+    {
+        var manifestRoot = Optional(options, "root")
+            ?? CliRuntime.FindRepositoryDirectory(Path.Combine("manifests", "optimize"));
+        var catalogs = OptimizeCatalogLoader.LoadDirectory(manifestRoot);
+        var overrideRoot = Path.Combine(manifestRoot, "overrides");
+        var mergeMap = OptimizeMergeMap.Load(Path.Combine(overrideRoot, "merges.yaml"));
+        var defaults = OptimizeDefaultsMap.Load(Path.Combine(overrideRoot, "defaults.yaml"));
+        var applicability = OptimizeApplicabilityMap.Load(Path.Combine(overrideRoot, "applicability.yaml"));
+        var conflicts = OptimizeConflictMap.Load(Path.Combine(overrideRoot, "conflicts.yaml"));
+        mergeMap.ValidateAgainst(catalogs);
+        defaults.ValidateAgainst(catalogs);
+        applicability.ValidateAgainst(catalogs);
+        conflicts.ValidateAgainst(catalogs);
+
+        var systems = new[]
+        {
+            new ImageOsInfo(6, 1, 7601),
+            new ImageOsInfo(6, 2, 9200),
+            new ImageOsInfo(6, 3, 9600),
+            new ImageOsInfo(10, 0, 19045),
+            new ImageOsInfo(10, 0, 22621),
+            new ImageOsInfo(10, 0, 26100)
+        };
+        var failed = false;
+        foreach (var os in systems)
+        {
+            var visible = OptimizeConsistencyAudit.VisibleItems(catalogs, mergeMap, applicability, os);
+            var duplicates = OptimizeConsistencyAudit.FindNameDuplicates(catalogs, mergeMap, applicability, os);
+            var overlaps = OptimizeConsistencyAudit.FindTargetOverlaps(catalogs, mergeMap, applicability, os)
+                .Where(pair => !conflicts.Contains(pair.Left, pair.Right))
+                .ToList();
+            Console.WriteLine(
+                $"{os.FriendlyName} {os.VersionText}：可见 {visible.Count} 项；重名重复 {duplicates.Count}；未登记目标重叠 {overlaps.Count}");
+            foreach (var duplicate in duplicates)
+            {
+                failed = true;
+                Console.Error.WriteLine("  重名重复：" + duplicate);
+            }
+
+            foreach (var (left, right, target) in overlaps)
+            {
+                failed = true;
+                Console.Error.WriteLine($"  未登记目标重叠：{left} <-> {right} ({target})");
+            }
+        }
+
+        return failed ? 1 : 0;
+    }
+
+    private static string? Optional(CommandOptions options, string key)
+    {
+        var value = options.Get(key);
+        return string.IsNullOrWhiteSpace(value) || value == "true" ? null : value;
+    }
+
     private static bool IsHelp(string argument)
         => argument is "help" or "--help" or "-h";
 
@@ -112,5 +170,7 @@ internal static class OptimizeCommands
         Console.WriteLine("  optimize check --catalog <清单.yaml>");
         Console.WriteLine("    示例：--catalog manifests/optimize/dismpp-catalog.yaml");
         Console.WriteLine("          --catalog manifests/optimize/xiaoyuer-catalog.yaml");
+        Console.WriteLine("  optimize audit [--root <manifests/optimize>]");
+        Console.WriteLine("    按 Win7/8/8.1/10/Win11 版本审计可见项重名与未登记目标冲突。");
     }
 }

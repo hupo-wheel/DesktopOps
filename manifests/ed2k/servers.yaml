@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: ed2k.servers
+
+# ED2K 服务器清单（eMule 系服务器）。下载时会并发探测连接延迟，优先使用响应最快的服务器。
+# 可按需增删；主机名会在运行时解析为 IPv4。
+servers:
+  - host: 176.123.5.89
+    port: 4725
+    name: eMule Sunrise
+  - host: 45.82.80.155
+    port: 5687
+    name: eMule Security
+  - host: 178.32.190.10
+    port: 4661
+    name: eMule Server
+  - host: 37.187.110.51
+    port: 5678
+    name: eMule Backup

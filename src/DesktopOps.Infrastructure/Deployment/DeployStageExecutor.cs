@@ -408,6 +408,8 @@ public sealed class DeployStageExecutor
                         : "布局复测通过：磁盘 " + request.DiskNumber + "、Windows 分区 " + request.WindowsPartitionNumber
                             + "、ESP 分区 " + request.EspPartitionNumber + "。"
                     : "布局复测不一致或输出无法解析（R02 fail-closed）：diskpart 输出未确认期望的磁盘/分区回显。"
+                        + "若 PE 中完全看不到目标磁盘，可能是磁盘处于 Intel VMD / AMD RAID 模式而 PE 启动镜像未注入阵列驱动，"
+                        + "或分区已被改动；已中止且未执行格式化。"
                         + "输出摘录：" + StageRunner.Excerpt(result.StandardOutput),
                 verifyScript);
         }

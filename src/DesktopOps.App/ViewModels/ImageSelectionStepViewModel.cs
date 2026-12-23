@@ -7,6 +7,7 @@ using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
+using DesktopOps.Infrastructure.Imaging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -19,15 +20,39 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     private readonly WizardSession _session;
     private readonly IStructuredLogger? _logger;
     private readonly ServerHardwareProbe? _hardwareProbe;
+    private readonly IAppxImageProbe? _appxProbe;
+    private int _scanGeneration;
+    private bool _suppressSelectionScan;
+    private bool _disposed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     [NotifyPropertyChangedFor(nameof(ProgressVisibility))]
     [NotifyPropertyChangedFor(nameof(EmptyVisibility))]
+    [NotifyPropertyChangedFor(nameof(CanGoNext))]
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoNext))]
     public partial ImageIndexItemViewModel? SelectedIndex { get; set; }
+
+    /// <summary>是否正在解析镜像并扫描预装应用（完成前不进入下一步）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoNext))]
+    [NotifyPropertyChangedFor(nameof(AppxScanProgressVisibility))]
+    public partial bool IsAppxScanning { get; set; }
+
+    /// <summary>解析阶段预装应用扫描提示。</summary>
+    [ObservableProperty]
+    public partial string AppxScanMessage { get; set; }
+
+    /// <summary>解析阶段预装应用扫描提示级别。</summary>
+    [ObservableProperty]
+    public partial InfoBarSeverity AppxScanSeverity { get; set; } = InfoBarSeverity.Informational;
+
+    /// <summary>解析阶段预装应用扫描提示条是否显示。</summary>
+    [ObservableProperty]
+    public partial bool IsAppxScanOpen { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStatusOpen))]
@@ -47,11 +72,13 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <param name="session">向导共享状态。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
     /// <param name="hardwareProbe">本机硬件平台探针（可选；用于服务器镜像的平台复核）。</param>
+    /// <param name="appxProbe">预装 AppX 探测器（可选；提供的镜像解析阶段同步扫描预装应用并缓存）。</param>
     public ImageSelectionStepViewModel(
         IImageIndexService indexService,
         WizardSession session,
         IStructuredLogger? logger = null,
-        ServerHardwareProbe? hardwareProbe = null)
+        ServerHardwareProbe? hardwareProbe = null,
+        IAppxImageProbe? appxProbe = null)
     {
         ArgumentNullException.ThrowIfNull(indexService);
         ArgumentNullException.ThrowIfNull(session);
@@ -59,10 +86,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         _session = session;
         _logger = logger;
         _hardwareProbe = hardwareProbe;
+        _appxProbe = appxProbe;
         StatusMessage = string.Empty;
         StatusSeverity = InfoBarSeverity.Informational;
         SelectionSummary = "尚未选择映像索引。";
         IndexCountText = "尚未读取索引。";
+        AppxScanMessage = string.Empty;
     }
 
     /// <summary>索引列表。</summary>
@@ -101,7 +130,14 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <summary>状态栏是否打开。</summary>
     public bool IsStatusOpen => StatusMessage.Length > 0;
 
-    /// <summary>读取索引；重复调用会被忽略。</summary>
+    /// <summary>解析阶段预装应用扫描进度是否可见。</summary>
+    public Visibility AppxScanProgressVisibility
+        => IsAppxScanning ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>是否可以进入下一步（需已读取索引并完成预装应用扫描）。</summary>
+    public bool CanGoNext => !IsBusy && !IsAppxScanning && SelectedIndex is not null;
+
+    /// <summary>读取索引；解析过程中同步扫描所选索引的预装 AppX 并缓存结果。</summary>
     /// <returns>执行任务。</returns>
     public async Task RefreshAsync()
     {
@@ -110,6 +146,9 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
             return;
         }
 
+        _suppressSelectionScan = true;
+        _session.LastAppxProbe = null;
+        ResetAppxScanState();
         Indexes.Clear();
         SelectedIndex = null;
         _session.SelectedIndex = null;
@@ -120,6 +159,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         var image = _session.AcquiredImage;
         if (image is null)
         {
+            _suppressSelectionScan = false;
             IndexCountText = "尚未读取索引。";
             SetStatus(InfoBarSeverity.Warning, "尚未获取镜像；请返回第 1 步完成获取与校验。");
             return;
@@ -175,6 +215,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
             {
                 SetStatus(InfoBarSeverity.Warning, "镜像中未找到可选择的索引。");
             }
+
+            if (SelectedIndex is not null)
+            {
+                // 解析阶段的最后一步：对所选索引只读挂载并扫描预装 AppX，结果写入缓存供优化页直接展示。
+                await ScanSelectedAppxAsync(image, SelectedIndex.Info).ConfigureAwait(true);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -204,6 +250,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
 #pragma warning restore CA1031
         finally
         {
+            _suppressSelectionScan = false;
             IsBusy = false;
             OnPropertyChanged(nameof(EmptyVisibility));
         }
@@ -224,6 +271,109 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
                 "已选择：索引 {0} · {1}",
                 value.Info.Index,
                 value.Info.Name);
+        OnPropertyChanged(nameof(CanGoNext));
+        if (_suppressSelectionScan || _disposed)
+        {
+            return;
+        }
+
+        if (value is null)
+        {
+            _session.LastAppxProbe = null;
+            ResetAppxScanState();
+            return;
+        }
+
+        _ = ScanSelectedAppxAsync();
+    }
+
+    private void ResetAppxScanState()
+    {
+        _scanGeneration++;
+        IsAppxScanning = false;
+        IsAppxScanOpen = false;
+        AppxScanMessage = string.Empty;
+        AppxScanSeverity = InfoBarSeverity.Informational;
+    }
+
+    /// <summary>对当前所选镜像索引执行预装 AppX 扫描并写入会话结果。</summary>
+    private async Task ScanSelectedAppxAsync(CachedImage? imageOverride = null, ImageIndexInfo? indexOverride = null)
+    {
+        var image = imageOverride ?? _session.AcquiredImage;
+        var index = indexOverride ?? SelectedIndex?.Info;
+        if (_appxProbe is null || image is null || index is null)
+        {
+            return;
+        }
+
+        var generation = ++_scanGeneration;
+        IsAppxScanning = true;
+        IsAppxScanOpen = true;
+        AppxScanSeverity = InfoBarSeverity.Informational;
+        AppxScanMessage =
+            "正在解析镜像并扫描预装应用：只读挂载镜像并读取预配包与依赖（约 1–2 分钟）；完成后进入“系统优化”即可直接看到列表。";
+
+        AppxProbeSnapshot snapshot;
+        try
+        {
+            var result = await _appxProbe.ProbeAsync(image.FilePath, index.Index, image.Sha256, CancellationToken.None)
+                .ConfigureAwait(true);
+            if (generation != _scanGeneration || _disposed)
+            {
+                return;
+            }
+
+            snapshot = new AppxProbeSnapshot(image.Sha256, index.Index, result);
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation == _scanGeneration)
+            {
+                IsAppxScanning = false;
+            }
+
+            return;
+        }
+#pragma warning disable CA1031 // 扫描失败需显示在解析页并允许在优化页重试，不能抛到 UI 线程之外
+        catch (Exception exception)
+        {
+            if (generation != _scanGeneration || _disposed)
+            {
+                return;
+            }
+
+            snapshot = new AppxProbeSnapshot(image.Sha256, index.Index, AppxProbeResult.Failed(exception.Message));
+        }
+#pragma warning restore CA1031
+
+        _session.LastAppxProbe = snapshot;
+        IsAppxScanning = false;
+        if (snapshot.Result.Succeeded)
+        {
+            var removable = snapshot.Result.Packages.Count(package =>
+                !package.IsDependency && !package.IsFramework && !package.IsResourcePackage);
+            AppxScanSeverity = InfoBarSeverity.Success;
+            AppxScanMessage = string.Create(
+                CultureInfo.InvariantCulture,
+                $"预装应用扫描完成：发现 {removable} 个可处理的预装应用，已缓存结果；进入“系统优化”时直接显示。");
+        }
+        else
+        {
+            var reason = string.IsNullOrWhiteSpace(snapshot.Result.ErrorMessage)
+                ? "未知原因"
+                : snapshot.Result.ErrorMessage!.Trim();
+            AppxScanSeverity = InfoBarSeverity.Warning;
+            AppxScanMessage = "预装应用扫描失败：" + reason + "；进入“系统优化”后可点击“重新探测”。";
+        }
+
+        IsAppxScanOpen = true;
+    }
+
+    /// <summary>页面卸载后忽略尚未返回的扫描结果更新。</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        _scanGeneration++;
     }
 
     /// <summary>服务器镜像点击“下一步”时确保选中“数据中心版（含桌面体验）”。</summary>

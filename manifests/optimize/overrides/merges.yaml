@@ -93,3 +93,6 @@ entries:
     merged: ['xy-7-5']
   - keep: 'g21-i11'
     merged: ['xy-1-33']
+  # ── 登录界面小键盘（同一目标，保留小鱼儿含快速启动位的实现）
+  - keep: 'xy-8-4'
+    merged: ['g04-i10']

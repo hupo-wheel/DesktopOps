@@ -101,17 +101,12 @@
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Text="{StaticResource Net.InterfaceHint}"
                                         TextWrapping="Wrap" />
-                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Sm}">
-                                        <ComboBox
-                                            Width="360"
-                                            DisplayMemberPath="DisplayText"
-                                            ItemsSource="{x:Bind ViewModel.Adapters}"
-                                            PlaceholderText="{StaticResource Net.AdapterLabel}"
-                                            SelectedItem="{x:Bind ViewModel.SelectedAdapter, Mode=TwoWay}" />
-                                        <HyperlinkButton
-                                            Click="OnDetectClick"
-                                            Content="{StaticResource Net.DetectButton}" />
-                                    </StackPanel>
+                                    <ComboBox
+                                        Width="360"
+                                        DisplayMemberPath="DisplayText"
+                                        ItemsSource="{x:Bind ViewModel.Adapters}"
+                                        PlaceholderText="{StaticResource Net.AdapterLabel}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedAdapter, Mode=TwoWay}" />
                                     <TextBlock
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Text="{x:Bind ViewModel.DetectMessage, Mode=OneWay}"

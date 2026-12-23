@@ -86,6 +86,9 @@ public sealed class DeploymentDraftOptimization
     /// <summary>系统优化清单选择；null 表示未做任何选择。</summary>
     public OptimizeCatalogSelection? Catalog { get; set; }
 
+    /// <summary>AppX 选择对应的保留策略版本；旧草稿缺省时按新保留名单重新默认全选删除。</summary>
+    public string? AppxPolicyVersion { get; set; }
+
     /// <summary>是否注入 OEM 品牌信息与徽标。</summary>
     public bool OemEnabled { get; set; } = true;
 

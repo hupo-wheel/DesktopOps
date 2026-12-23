@@ -694,7 +694,13 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
         var catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
         var mergeMap = OptimizeMergeMap.LoadDefault(AppContext.BaseDirectory);
-        var normalized = mergeMap.Normalize(selection);
+        var applicability = OptimizeApplicabilityMap.LoadDefault(AppContext.BaseDirectory);
+        var normalized = OptimizeConsistencyAudit.FilterSelection(
+            catalogs,
+            mergeMap.Normalize(selection),
+            mergeMap,
+            applicability,
+            _session.ImageOs);
         var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
             catalogs,
             normalized,

@@ -31,6 +31,31 @@ internal static class ShellNavigation
         return true;
     }
 
+    /// <summary>把主窗口内容区切换到向导，并直接打开“系统镜像（来源）”步骤以便更换镜像。</summary>
+    /// <returns>是否成功找到根框架并完成导航。</returns>
+    public static bool NavigateToWizardImageSource()
+    {
+        if (Application.Current is not App app || app.MainWindow?.Content is not FrameworkElement root)
+        {
+            return false;
+        }
+
+        var frame = root.FindName("ContentFrame") as Frame ?? FindFrame(root);
+        if (frame is null)
+        {
+            return false;
+        }
+
+        if (frame.CurrentSourcePageType == typeof(WizardPage))
+        {
+            return false;
+        }
+
+        app.Services.RequestImageSourceStep();
+        frame.Navigate(typeof(WizardPage));
+        return true;
+    }
+
     private static Frame? FindFrame(DependencyObject root)
     {
         if (root is Frame { Name: "ContentFrame" } frame)
