@@ -8,114 +8,118 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ScrollViewer Padding="32">
+        <ScrollViewer Padding="24">
             <StackPanel
                 MaxWidth="1000"
                 HorizontalAlignment="Center"
-                Spacing="20">
-            <StackPanel Spacing="4">
-                <TextBlock
-                    Style="{StaticResource TitleTextBlockStyle}"
-                    Text="启动自检" />
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="应用启动时自动检查运行条件；自检不会修改系统设置，只验证目录可写并读取系统信息。"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-
-            <Border
-                Padding="20"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="12">
-                <StackPanel Spacing="16">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="4">
-                            <TextBlock
-                                Style="{StaticResource SubtitleTextBlockStyle}"
-                                Text="系统条件" />
-                            <TextBlock
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind ViewModel.Summary, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel
-                            Grid.Column="1"
-                            VerticalAlignment="Top"
-                            Orientation="Horizontal"
-                            Spacing="12">
-                            <ProgressRing
-                                Width="24"
-                                Height="24"
-                                IsActive="{x:Bind ViewModel.IsRunning, Mode=OneWay}"
-                                Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}" />
-                            <Button
-                                Command="{x:Bind ViewModel.RerunCommand}"
-                                Content="重新自检"
-                                IsEnabled="{x:Bind ViewModel.IsNotRunning, Mode=OneWay}" />
-                        </StackPanel>
-                    </Grid>
-
+                Spacing="{StaticResource Md3.Spacing.SectionGap}">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
                     <TextBlock
+                        Style="{StaticResource TitleTextBlockStyle}"
+                        Text="启动自检" />
+                    <TextBlock
+                        Style="{StaticResource BodyTextBlockStyle}"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind ViewModel.OverallText, Mode=OneWay}"
+                        Text="应用启动时自动检查运行条件；自检不会修改系统设置，只验证目录可写并读取系统信息。"
                         TextWrapping="Wrap" />
-
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.Items}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:SelfCheckItemViewModel">
-                                <Grid
-                                    Padding="0,10"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="0,1,0,0"
-                                    ColumnSpacing="16">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2">
-                                        <TextBlock
-                                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                                            Text="{x:Bind Title}" />
-                                        <TextBlock
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Text="{x:Bind Detail}"
-                                            TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <TextBlock
-                                        Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        Text="{x:Bind SeverityText}" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
                 </StackPanel>
-            </Border>
 
-            <InfoBar CornerRadius="12"
-                IsClosable="False"
-                IsOpen="True"
-                Message="向导的「确认与生成」步骤可预览执行计划与阻断项；真正开始重装请到「执行中心」通过 WinPE 引导完成，格式化与安装会在 WinPE 内校验确认码后执行。本页不提供自动重启。"
-                Severity="Informational"
-                Title="当前阶段边界" />
+                <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                    <StackPanel Spacing="{StaticResource Md3.Spacing.Lg}">
+                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                <TextBlock
+                                    Style="{StaticResource SubtitleTextBlockStyle}"
+                                    Text="系统条件" />
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.Summary, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel
+                                Grid.Column="1"
+                                VerticalAlignment="Top"
+                                Orientation="Horizontal"
+                                Spacing="{StaticResource Md3.Spacing.Md}">
+                                <ProgressRing
+                                    Width="24"
+                                    Height="24"
+                                    IsActive="{x:Bind ViewModel.IsRunning, Mode=OneWay}"
+                                    Visibility="{x:Bind ViewModel.ProgressVisibility, Mode=OneWay}" />
+                                <Button
+                                    Command="{x:Bind ViewModel.RerunCommand}"
+                                    Content="重新自检"
+                                    IsEnabled="{x:Bind ViewModel.IsNotRunning, Mode=OneWay}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock
+                            Style="{StaticResource BodyTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.OverallText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.Items}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SelfCheckItemViewModel">
+                                    <Grid
+                                        Padding="0,12"
+                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                            <TextBlock
+                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                Text="{x:Bind Title}" />
+                                            <TextBlock
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind Detail}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="{x:Bind SeverityText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <InfoBar
+                    IsClosable="False"
+                    IsOpen="True"
+                    Message="向导的「确认与生成」步骤可预览执行计划与阻断项；真正开始重装请到「执行中心」通过 WinPE 引导完成，格式化与安装会在 WinPE 内校验确认码后执行。本页不提供自动重启。"
+                    Severity="Informational"
+                    Title="当前阶段边界" />
             </StackPanel>
         </ScrollViewer>
 
-        <Button
+        <Border
             Grid.Row="1"
-            Margin="0,0,32,24"
-            Padding="28,8"
-            HorizontalAlignment="Right"
-            AutomationProperties.AutomationId="StartDeployButton"
-            Click="OnStartDeployClick"
-            Content="开始部署"
-            IsEnabled="{x:Bind ViewModel.DeployReady, Mode=OneWay}"
-            Style="{StaticResource AccentButtonStyle}" />
+            Padding="24,12,24,24"
+            Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+            <Button
+                Margin="0"
+                Padding="24,6"
+                HorizontalAlignment="Right"
+                AutomationProperties.AutomationId="StartDeployButton"
+                Click="OnStartDeployClick"
+                Content="开始部署"
+                IsEnabled="{x:Bind ViewModel.DeployReady, Mode=OneWay}"
+                Style="{StaticResource AccentButtonStyle}" />
+        </Border>
     </Grid>
 </Page>

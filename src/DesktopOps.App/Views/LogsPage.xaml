@@ -3,23 +3,24 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:DesktopOps.App.ViewModels">
-    <Grid Padding="32" RowSpacing="16">
+    <Grid Padding="24" RowSpacing="{StaticResource Md3.Spacing.Lg}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid ColumnSpacing="16">
+        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="4">
+            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
                 <TextBlock
                     Style="{StaticResource TitleTextBlockStyle}"
                     Text="实时日志" />
                 <TextBlock
+                    Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="结构化日志实时显示；清空只影响当前视图，JSONL 文件保留。"
                     TextWrapping="Wrap" />
@@ -28,7 +29,7 @@
                 Grid.Column="1"
                 VerticalAlignment="Top"
                 Orientation="Horizontal"
-                Spacing="16">
+                Spacing="{StaticResource Md3.Spacing.Md}">
                 <ToggleSwitch
                     MinWidth="0"
                     IsOn="{x:Bind ViewModel.AutoScroll, Mode=TwoWay}"
@@ -36,29 +37,28 @@
                     OnContent="自动滚动：开" />
                 <Button
                     Command="{x:Bind ViewModel.ClearCommand}"
-                    Content="清空视图" />
+                    Content="清空视图"
+                    Style="{StaticResource Gnome.TextButtonStyle}" />
             </StackPanel>
         </Grid>
 
         <StackPanel
             Grid.Row="1"
             Orientation="Horizontal"
-            Spacing="6">
+            Spacing="{StaticResource Md3.Spacing.Xs}">
             <TextBlock
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
                 Text="日志文件：" />
             <TextBlock
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
                 IsTextSelectionEnabled="True"
                 Text="{x:Bind ViewModel.LogDirectory}" />
         </StackPanel>
 
         <Border
             Grid.Row="2"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="12">
+            Padding="8"
+            Style="{StaticResource Gnome.CardStyle}">
             <Grid>
                 <ListView
                     x:Name="LogList"
@@ -69,29 +69,34 @@
                         <DataTemplate x:DataType="vm:LogItemViewModel">
                             <Grid
                                 Padding="8,6"
-                                ColumnSpacing="12">
+                                ColumnSpacing="{StaticResource Md3.Spacing.Md}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock
-                                    FontFamily="Consolas"
+                                    FontFamily="{StaticResource Gnome.DisplayFont}"
+                                    FontSize="{StaticResource Md3.FontSize.BodySmall}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="{x:Bind TimeText}" />
                                 <TextBlock
                                     Grid.Column="1"
-                                    FontFamily="Consolas"
+                                    FontFamily="{StaticResource Gnome.DisplayFont}"
+                                    FontSize="{StaticResource Md3.FontSize.BodySmall}"
                                     Text="{x:Bind LevelText}" />
                                 <StackPanel
                                     Grid.Column="2"
-                                    Spacing="2">
+                                    Spacing="{StaticResource Md3.Spacing.Xs}">
                                     <TextBlock
-                                        FontFamily="Consolas"
+                                        FontFamily="{StaticResource Gnome.DisplayFont}"
+                                        FontSize="{StaticResource Md3.FontSize.BodySmall}"
+                                        LineHeight="{StaticResource Md3.LineHeight.BodySmall}"
                                         Text="{x:Bind Message}"
                                         TextWrapping="Wrap" />
                                     <TextBlock
-                                        FontFamily="Consolas"
+                                        FontFamily="{StaticResource Gnome.DisplayFont}"
+                                        FontSize="{StaticResource Md3.FontSize.BodySmall}"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="{x:Bind Detail}"
                                         TextWrapping="Wrap"
@@ -104,7 +109,7 @@
                 <StackPanel
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Spacing="8"
+                    Spacing="{StaticResource Md3.Spacing.Sm}"
                     Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}">
                     <TextBlock
                         HorizontalAlignment="Center"
@@ -112,7 +117,7 @@
                         Text="暂无日志" />
                     <TextBlock
                         HorizontalAlignment="Center"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="运行自检或获取镜像后，日志会实时显示在这里。"
                         TextWrapping="Wrap" />
                 </StackPanel>

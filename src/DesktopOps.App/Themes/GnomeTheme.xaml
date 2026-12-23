@@ -58,6 +58,7 @@
             <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="{ThemeResource Md3.Color.Surface}" />
             <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
@@ -356,6 +357,7 @@
             <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="{ThemeResource Md3.Color.Surface}" />
             <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
