@@ -82,10 +82,12 @@ groups:
           op: '>='
           version: '10.0.19041'
         warning: '关闭后释放约 7GB 空间，但后续功能更新可能因空间不足安装失败。'
-        note: '恢复：首登脚本不自动恢复；可执行 dism /online /set-reservedstoragestate /state:enabled 重新开启。'
+        note: '若 Windows 正在使用保留存储（如首次功能更新未完成）DISM 会返回 0x800F0975；通过启动任务 DesktopOps-ReapplyReservedStorage 在启动 3 分钟后重试禁用。恢复：删除该任务并执行 dism /online /set-reservedstoragestate /state:enabled。'
         operations:
           - kind: 'command'
             command: 'dism /online /set-reservedstoragestate /state:disabled'
+          - kind: 'command'
+            command: 'schtasks /create /sc onstart /delay 0003:00 /ru SYSTEM /rl HIGHEST /f /tn "DesktopOps-ReapplyReservedStorage" /tr "dism /online /set-reservedstoragestate /state:disabled"'
       - id: 'we-1-04'
         name: '关闭 Windows 搜索热点内容'
         kind: 'checkbox'
@@ -131,7 +133,7 @@ groups:
         name: '禁用基于虚拟化的安全性（VBS）'
         kind: 'checkbox'
         warning: '关闭后 WSL2、Hyper-V、Windows 沙盒、内核隔离等依赖 Hyper-V 的功能将不可用；需重启。'
-        note: '恢复：删除下列 DeviceGuard 值并执行 bcdedit /set {default} hypervisorlaunchtype auto。'
+        note: '恢复：删除下列 DeviceGuard 值、删除计划任务 DesktopOps-ReapplyBootConfig，并执行 bcdedit /set {default} hypervisorlaunchtype auto。'
         operations:
           - kind: 'regWrite'
             hive: 'HKLM'
@@ -161,10 +163,21 @@ groups:
             command: 'bcdedit /set {default} hypervisorlaunchtype off'
           - kind: 'command'
             command: 'bcdedit /set {default} vsmlaunchtype off'
+          - kind: 'command'
+            command: 'schtasks /create /sc onstart /delay 0002:00 /ru SYSTEM /rl HIGHEST /f /tn "DesktopOps-ReapplyBootConfig" /tr "bcdedit /set {default} hypervisorlaunchtype off"'
       - id: 'we-2-04'
         name: '禁用数据执行保护（DEP）'
         kind: 'checkbox'
-        warning: '显著降低安全防护；UEFI 安全启动开启时写入通常失败（脚本记录退出码）。'
+        condition:
+          kind: 'not'
+          children:
+            - kind: 'reg'
+              hive: 'HKLM'
+              key: 'SYSTEM\CurrentControlSet\Control\SecureBoot\State'
+              name: 'UEFISecureBootEnabled'
+              type: 'REG_DWORD'
+              data: '1'
+        warning: '显著降低安全防护；UEFI 安全启动开启时系统禁止修改 nx，本条目会自动跳过。'
         note: '恢复：执行 bcdedit /set {current} nx OptIn 并重启。'
         operations:
           - kind: 'command'
@@ -218,6 +231,7 @@ groups:
         operations:
           - kind: 'command'
             command: 'netsh advfirewall firewall delete rule name=阻止Windows搜索联网'
+            okExitCodes: [0, 1]
           - kind: 'command'
             command: 'netsh advfirewall firewall add rule name=阻止Windows搜索联网 dir=out program=C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe action=block'
 
@@ -302,7 +316,11 @@ groups:
         name: '启用任务栏自动隐藏'
         kind: 'checkbox'
         notifyExplorer: true
-        note: '写入 StuckRects3 二进制配置第 9 字节最低位；若首登时任务栏配置尚未生成则跳过（日志可见）。'
+        condition:
+          kind: 'reg'
+          hive: 'HKCU'
+          key: 'Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+        note: '写入 StuckRects3 二进制配置第 9 字节最低位；若当前用户任务栏配置尚未生成则自动跳过。'
         operations:
           - kind: 'regBitSet'
             hive: 'HKCU'
@@ -456,15 +474,16 @@ groups:
             type: 'REG_DWORD'
             data: '0'
       - id: 'we-6-03'
-        name: '禁止本地搜索历史记录（当前用户）'
+        name: '禁止本地搜索历史记录（组策略）'
         kind: 'checkbox'
+        note: '改用用户组策略 DisableSearchHistory=1；Win11 26H1 上 HKCU\...\CurrentVersion\SearchSettings 受系统保护无法直接写入。'
         operations:
           - kind: 'regWrite'
             hive: 'HKCU'
-            key: 'Software\Microsoft\Windows\CurrentVersion\SearchSettings'
-            name: 'IsDeviceSearchHistoryEnabled'
+            key: 'SOFTWARE\Policies\Microsoft\Windows\Explorer'
+            name: 'DisableSearchHistory'
             type: 'REG_DWORD'
-            data: '0'
+            data: '1'
 
   - id: 'we-g7'
     name: '服务与性能'

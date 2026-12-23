@@ -50,8 +50,6 @@ entries:
     impact: '关闭 SmartScreen 应用筛选器，未知应用不再被检查；安全性下降，可随时改回。'
   - id: 'g03-i05'
     impact: '打开下载的可执行文件时不再弹出安全警告；少一次确认，风险自担。'
-  - id: 'g03-i06'
-    impact: '通过策略停用 Windows Defender；系统失去实时防病毒保护，需另装杀软。'
 
   # ── Dism++ · 开始菜单以及 Windows 体验
   - id: 'g04-i01'

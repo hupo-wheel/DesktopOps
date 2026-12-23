@@ -229,6 +229,19 @@ public static partial class OptimizeCatalogLoader
 
     private static void ValidateOperation(OptimizeOperation operation, string file, string owner)
     {
+        if (operation.OkExitCodes is not null)
+        {
+            Require(
+                string.Equals(operation.Kind, "command", StringComparison.Ordinal),
+                file,
+                "okExitCodes 仅可用于 command：" + owner);
+            Require(operation.OkExitCodes.Count > 0, file, "okExitCodes 不能为空列表：" + owner);
+            Require(
+                operation.OkExitCodes.All(code => code is >= 0 and <= 65535),
+                file,
+                "okExitCodes 必须在 0-65535 之间：" + owner);
+        }
+
         switch (operation.Kind)
         {
             case "regWrite":

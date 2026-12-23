@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using DesktopOps.Core.Unattend;
 
@@ -14,7 +15,7 @@ public static class OptimizeScriptBuilder
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
     private static readonly string Prelude = """
-# DesktopOps system optimization (catalog: manifests/optimize; sources: Dism++ MIT data, 小鱼儿yr walkthrough, Windows11轻松设置 port)
+# DesktopOps system optimization (catalog: manifests/optimize; sources: Dism++ MIT data, 灏忛奔鍎縴r walkthrough, Windows11杞绘澗璁剧疆 port)
 $ErrorActionPreference = 'Continue'
 $optLogDir = 'C:\ProgramData\DesktopOps\optimize'
 New-Item -ItemType Directory -Force -Path $optLogDir | Out-Null
@@ -39,7 +40,12 @@ function Opt-View([bool]$x86) {
 function Opt-Open([string]$h, [string]$k, [bool]$x86, [bool]$w) {
   try {
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey((Opt-Hive $h), (Opt-View $x86))
-    if ($w) { $base.CreateSubKey($k) } else { $base.OpenSubKey($k) }
+    if (-not $w) { return $base.OpenSubKey($k) }
+    $key = $base.OpenSubKey($k, $true)
+    if ($null -ne $key) { return $key }
+    $ro = $base.OpenSubKey($k)
+    if ($null -ne $ro) { $ro.Close(); return $null }
+    return $base.CreateSubKey($k)
   } catch { $null }
 }
 function Remove-OptKey([string]$h, [string]$k, [bool]$x86) {
@@ -141,6 +147,154 @@ function Test-OptSvc([string]$n, [string]$t) {
     return ([long]$key.GetValue('Start', -1) -eq [long]$t)
   } catch { return $false }
 }
+$optLib = Join-Path $optLogDir 'optlib.ps1'
+if (Test-Path $optLib) { . $optLib }
+""";
+
+    private const string HelperScript = """
+function Opt-OpenExisting([string]$h, [string]$k, [bool]$x86) {
+  try { ([Microsoft.Win32.RegistryKey]::OpenBaseKey((Opt-Hive $h), (Opt-View $x86))).OpenSubKey($k, $true) } catch { $null }
+}
+function Test-OptKey([string]$h, [string]$k, [bool]$x86) {
+  try {
+    $key = Opt-Open $h $k $x86 $false
+    if ($null -eq $key) { return $false }
+    $key.Close()
+    return $true
+  } catch { return $false }
+}
+function Move-OptKey([string]$h, [string]$k, [string]$nh, [string]$nk, [bool]$x86) {
+  $src = Opt-Open $h $k $x86 $false
+  if ($null -eq $src) { return }
+  $dst = Opt-Open $nh $nk $x86 $true
+  if ($null -eq $dst) { $src.Close(); throw 'open target key failed' }
+  Copy-OptTree $src $dst
+  $dst.Close()
+  $src.Close()
+  Remove-OptKeyAcl $h $k $x86
+}
+function Remove-OptKeyAcl([string]$h, [string]$k, [bool]$x86) {
+  if (-not (Test-OptKey $h $k $x86)) { return }
+  Remove-OptKey $h $k $x86 | Out-Null
+  if (-not (Test-OptKey $h $k $x86)) { return }
+  $i = $k.LastIndexOf('\')
+  $parentPath = if ($i -ge 0) { $k.Substring(0, $i) } else { '' }
+  if ($parentPath -ne '') {
+    $sddl = Opt-UnlockReg $h $parentPath $x86
+    if ($null -ne $sddl) {
+      try { Remove-OptKey $h $k $x86 | Out-Null } finally { Opt-RestoreReg $h $parentPath $x86 $sddl }
+    }
+  }
+  if (Test-OptKey $h $k $x86) { throw 'remove key failed' }
+}
+function Init-OptReg {
+  if ('OptReg' -as [type]) { return }
+  Add-Type -TypeDefinition @'
+using System;using System.Runtime.InteropServices;using System.Security.AccessControl;using System.Security.Principal;using Microsoft.Win32;
+public static class OptReg{
+[StructLayout(LayoutKind.Sequential,Pack=1)]public struct TP{public uint c;public long l;public uint a;}
+[DllImport("advapi32.dll",SetLastError=true)]static extern bool OpenProcessToken(IntPtr h,uint a,out IntPtr t);
+[DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool LookupPrivilegeValue(string s,string n,out long l);
+[DllImport("advapi32.dll",SetLastError=true)]static extern bool AdjustTokenPrivileges(IntPtr t,bool d,ref TP n,int l,IntPtr p,IntPtr r);
+[DllImport("kernel32.dll")]static extern IntPtr GetCurrentProcess();
+static void En(string n){IntPtr h;if(!OpenProcessToken(GetCurrentProcess(),0x28,out h))return;long l;if(!LookupPrivilegeValue(null,n,out l))return;var p=new TP{c=1,l=l,a=2};AdjustTokenPrivileges(h,false,ref p,0,IntPtr.Zero,IntPtr.Zero);}
+public static string Unlock(int hv,int vw,string path){
+En("SeTakeOwnershipPrivilege");En("SeRestorePrivilege");
+try{
+var b=RegistryKey.OpenBaseKey((RegistryHive)hv,(RegistryView)vw);
+var r=RegistryRights.TakeOwnership|RegistryRights.ReadPermissions|RegistryRights.ReadKey;
+var k=b.OpenSubKey(path,RegistryKeyPermissionCheck.ReadWriteSubTree,r);if(k==null)return null;
+var s=k.GetAccessControl();var d=s.GetSecurityDescriptorSddlForm(AccessControlSections.All);
+s.SetOwner(WindowsIdentity.GetCurrent().User);k.SetAccessControl(s);k.Close();
+var k2=b.OpenSubKey(path,RegistryKeyPermissionCheck.ReadWriteSubTree,RegistryRights.ChangePermissions|RegistryRights.ReadPermissions|RegistryRights.ReadKey);if(k2==null)return null;
+var s2=k2.GetAccessControl(AccessControlSections.Access);
+s2.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier("S-1-5-32-544"),RegistryRights.FullControl,InheritanceFlags.ContainerInherit,PropagationFlags.None,AccessControlType.Allow));
+k2.SetAccessControl(s2);k2.Close();return d;
+}catch{return null;}
+}
+public static void Restore(int hv,int vw,string path,string d){
+try{
+var b=RegistryKey.OpenBaseKey((RegistryHive)hv,(RegistryView)vw);
+var k=b.OpenSubKey(path,RegistryKeyPermissionCheck.ReadWriteSubTree,RegistryRights.ChangePermissions|RegistryRights.ReadPermissions|RegistryRights.TakeOwnership);if(k==null)return;
+var s=new RegistrySecurity();s.SetSecurityDescriptorSddlForm(d);k.SetAccessControl(s);k.Close();
+}catch{}
+}
+}
+'@
+}
+function Opt-UnlockReg([string]$h, [string]$k, [bool]$x86) {
+  try { Init-OptReg; [OptReg]::Unlock([int](Opt-Hive $h), [int](Opt-View $x86), $k) } catch { $null }
+}
+function Opt-RestoreReg([string]$h, [string]$k, [bool]$x86, [string]$sddl) {
+  try { Init-OptReg; [OptReg]::Restore([int](Opt-Hive $h), [int](Opt-View $x86), $k, $sddl) } catch { }
+}
+function Opt-CloseAcl {
+  if ($null -ne $script:optAcl) {
+    try { Opt-RestoreReg $script:optAclH $script:optAclK $script:optAclX $script:optAcl } catch { }
+    $script:optAcl = $null
+  }
+}
+function Opt-OpenW([string]$h, [string]$k, [bool]$x86, [bool]$create) {
+  $script:optAcl = $null
+  try {
+    if ($create) { $key = Opt-Open $h $k $x86 $true } else { $key = Opt-OpenExisting $h $k $x86 }
+    if ($null -ne $key) { return $key }
+    $sddl = Opt-UnlockReg $h $k $x86
+    if ($null -eq $sddl) { return $null }
+    $script:optAcl = $sddl; $script:optAclH = $h; $script:optAclK = $k; $script:optAclX = $x86
+    if ($create) { $key = Opt-Open $h $k $x86 $true } else { $key = Opt-OpenExisting $h $k $x86 }
+    if ($null -eq $key) { Opt-CloseAcl; return $null }
+    return $key
+  } catch { Opt-CloseAcl; return $null }
+}
+function Test-OptReg($h, $k, $n, $t, $d, $c, $x86) {
+  try {
+    $key = Opt-Open $h $k $x86 $false
+    if ($null -eq $key) { return $false }
+    if ($null -eq $n) { return $true }
+    if (-not ($key.GetValueNames() -contains $n)) { return $false }
+    $kind = $key.GetValueKind($n).ToString()
+    $expectedKind = switch ($t) {
+      'REG_DWORD' { 'DWord' }
+      'REG_QWORD' { 'QWord' }
+      'REG_BINARY' { 'Binary' }
+      'REG_SZ' { 'String' }
+      'REG_EXPAND_SZ' { 'ExpandString' }
+      default { '' }
+    }
+    if ($null -eq $d) {
+      if ($expectedKind -eq '') { return $true }
+      return ($kind -eq $expectedKind)
+    }
+    if ($expectedKind -ne '' -and $kind -ne $expectedKind) { return $false }
+    $v = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if ($c -eq 'N==') { return (([string]$v).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) }
+    switch ($t) {
+      'REG_DWORD' {
+        $u = [Convert]::ToUInt32($d, 16)
+        if ($c -eq '&') { return (((([long]$v -band 0xFFFFFFFFL) -band $u) -eq $u)) }
+        $exp = [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32](([long](Opt-Num $d)) -band 0xFFFFFFFFL)), 0)
+        return ([int]$v -eq $exp)
+      }
+      'REG_QWORD' {
+        $exp = [BitConverter]::ToInt64([BitConverter]::GetBytes([uint64](Opt-Num $d)), 0)
+        return ([long]$v -eq $exp)
+      }
+      'REG_BINARY' { return ((($v | ForEach-Object { $_.ToString('x2') }) -join '') -eq $d.ToLowerInvariant()) }
+      default { return ([string]$v -eq $d) }
+    }
+  } catch { return $false }
+}
+function Test-OptClear($h, $k, $n, $mask, $x86) {
+  try {
+    $key = Opt-Open $h $k $x86 $false
+    if ($null -eq $key) { return $false }
+    if (-not ($key.GetValueNames() -contains $n)) { return $false }
+    $u = [Convert]::ToUInt32($mask, 16)
+    $v = [long]$key.GetValue($n, 0)
+    return (((([long]$v -band 0xFFFFFFFFL) -band $u) -eq 0))
+  } catch { return $false }
+}
 """;
 
     private const string NotifyFooter = """
@@ -204,7 +358,12 @@ Opt-Log 'all done'
         }
 
         var scripts = Chunk(RenderChunkBlocks(blocks, gpoMap));
-        var commands = new List<FirstLogonCommandSpec>(scripts.Count);
+        var commands = new List<FirstLogonCommandSpec>(scripts.Count + 1)
+        {
+            new(
+                string.Create(CultureInfo.InvariantCulture, $"DesktopOps optimize {stepPrefix} helper"),
+                EncodedCommandPrefix + Convert.ToBase64String(Encoding.Unicode.GetBytes(BuildHelperInstallScript())))
+        };
         for (var i = 0; i < scripts.Count; i++)
         {
             commands.Add(new FirstLogonCommandSpec(
@@ -215,6 +374,26 @@ Opt-Log 'all done'
         }
 
         return commands;
+    }
+
+    private static string BuildHelperInstallScript()
+    {
+        using var compressed = new MemoryStream();
+        using (var deflate = new DeflateStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            var bytes = Encoding.UTF8.GetBytes(HelperScript);
+            deflate.Write(bytes, 0, bytes.Length);
+        }
+
+        var payload = Convert.ToBase64String(compressed.ToArray());
+        return "$f='C:\\ProgramData\\DesktopOps\\optimize\\optlib.ps1'\n"
+            + "New-Item -ItemType Directory -Force -Path (Split-Path $f) | Out-Null\n"
+            + "$b=[Convert]::FromBase64String('" + payload + "')\n"
+            + "$m=New-Object IO.MemoryStream(,$b)\n"
+            + "$d=New-Object IO.Compression.DeflateStream($m,[IO.Compression.CompressionMode]::Decompress)\n"
+            + "$o=New-Object IO.MemoryStream\n"
+            + "$d.CopyTo($o); $d.Dispose()\n"
+            + "[IO.File]::WriteAllText($f, [Text.Encoding]::UTF8.GetString($o.ToArray()), (New-Object Text.UTF8Encoding($false)))\n";
     }
 
     /// <summary>生成单个不分批的脚本全文（供预览与测试；实际注入使用 BuildFirstLogonCommands）。</summary>
@@ -256,6 +435,7 @@ Opt-Log 'all done'
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
         var builder = new StringBuilder();
         builder.Append(Prelude).Append('\n');
+        builder.Append(HelperScript).Append('\n');
         builder.Append("# tag: ").Append(tag).Append('\n');
         foreach (var block in ResolveBlocks(catalogs, selection))
         {
@@ -461,38 +641,55 @@ Opt-Log 'all done'
             case "regWrite" when operation.Operator is not null:
             {
                 var x86 = operation.X86View ? "$true" : "$false";
-                yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -eq $k) { throw 'open key failed' }";
-                yield return "$k.SetValue("
+                var already = operation.Operator == "|"
+                    ? "Test-OptReg " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + Ps(operation.Name!)
+                        + " 'REG_DWORD' " + Ps(operation.Data!) + " '&' " + x86
+                    : "Test-OptClear " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + Ps(operation.Name!)
+                        + " " + Ps(operation.Data!) + " " + x86;
+                yield return "if (-not (" + already + ")) {";
+                yield return "  $k = Opt-OpenW " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
+                yield return "  if ($null -eq $k) { Opt-CloseAcl; throw 'open key failed' }";
+                yield return "  try {";
+                yield return "    $k.SetValue("
                     + Ps(operation.Name!) + ", (Opt-MaskValue ([long]$k.GetValue(" + Ps(operation.Name!)
                     + ", 0)) " + Ps(operation.Data!) + " " + Ps(operation.Operator!) + "), "
-                    + "[Microsoft.Win32.RegistryValueKind]::DWord); $k.Close()";
+                    + "[Microsoft.Win32.RegistryValueKind]::DWord)";
+                yield return "  } finally { $k.Close(); Opt-CloseAcl }";
+                yield return "}";
                 break;
             }
 
             case "regWrite":
             {
                 var x86 = operation.X86View ? "$true" : "$false";
-                yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -eq $k) { throw 'open key failed' }";
-                yield return "$k.SetValue("
+                var already = "Test-OptReg " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
+                    + Ps(operation.Name!) + " " + Ps(operation.Type!) + " " + Ps(operation.Data!) + " '' " + x86;
+                yield return "if (-not (" + already + ")) {";
+                yield return "  $k = Opt-OpenW " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
+                yield return "  if ($null -eq $k) { Opt-CloseAcl; throw 'open key failed' }";
+                yield return "  try {";
+                yield return "    $k.SetValue("
                     + Ps(operation.Name!) + ", " + RenderValue(operation) + ", "
-                    + "[Microsoft.Win32.RegistryValueKind]::" + RenderKind(operation.Type!) + "); $k.Close()";
+                    + "[Microsoft.Win32.RegistryValueKind]::" + RenderKind(operation.Type!) + ")";
+                yield return "  } finally { $k.Close(); Opt-CloseAcl }";
+                yield return "}";
                 break;
             }
 
             case "regDelete" when operation.Name is not null:
             {
                 var x86 = operation.X86View ? "$true" : "$false";
-                yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -ne $k) { if ($k.GetValueNames() -contains " + Ps(operation.Name)
-                    + ") { $k.DeleteValue(" + Ps(operation.Name) + ", $false) }; $k.Close() }";
+                yield return "$k = Opt-OpenW " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $false";
+                yield return "if ($null -ne $k) {";
+                yield return "  try { if ($k.GetValueNames() -contains " + Ps(operation.Name)
+                    + ") { $k.DeleteValue(" + Ps(operation.Name) + ", $false) } } finally { $k.Close(); Opt-CloseAcl }";
+                yield return "}";
                 break;
             }
 
             case "regDelete":
-                yield return "Remove-OptKey " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
-                    + (operation.X86View ? "$true" : "$false") + " | Out-Null";
+                yield return "Remove-OptKeyAcl " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
+                    + (operation.X86View ? "$true" : "$false");
                 break;
 
             case "regMove" when operation.Name is not null:
@@ -500,15 +697,16 @@ Opt-Log 'all done'
                 var x86 = operation.X86View ? "$true" : "$false";
                 yield return "$mvRo = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $false";
                 yield return "if ($null -ne $mvRo -and ($mvRo.GetValueNames() -contains " + Ps(operation.Name) + ")) {";
-                yield return "  $mvRo.Close()";
-                yield return "  $mv = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "  if ($null -eq $mv) { throw 'open source key failed' }";
-                yield return "  $mvVal = $mv.GetValue(" + Ps(operation.Name) + "); $mvKind = $mv.GetValueKind(" + Ps(operation.Name) + ")";
-                yield return "  $mvDst = Opt-Open " + Ps(operation.NewHive!) + " " + Ps(operation.NewKey!) + " " + x86 + " $true";
-                yield return "  if ($null -eq $mvDst) { $mv.Close(); throw 'open target key failed' }";
-                yield return "  $mvDst.SetValue(" + Ps(operation.NewName!)
-                    + ", $mvVal, $mvKind); $mvDst.Close(); $mv.DeleteValue(" + Ps(operation.Name) + ", $false)";
-                yield return "  $mv.Close()";
+                yield return "  try { $mvVal = $mvRo.GetValue(" + Ps(operation.Name)
+                    + ", $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames); $mvKind = $mvRo.GetValueKind("
+                    + Ps(operation.Name) + ") } finally { $mvRo.Close() }";
+                yield return "  $mvDst = Opt-OpenW " + Ps(operation.NewHive!) + " " + Ps(operation.NewKey!) + " " + x86 + " $true";
+                yield return "  if ($null -eq $mvDst) { Opt-CloseAcl; throw 'open target key failed' }";
+                yield return "  try { $mvDst.SetValue(" + Ps(operation.NewName!) + ", $mvVal, $mvKind) } finally { $mvDst.Close(); Opt-CloseAcl }";
+                yield return "  $mv = Opt-OpenW " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $false";
+                yield return "  if ($null -eq $mv) { Opt-CloseAcl; throw 'open source key failed' }";
+                yield return "  try { if ($mv.GetValueNames() -contains " + Ps(operation.Name)
+                    + ") { $mv.DeleteValue(" + Ps(operation.Name) + ", $false) } } finally { $mv.Close(); Opt-CloseAcl }";
                 yield return "} elseif ($null -ne $mvRo) { $mvRo.Close() }";
                 break;
             }
@@ -520,13 +718,35 @@ Opt-Log 'all done'
                 break;
 
             case "serviceStart":
-                yield return "$svc = Opt-Open 'HKLM' " + Ps("SYSTEM\\CurrentControlSet\\Services\\" + operation.Service)
-                    + " $false $true";
-                yield return "if ($null -eq $svc) { throw 'open service key failed' }";
-                yield return "$svc.SetValue('Start', "
-                    + operation.StartType!.Value.ToString(CultureInfo.InvariantCulture)
-                    + ", [Microsoft.Win32.RegistryValueKind]::DWord); $svc.Close()";
+            {
+                var scStart = operation.StartType switch
+                {
+                    2 => "auto",
+                    3 => "demand",
+                    4 => "disabled",
+                    _ => throw new InvalidOperationException("未知服务启动类型：" + operation.StartType)
+                };
+                yield return "if (-not (Test-OptSvc " + Ps(operation.Service!) + " '"
+                    + operation.StartType!.Value.ToString(CultureInfo.InvariantCulture) + "')) {";
+                yield return "  $optSvcOut = & \"$env:SystemRoot\\System32\\sc.exe\" config " + Ps(operation.Service!)
+                    + " start= " + scStart + " 2>&1 | Out-String";
+                yield return "  $optSvcExit = $LASTEXITCODE";
+                yield return "  if ($optSvcExit -ne 0) {";
+                yield return "    $k = Opt-OpenW 'HKLM' (" + Ps("SYSTEM\\CurrentControlSet\\Services\\" + operation.Service!) + ") $false $false";
+                yield return "    if ($null -eq $k) { Opt-CloseAcl; throw ('sc config exit=' + $optSvcExit + ' ' + $optSvcOut.Trim()) }";
+                yield return "    try {";
+                yield return "      $k.SetValue('Start', " + operation.StartType!.Value.ToString(CultureInfo.InvariantCulture)
+                    + ", [Microsoft.Win32.RegistryValueKind]::DWord)";
+                if (operation.StartType == 4)
+                {
+                    yield return "      if ($k.GetValueNames() -contains 'DelayedAutoStart') { $k.SetValue('DelayedAutoStart', 0, [Microsoft.Win32.RegistryValueKind]::DWord) }";
+                }
+                yield return "    } finally { $k.Close(); Opt-CloseAcl }";
+                yield return "    Opt-Log ('service " + operation.Service!.Replace("'", "''") + " registry fallback after sc exit=' + $optSvcExit)";
+                yield return "  }";
+                yield return "}";
                 break;
+            }
 
             case "hibernate":
                 yield return "& \"$env:SystemRoot\\System32\\powercfg.exe\" -hibernate "
@@ -550,7 +770,16 @@ Opt-Log 'all done'
                 yield return "& \"" + exe + "\"" + arguments + " 2>&1 | Out-Null";
                 yield return "$optExit = $LASTEXITCODE";
                 yield return "Opt-Log (" + Ps(operation.Command + " exit=") + " + $optExit)";
-                yield return "if ($optExit -ne 0) { throw ('command exit=' + $optExit) }";
+                if (operation.OkExitCodes is { Count: > 0 } okExitCodes)
+                {
+                    var codes = string.Join(", ", okExitCodes.Select(code => code.ToString(CultureInfo.InvariantCulture)));
+                    yield return "if (@(" + codes + ") -notcontains $optExit) { throw ('command exit=' + $optExit) }";
+                }
+                else
+                {
+                    yield return "if ($optExit -ne 0) { throw ('command exit=' + $optExit) }";
+                }
+
                 break;
             }
 
@@ -562,14 +791,16 @@ Opt-Log 'all done'
                 var mutation = set
                     ? "$bin[" + index + "] = [byte]($bin[" + index + "] -bor (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + "))"
                     : "$bin[" + index + "] = [byte]($bin[" + index + "] -band (-bnot (1 -shl " + operation.Bit!.Value.ToString(CultureInfo.InvariantCulture) + ")))";
-                yield return "$k = Opt-Open " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $true";
-                yield return "if ($null -eq $k) { throw 'open key failed' }";
-                yield return "if (-not ($k.GetValueNames() -contains " + Ps(operation.Name!)
-                    + ")) { $k.Close(); throw 'regBitSet value missing' }";
-                yield return "$bin = [byte[]]$k.GetValue(" + Ps(operation.Name!) + ")";
-                yield return "if ($bin.Length -le " + index + ") { $k.Close(); throw 'regBitSet value too short' }";
-                yield return mutation + "; $k.SetValue(" + Ps(operation.Name!)
-                    + ", $bin, [Microsoft.Win32.RegistryValueKind]::Binary); $k.Close()";
+                yield return "$k = Opt-OpenW " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " " + x86 + " $false";
+                yield return "if ($null -eq $k) { Opt-CloseAcl; throw 'open key failed' }";
+                yield return "try {";
+                yield return "  if (-not ($k.GetValueNames() -contains " + Ps(operation.Name!)
+                    + ")) { throw 'regBitSet value missing' }";
+                yield return "  $bin = [byte[]]$k.GetValue(" + Ps(operation.Name!) + ")";
+                yield return "  if ($bin.Length -le " + index + ") { throw 'regBitSet value too short' }";
+                yield return "  " + mutation;
+                yield return "  $k.SetValue(" + Ps(operation.Name!) + ", $bin, [Microsoft.Win32.RegistryValueKind]::Binary)";
+                yield return "} finally { $k.Close(); Opt-CloseAcl }";
                 break;
             }
 

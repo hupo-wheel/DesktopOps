@@ -222,11 +222,13 @@ public sealed class OptimizeScriptBuilderTests
         commands.Should().OnlyContain(command =>
             command.CommandLine.StartsWith(EncodedPrefix, StringComparison.Ordinal)
             && command.CommandLine.Length <= OptimizeScriptBuilder.MaxCommandLineLength);
-        commands.Select(command => command.Description)
-            .Should().Equal(Enumerable.Range(1, commands.Count)
-                .Select(index => $"DesktopOps optimize bulk {index}/{commands.Count}"));
+        commands[0].Description.Should().Be("DesktopOps optimize bulk helper");
+        var dataCommands = commands.Skip(1).ToList();
+        dataCommands.Select(command => command.Description)
+            .Should().Equal(Enumerable.Range(1, dataCommands.Count)
+                .Select(index => $"DesktopOps optimize bulk {index}/{dataCommands.Count}"));
 
-        var decoded = commands.Select(command =>
+        var decoded = dataCommands.Select(command =>
             Encoding.Unicode.GetString(Convert.FromBase64String(command.CommandLine[EncodedPrefix.Length..])))
             .ToList();
         decoded.Take(decoded.Count - 1).Should().OnlyContain(script => script.Contains("chunk done", StringComparison.Ordinal));
@@ -262,6 +264,102 @@ public sealed class OptimizeScriptBuilderTests
             Convert.FromBase64String(commands[^1].CommandLine[EncodedPrefix.Length..]));
         lastScript.Should().Contain("all done");
         lastScript.Should().Contain("Opt-MaskValue");
+    }
+
+    [Fact]
+    public void BuildScript_Command_Supports_OkExitCodes()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'cmdok', displayName: '命令', description: '退出码测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '删除规则'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'command'
+                        command: 'netsh advfirewall firewall delete rule name=test'
+                        okExitCodes: [0, 1]
+                      - kind: 'command'
+                        command: 'dism /online /enable-feature /featurename:SMB1Protocol /norestart'
+                        okExitCodes: [0, 3010]
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "cmdok.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("if (@(0, 1) -notcontains $optExit) { throw ('command exit=' + $optExit) }");
+        script.Should().Contain("if (@(0, 3010) -notcontains $optExit) { throw ('command exit=' + $optExit) }");
+    }
+
+    [Fact]
+    public void BuildScript_ServiceStart_Uses_ScConfig()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'svc', displayName: '服务', description: '服务启动测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '禁用诊断服务'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'serviceStart'
+                        service: 'DPS'
+                        startType: 4
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "svc.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("sc.exe\" config 'DPS' start= disabled");
+        script.Should().Contain("Services\\DPS')");
+        script.Should().Contain("registry fallback after sc exit=");
+        script.Should().Contain("SetValue('Start', 4");
+    }
+
+    [Fact]
+    public void BuildScript_RegWrite_Is_Idempotent_And_Uses_Acl_Fallback()
+    {
+        const string text = """
+            schemaVersion: 1
+            kind: 'optimize.catalog'
+            metadata: { id: 'idem', displayName: '幂等', description: '幂等测试' }
+            groups:
+              - id: 'g01'
+                name: '组'
+                items:
+                  - id: 'g01-i01'
+                    name: '受保护键写入'
+                    kind: 'checkbox'
+                    operations:
+                      - kind: 'regWrite'
+                        hive: 'HKLM'
+                        key: 'SYSTEM\WPA\Test'
+                        name: ''
+                        type: 'REG_BINARY'
+                        data: '0102'
+            """;
+        var catalog = OptimizeCatalogLoader.Parse(text, "idem.yaml");
+        var script = OptimizeScriptBuilder.BuildScript(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        script.Should().Contain("if (-not (Test-OptReg 'HKLM' 'SYSTEM\\WPA\\Test' '' 'REG_BINARY' '0102' '' $false)) {");
+        script.Should().Contain("$k = Opt-OpenW 'HKLM' 'SYSTEM\\WPA\\Test' $false $true");
+        script.Should().Contain("} finally { $k.Close(); Opt-CloseAcl }");
     }
 
     [Fact]
@@ -428,9 +526,10 @@ public sealed class OptimizeScriptBuilderTests
         script.Should().Contain("# g01-i01").And.Contain("# h01-i02");
 
         var commands = OptimizeScriptBuilder.BuildFirstLogonCommands([catalogA, catalogB], selection, "optimize");
-        commands.Should().ContainSingle();
+        commands.Should().HaveCount(2);
+        commands[0].Description.Should().Be("DesktopOps optimize optimize helper");
         var decoded = Encoding.Unicode.GetString(
-            Convert.FromBase64String(commands[0].CommandLine[EncodedPrefix.Length..]));
+            Convert.FromBase64String(commands[1].CommandLine[EncodedPrefix.Length..]));
         decoded.Should().Contain("# g01-i01").And.Contain("# h01-i02");
     }
 
@@ -559,8 +658,9 @@ public sealed class OptimizeScriptBuilderTests
             "unit");
 
         script.Should().Contain("$mvRo = Opt-Open 'HKCR' 'Directory\\shell\\cmd' $false $false");
-        script.Should().Contain("if ($null -eq $mv) { throw 'open source key failed' }");
+        script.Should().Contain("if ($null -eq $mv) { Opt-CloseAcl; throw 'open source key failed' }");
         script.Should().Contain("} elseif ($null -ne $mvRo) { $mvRo.Close() }");
+        script.Should().Contain("DoNotExpandEnvironmentNames");
     }
 
     private static string FindCatalog()

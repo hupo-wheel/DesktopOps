@@ -158,6 +158,9 @@ public sealed class OptimizeOperation
     /// <summary>command 的完整命令行（首词必须为允许清单中的可执行文件名；含空格的参数用双引号包裹）。</summary>
     public string? Command { get; set; }
 
+    /// <summary>command 可接受的退出码（可选；默认仅 0）。</summary>
+    public List<int>? OkExitCodes { get; set; }
+
     /// <summary>regBitSet 的目标字节下标（REG_BINARY 值内，从 0 开始）。</summary>
     public int? ByteIndex { get; set; }
 

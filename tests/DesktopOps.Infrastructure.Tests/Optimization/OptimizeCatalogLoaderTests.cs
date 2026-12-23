@@ -312,6 +312,27 @@ public sealed class OptimizeCatalogLoaderTests
     }
 
     [Fact]
+    public void OkExitCodes_Are_Validated_For_Command_Only()
+    {
+        var commandYaml = Minimal.Replace("kind: 'regWrite'", "kind: 'command'")
+            .Replace("hive: 'HKLM'", "command: 'dism /online /enable-feature /featurename:SMB1Protocol /norestart'")
+            .Replace("key: 'Software\\DesktopOpsTest'", string.Empty)
+            .Replace("name: 'Value'", string.Empty)
+            .Replace("type: 'REG_DWORD'", string.Empty)
+            .Replace("data: '1'", "okExitCodes: [0, 3010]");
+
+        var catalog = OptimizeCatalogLoader.Parse(commandYaml, "cmd.yaml");
+        catalog.Groups[0].Items[0].Operations[0].OkExitCodes.Should().Equal(0, 3010);
+
+        ParseFails(commandYaml.Replace("[0, 3010]", "[]"), "不能为空");
+        ParseFails(commandYaml.Replace("[0, 3010]", "[-1]"), "0-65535");
+        ParseFails(commandYaml.Replace("[0, 3010]", "[70000]"), "0-65535");
+        ParseFails(commandYaml.Replace("kind: 'command'", "kind: 'regWrite'")
+            .Replace("command: 'dism /online /enable-feature /featurename:SMB1Protocol /norestart'", "hive: 'HKLM'"),
+            "okExitCodes 仅可用于 command");
+    }
+
+    [Fact]
     public void Real_Manifests_Include_Win11Easy_Catalog()
     {
         var directory = Path.GetDirectoryName(FindCatalog())!;
