@@ -3,6 +3,7 @@ using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 
@@ -16,6 +17,7 @@ namespace DesktopOps.App.Services;
 public sealed class ThemeService : IDisposable
 {
     private const string TokensFileName = "Md3ColorTokens.xaml";
+    private const string ThemeFileName = "GnomeTheme.xaml";
 
     private readonly IWallpaperSampler _wallpaperSampler;
     private readonly SettingsService _settings;
@@ -172,6 +174,8 @@ public sealed class ThemeService : IDisposable
 
             ApplyTheme(tokens, "Light", light);
             ApplyTheme(tokens, "Dark", dark);
+            ApplyAliasBrushes(_resources, "Light", light);
+            ApplyAliasBrushes(_resources, "Dark", dark);
         }
         catch (Exception exception)
         {
@@ -288,6 +292,37 @@ public sealed class ThemeService : IDisposable
         foreach (var (key, argb) in values)
         {
             themeDictionary[key] = Color.FromArgb(
+                (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+        }
+    }
+
+    /// <summary>
+    /// 把新方案色值原地写入 GnomeTheme 画刷（其 Color 通过嵌套 ThemeResource 绑定 token，
+    /// 仅改 token 字典时已创建的画刷实例不一定刷新）。画刷对象原地更新后，引用它的控件立即换色。
+    /// </summary>
+    private static void ApplyAliasBrushes(
+        ResourceDictionary appResources, string themeKey, IReadOnlyDictionary<string, uint> values)
+    {
+        var theme = appResources.MergedDictionaries.FirstOrDefault(d =>
+            d.Source is not null
+            && d.Source.OriginalString.EndsWith(ThemeFileName, StringComparison.OrdinalIgnoreCase));
+        if (theme is null
+            || !theme.ThemeDictionaries.TryGetValue(themeKey, out var themeObject)
+            || themeObject is not ResourceDictionary dictionary)
+        {
+            return;
+        }
+
+        foreach (var (brushKey, role) in Md3BrushAliases.TokenByBrushKey)
+        {
+            if (!values.TryGetValue(Md3Tokens.KeyPrefix + role, out var argb)
+                || !dictionary.TryGetValue(brushKey, out var entry)
+                || entry is not SolidColorBrush brush)
+            {
+                continue;
+            }
+
+            brush.Color = Color.FromArgb(
                 (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
         }
     }

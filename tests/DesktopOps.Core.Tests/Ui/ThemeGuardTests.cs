@@ -59,6 +59,30 @@ public sealed partial class ThemeGuardTests
     }
 
     [Fact]
+    public void Md3BrushAliases_Match_GnomeTheme()
+    {
+        var content = StripComments(File.ReadAllText(TestPaths.AppSource("Themes/GnomeTheme.xaml")));
+        var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (Match match in AliasRegex().Matches(content))
+        {
+            var key = match.Groups[1].Value;
+            var role = match.Groups[2].Value;
+            if (expected.TryGetValue(key, out var existing))
+            {
+                existing.Should().Be(role, $"画刷 {key} 在亮/暗词典中必须映射同一 token");
+            }
+            else
+            {
+                expected[key] = role;
+            }
+        }
+
+        expected.Should().NotBeEmpty();
+        DesktopOps.Core.Design.MaterialColor.Md3BrushAliases.TokenByBrushKey
+            .Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
     public void Views_And_Controls_Do_Not_Hardcode_Color_Literals()
     {
         var targets = Directory
@@ -134,4 +158,7 @@ public sealed partial class ThemeGuardTests
 
     [GeneratedRegex("\"#[0-9A-Fa-f]{3,8}\"")]
     private static partial Regex HexColorRegex();
+
+    [GeneratedRegex("<SolidColorBrush x:Key=\"([^\"]+)\" Color=\"\\{ThemeResource Md3\\.Color\\.([A-Za-z]+)\\}\"")]
+    private static partial Regex AliasRegex();
 }

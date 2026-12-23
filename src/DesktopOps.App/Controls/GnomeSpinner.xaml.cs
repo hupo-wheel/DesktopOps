@@ -7,13 +7,14 @@ using Windows.Foundation;
 
 namespace DesktopOps.App.Controls;
 
-/// <summary>GNOME 风格加载指示：12 段渐隐短条绕中心匀速旋转，<see cref="IsActive"/> 为 false 时停止并隐藏。</summary>
+/// <summary>GNOME 风格加载指示：12 根圆头短条沿圆环渐隐排布并绕中心匀速顺时针旋转，<see cref="IsActive"/> 为 false 时停止并隐藏。</summary>
 public sealed partial class GnomeSpinner : UserControl
 {
     private const int SegmentCount = 12;
     private const double Size = 24;
-    private const double SegmentLength = 6;
-    private const double SegmentThickness = 2.4;
+    private const double SegmentLength = 6.2;
+    private const double SegmentThickness = 2.8;
+    private const string BrushResourceKey = "TextFillColorSecondaryBrush";
 
     /// <summary>是否正在加载。</summary>
     public static readonly DependencyProperty IsActiveProperty = DependencyProperty.Register(
@@ -22,6 +23,7 @@ public sealed partial class GnomeSpinner : UserControl
         typeof(GnomeSpinner),
         new PropertyMetadata(false, OnIsActiveChanged));
 
+    private readonly List<Rectangle> _segments = [];
     private Storyboard? _storyboard;
 
     /// <summary>初始化 GNOME 风格加载圆环。</summary>
@@ -29,6 +31,7 @@ public sealed partial class GnomeSpinner : UserControl
     {
         InitializeComponent();
         BuildSegments();
+        ActualThemeChanged += (_, _) => RefreshBrush();
         Visibility = Visibility.Collapsed;
     }
 
@@ -44,9 +47,13 @@ public sealed partial class GnomeSpinner : UserControl
 
     private void BuildSegments()
     {
-        var brush = Application.Current.Resources["ProgressBarForeground"] as Brush;
+        var brush = ResolveBrush();
+        var radius = Size / 2 - SegmentLength / 2;
+        var center = Size / 2;
         for (var i = 0; i < SegmentCount; i++)
         {
+            var angle = i * (360.0 / SegmentCount);
+            var radians = angle * Math.PI / 180.0;
             var segment = new Rectangle
             {
                 Width = SegmentThickness,
@@ -54,29 +61,24 @@ public sealed partial class GnomeSpinner : UserControl
                 RadiusX = SegmentThickness / 2,
                 RadiusY = SegmentThickness / 2,
                 Fill = brush,
-                Opacity = 0.12 + 0.88 * ((i + 1) / (double)SegmentCount),
+                Opacity = 0.15 + 0.85 * ((i + 1) / (double)SegmentCount),
                 RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = new RotateTransform { Angle = i * (360.0 / SegmentCount) }
+                RenderTransform = new RotateTransform { Angle = angle }
             };
-            // 先绕中心旋转定位：宽度沿半径方向，顶部对齐画布中心上方。
-            var angle = i * (360.0 / SegmentCount) * Math.PI / 180.0;
-            var radius = Size / 2 - SegmentLength / 2;
-            var centerX = Size / 2;
-            var centerY = Size / 2;
-            var x = centerX + radius * Math.Sin(angle) - SegmentThickness / 2;
-            var y = centerY - radius * Math.Cos(angle) - SegmentLength / 2;
-            Canvas.SetLeft(segment, x);
-            Canvas.SetTop(segment, y);
+            Canvas.SetLeft(segment, center + radius * Math.Sin(radians) - SegmentThickness / 2);
+            Canvas.SetTop(segment, center - radius * Math.Cos(radians) - SegmentLength / 2);
             SegmentsHost.Children.Add(segment);
+            _segments.Add(segment);
         }
 
         var transform = new CompositeTransform { Rotation = 0 };
+        SegmentsHost.RenderTransformOrigin = new Point(0.5, 0.5);
         SegmentsHost.RenderTransform = transform;
 
         var animation = new DoubleAnimation
         {
-            From = transform.Rotation,
-            To = transform.Rotation + 360,
+            From = 0,
+            To = 360,
             Duration = new Duration(TimeSpan.FromSeconds(1)),
             RepeatBehavior = RepeatBehavior.Forever,
             EnableDependentAnimation = true
@@ -87,10 +89,28 @@ public sealed partial class GnomeSpinner : UserControl
         _storyboard.Children.Add(animation);
     }
 
+    private static Brush? ResolveBrush()
+        => Application.Current.Resources[BrushResourceKey] as Brush;
+
+    private void RefreshBrush()
+    {
+        var brush = ResolveBrush();
+        if (brush is null)
+        {
+            return;
+        }
+
+        foreach (var segment in _segments)
+        {
+            segment.Fill = brush;
+        }
+    }
+
     private void UpdateState()
     {
         if (IsActive)
         {
+            RefreshBrush();
             Visibility = Visibility.Visible;
             _storyboard?.Begin();
         }

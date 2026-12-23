@@ -173,15 +173,29 @@
                             VerticalAlignment="Bottom"
                             Content="复选框"
                             IsChecked="True" />
-                        <controls:GnomeSpinner
-                            Width="24"
-                            Height="24"
-                            VerticalAlignment="Center"
-                            IsActive="True" />
-                        <controls:GnomeProgressBar
-                            Width="240"
-                            VerticalAlignment="Center"
-                            Value="62" />
+                    </StackPanel>
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="{StaticResource Md3.Spacing.Lg}">
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="加载指示" />
+                            <controls:GnomeSpinner
+                                Width="24"
+                                Height="24"
+                                HorizontalAlignment="Left"
+                                IsActive="True" />
+                        </StackPanel>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="进度条" />
+                            <controls:GnomeProgressBar
+                                Width="240"
+                                VerticalAlignment="Center"
+                                Value="62" />
+                        </StackPanel>
                     </StackPanel>
                     <InfoBar
                         IsClosable="False"
