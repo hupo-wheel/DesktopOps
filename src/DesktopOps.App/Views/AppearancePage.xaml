@@ -173,6 +173,11 @@
                             VerticalAlignment="Bottom"
                             Content="复选框"
                             IsChecked="True" />
+                        <controls:GnomeSpinner
+                            Width="24"
+                            Height="24"
+                            VerticalAlignment="Center"
+                            IsActive="True" />
                         <controls:GnomeProgressBar
                             Width="240"
                             VerticalAlignment="Center"

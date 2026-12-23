@@ -1,0 +1,17 @@
+<UserControl
+    x:Class="DesktopOps.App.Controls.GnomeSpinner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- GNOME/libadwaita 风格加载圆环：12 段渐隐短条绕中心匀速旋转 -->
+    <Viewbox Stretch="Uniform">
+        <Grid
+            x:Name="Root"
+            Width="24"
+            Height="24">
+            <Canvas
+                x:Name="SegmentsHost"
+                Width="24"
+                Height="24" />
+        </Grid>
+    </Viewbox>
+</UserControl>
