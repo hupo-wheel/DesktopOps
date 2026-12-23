@@ -31,15 +31,38 @@
         </Grid.RowDefinitions>
 
         <!-- 自绘 HeaderBar：空白区域作为窗口拖拽区 -->
-        <Border x:Name="DragRegion" Grid.Row="0" Background="Transparent">
+        <Border x:Name="DragRegion" Grid.Row="0" Background="Transparent" />
+
+        <!-- GNOME 三段式：左=侧栏切换，中=窗口标题，右=主菜单 + 窗控 -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Button
+                x:Name="SidebarToggleButton"
+                Grid.Column="0"
+                Margin="8,0,0,0"
+                VerticalAlignment="Center"
+                AutomationProperties.Name="切换侧栏"
+                Click="OnSidebarToggleClick"
+                Style="{StaticResource Gnome.IconButtonStyle}"
+                ToolTipService.ToolTip="{StaticResource AppShell.SidebarToggle.Tooltip}">
+                <FontIcon FontSize="14" Glyph="&#xE700;" />
+            </Button>
+
             <StackPanel
                 x:Name="HeaderTitle"
-                Margin="18,0,0,0"
+                Grid.Column="1"
+                HorizontalAlignment="Center"
                 VerticalAlignment="Center"
+                IsHitTestVisible="False"
                 Orientation="Horizontal"
-                Spacing="10">
+                Spacing="8">
                 <FontIcon
-                    FontSize="16"
+                    FontSize="15"
                     Foreground="{ThemeResource AccentFillColorDefaultBrush}"
                     Glyph="&#xE7F4;" />
                 <TextBlock
@@ -47,46 +70,63 @@
                     VerticalAlignment="Center"
                     FontSize="14"
                     FontWeight="SemiBold"
-                    Text="DesktopOps Assistant" />
+                    Text="{StaticResource AppShell.Title}" />
             </StackPanel>
-        </Border>
 
-        <!-- MD3 胶囊标题栏按钮：最小化 / 最大化（还原） / 关闭 -->
-        <StackPanel
-            Grid.Row="0"
-            Margin="0,0,8,0"
-            HorizontalAlignment="Right"
-            VerticalAlignment="Center"
-            Orientation="Horizontal"
-            Spacing="2">
-            <Button
-                x:Name="MinimizeButton"
-                AutomationProperties.Name="最小化"
-                Click="OnMinimizeClick"
-                Style="{StaticResource Gnome.CaptionButtonStyle}"
-                ToolTipService.ToolTip="最小化">
-                <FontIcon FontSize="10" Glyph="&#xE921;" />
-            </Button>
-            <Button
-                x:Name="MaximizeButton"
-                AutomationProperties.Name="最大化"
-                Click="OnMaximizeClick"
-                Style="{StaticResource Gnome.CaptionButtonStyle}"
-                ToolTipService.ToolTip="最大化">
-                <FontIcon
-                    x:Name="MaximizeGlyph"
-                    FontSize="10"
-                    Glyph="&#xE922;" />
-            </Button>
-            <Button
-                x:Name="CloseButton"
-                AutomationProperties.Name="关闭"
-                Click="OnCloseClick"
-                Style="{StaticResource Gnome.CaptionCloseButtonStyle}"
-                ToolTipService.ToolTip="关闭">
-                <FontIcon FontSize="10" Glyph="&#xE8BB;" />
-            </Button>
-        </StackPanel>
+            <StackPanel
+                Grid.Column="2"
+                Margin="0,0,8,0"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="2">
+                <Button
+                    x:Name="MainMenuButton"
+                    AutomationProperties.Name="主菜单"
+                    Style="{StaticResource Gnome.IconButtonStyle}"
+                    ToolTipService.ToolTip="{StaticResource AppShell.Menu.Tooltip}">
+                    <FontIcon FontSize="14" Glyph="&#xE712;" />
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="MainMenuFlyout" Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem
+                                Click="OnAppearanceMenuClick"
+                                KeyboardAcceleratorTextOverride="Ctrl+,"
+                                Text="{StaticResource AppShell.Menu.Appearance}" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Click="OnAboutMenuClick"
+                                Text="{StaticResource AppShell.Menu.About}" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button
+                    x:Name="MinimizeButton"
+                    AutomationProperties.Name="最小化"
+                    Click="OnMinimizeClick"
+                    Style="{StaticResource Gnome.CaptionButtonStyle}"
+                    ToolTipService.ToolTip="最小化">
+                    <FontIcon FontSize="11" Glyph="&#xE921;" />
+                </Button>
+                <Button
+                    x:Name="MaximizeButton"
+                    AutomationProperties.Name="最大化"
+                    Click="OnMaximizeClick"
+                    Style="{StaticResource Gnome.CaptionButtonStyle}"
+                    ToolTipService.ToolTip="最大化">
+                    <FontIcon
+                        x:Name="MaximizeGlyph"
+                        FontSize="11"
+                        Glyph="&#xE922;" />
+                </Button>
+                <Button
+                    x:Name="CloseButton"
+                    AutomationProperties.Name="关闭"
+                    Click="OnCloseClick"
+                    Style="{StaticResource Gnome.CaptionCloseButtonStyle}"
+                    ToolTipService.ToolTip="关闭">
+                    <FontIcon FontSize="11" Glyph="&#xE8BB;" />
+                </Button>
+            </StackPanel>
+        </Grid>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>

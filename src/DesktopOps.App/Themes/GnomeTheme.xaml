@@ -924,12 +924,12 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
-    <!-- MD3 标题栏按钮：36×32 胶囊状态层，关闭按钮悬浮/按下以 Error 容器强调 -->
+    <!-- 标题栏按钮：32×32 圆形扁平状态层，关闭按钮悬浮/按下以 Error 圆强调 -->
     <Style
         x:Key="Gnome.CaptionButtonStyle"
         BasedOn="{StaticResource Gnome.IconButtonStyle}"
         TargetType="Button">
-        <Setter Property="Width" Value="36" />
+        <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="0" />

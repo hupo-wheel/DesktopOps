@@ -1,3 +1,4 @@
+using System.Globalization;
 using DesktopOps.App.Views;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -27,6 +28,8 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<string, Button> _navButtons = new();
     private readonly (Button Button, TextBlock Label)[] _navItems;
     private OverlappedPresenter? _presenter;
+    private bool _narrowWindow;
+    private bool _sidebarCollapsed;
     private bool _compactSidebar;
 
     /// <summary>
@@ -123,11 +126,37 @@ public sealed partial class MainWindow : Window
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
-    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
-        => UpdateSidebarMode(e.NewSize.Width < CompactSidebarThreshold);
-
-    private void UpdateSidebarMode(bool compact)
+    private void OnSidebarToggleClick(object sender, RoutedEventArgs e)
     {
+        _sidebarCollapsed = !_sidebarCollapsed;
+        UpdateSidebarMode();
+    }
+
+    private void OnAppearanceMenuClick(object sender, RoutedEventArgs e) => NavigateToTag("appearance");
+
+    private async void OnAboutMenuClick(object sender, RoutedEventArgs e)
+    {
+        var version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "dev";
+        var body = Application.Current.Resources["AppShell.About.Body"] as string ?? string.Empty;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            Title = Application.Current.Resources["AppShell.About.Title"] as string,
+            Content = string.Format(CultureInfo.InvariantCulture, body, version),
+            CloseButtonText = Application.Current.Resources["AppShell.About.Close"] as string
+        };
+        await dialog.ShowAsync();
+    }
+
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        _narrowWindow = e.NewSize.Width < CompactSidebarThreshold;
+        UpdateSidebarMode();
+    }
+
+    private void UpdateSidebarMode()
+    {
+        var compact = _narrowWindow || _sidebarCollapsed;
         if (_compactSidebar == compact)
         {
             return;

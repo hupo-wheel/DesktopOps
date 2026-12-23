@@ -1,0 +1,12 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <x:String x:Key="AppShell.Title">DesktopOps Assistant</x:String>
+    <x:String x:Key="AppShell.SidebarToggle.Tooltip">切换侧栏 (F9)</x:String>
+    <x:String x:Key="AppShell.Menu.Tooltip">主菜单 (F10)</x:String>
+    <x:String x:Key="AppShell.Menu.Appearance">外观</x:String>
+    <x:String x:Key="AppShell.Menu.About">关于</x:String>
+    <x:String x:Key="AppShell.About.Title">关于 DesktopOps Assistant</x:String>
+    <x:String x:Key="AppShell.About.Body">本地重装系统生命周期运维工具。&#x0A;版本 {0}</x:String>
+    <x:String x:Key="AppShell.About.Close">关闭</x:String>
+</ResourceDictionary>
