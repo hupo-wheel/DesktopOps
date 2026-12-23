@@ -59,7 +59,7 @@
                             Command="{x:Bind ViewModel.AcquireCommand}"
                             Content="获取并校验"
                             IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
-                            Style="{StaticResource AccentButtonStyle}" />
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                         <Button
                             Command="{x:Bind ViewModel.CancelAcquireCommand}"
                             Content="取消"

@@ -712,6 +712,10 @@
 
     <!-- 字体栈：英文 JetBrains Mono NF，中文 BlueakaBetaGBK，Segoe UI 兜底 -->
     <FontFamily x:Key="ContentControlThemeFontFamily">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <!-- GNOME 形态圆角：控件 8、卡片 12（颜色仍由 MD3 调色板驱动） -->
+    <CornerRadius x:Key="Gnome.Shape.Control">8</CornerRadius>
+    <CornerRadius x:Key="Gnome.Shape.Card">12</CornerRadius>
+
     <FontFamily x:Key="Gnome.DisplayFont">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Display, Segoe UI</FontFamily>
     <!-- 终端字体栈：英文与图标用 JetBrains Mono Nerd Font 全套（随包注册），中文回退文鼎方新书（随包注册） -->
     <FontFamily x:Key="Gnome.TerminalFont">JetBrainsMono NF, 文鼎方新书H7GBK_H</FontFamily>
@@ -777,11 +781,11 @@
         <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
     </Style>
 
-    <!-- MD3 按钮：全胶囊 -->
+    <!-- 按钮：GNOME 圆角矩形 -->
     <Style
         BasedOn="{StaticResource DefaultButtonStyle}"
         TargetType="Button">
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="14,4" />
     </Style>
@@ -793,29 +797,29 @@
         <Setter Property="Foreground" Value="{ThemeResource AccentButtonForeground}" />
         <Setter Property="BorderBrush" Value="{ThemeResource AccentButtonBorderBrush}" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="16,4" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <!-- MD3 文本框：ExtraSmall 圆角 -->
+    <!-- 文本框/下拉：GNOME 圆角矩形 -->
     <Style
         BasedOn="{StaticResource DefaultTextBoxStyle}"
         TargetType="TextBox">
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
     </Style>
     <Style
         BasedOn="{StaticResource DefaultPasswordBoxStyle}"
         TargetType="PasswordBox">
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
     </Style>
     <Style
         BasedOn="{StaticResource DefaultComboBoxStyle}"
         TargetType="ComboBox">
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
     </Style>
 
-    <!-- 侧边栏导航项（MD3 大圆角指示器） -->
+    <!-- 侧边栏导航项 -->
     <Style
         x:Key="Gnome.SidebarItemStyle"
         BasedOn="{StaticResource DefaultButtonStyle}"
@@ -825,7 +829,7 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Large}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
         <Setter Property="MinHeight" Value="38" />
         <Setter Property="Padding" Value="12,6" />
     </Style>
@@ -837,7 +841,7 @@
         TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="Padding" Value="10,3" />
     </Style>
@@ -895,7 +899,7 @@
         <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="12,4" />
         <Setter Property="Template" Value="{StaticResource Gnome.SubtleButtonTemplate}" />
@@ -982,12 +986,12 @@
         <Setter Property="Template" Value="{StaticResource Gnome.CaptionCloseButtonTemplate}" />
     </Style>
 
-    <!-- MD3 Elevated 卡片：SurfaceContainerLow + OutlineVariant 细边 + Large 圆角 -->
+    <!-- GNOME 卡片：SurfaceContainerLow + OutlineVariant 细边 + 12 圆角 -->
     <Style x:Key="Gnome.CardStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource Gnome.CardBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource Gnome.CardBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Large}" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Card}" />
         <Setter Property="Padding" Value="16" />
     </Style>
 </ResourceDictionary>

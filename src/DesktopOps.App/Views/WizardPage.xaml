@@ -260,16 +260,10 @@
                     Click="OnAdvancedClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     ToolTipService.ToolTip="展开高级设置步骤（账户与设备名、网络与域、系统优化、确认与生成）">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Glyph="&#xE713;" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Text="高级设置" />
-                    </StackPanel>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Text="高级设置" />
                 </Button>
             </StackPanel>
         </Border>

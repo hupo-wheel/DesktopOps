@@ -154,7 +154,7 @@
                             <Button
                                 Click="OnGenerateClick"
                                 Content="{StaticResource Review.Generate}"
-                                Style="{StaticResource AccentButtonStyle}" />
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                             <Button
                                 Click="OnExportClick"
                                 Content="{StaticResource Review.Export}"
