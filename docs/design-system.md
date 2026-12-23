@@ -31,7 +31,7 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 
 ## 3. 动态取色
 
-1. **壁纸取色（默认）**：`DesktopWallpaperSampler` 读取当前壁纸（`HKCU\Control Panel\Desktop\WallPaper`，回退 `TranscodedWallpaper`），缩放到 ≤64×64 解码为像素；`WallpaperSeedExtractor` 在 HCT 空间过滤过低彩度 / 过暗 / 过亮的像素，按 `彩度 × 明度权重`（明度 60 附近权重最高，下限 0.35）选出种子色。
+1. **壁纸取色（莫奈轻量版，默认）**：`DesktopWallpaperSampler` 读取当前壁纸（`HKCU\Control Panel\Desktop\WallPaper`，回退 `TranscodedWallpaper`），缩放到 ≤64×64 解码为像素；`WallpaperColorQuantizer` 在 CIELAB 空间对不透明像素做加权 k-means（16 簇，按粗粒度 Lab 网格人口选初始中心，最多 10 轮迭代，返回按占比排序的候选色簇）；`MonetSeedScorer` 对候选按 `√人口占比 × 彩度饱和项(c/(c+24)) × 明度适中性(峰值明度 58，<15/>92 淘汰)` 打分选出种子色。输入按颜色键排序，保证结果与像素顺序无关的确定性。
 2. **回退链**：壁纸种子 → 系统强调色（`UISettings`）→ 默认蓝 `0xFF00639B`。用户可在「外观」页改为"系统强调色"或"自定义种子"（6 位十六进制，强制不透明）。
 3. **运行时刷新**：`ThemeService` 生成 `Md3Scheme.FromSeed(seed, isDark)` → `Md3Tokens.Build` 写入 `Md3.Color.*` 资源；窗口激活时按壁纸文件指纹（`LastWriteTicks ^ (Length << 17)`）判断是否需要重新采样；系统强调色变化与外观设置变化即时重算。
 

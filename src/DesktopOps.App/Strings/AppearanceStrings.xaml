@@ -14,7 +14,7 @@
     <x:String x:Key="Appearance.SourceWallpaper">壁纸取色</x:String>
     <x:String x:Key="Appearance.SourceSystem">系统强调色</x:String>
     <x:String x:Key="Appearance.SourceCustom">自定义种子色</x:String>
-    <x:String x:Key="Appearance.SourceHint">壁纸取色会从当前桌面壁纸中挑选一个最具代表性的颜色来生成整套主题色。</x:String>
+    <x:String x:Key="Appearance.SourceHint">壁纸取色按莫奈（Monet）算法量化壁纸主色，再按占比、彩度与明度选出最具代表性的种子色来生成整套主题色。</x:String>
     <x:String x:Key="Appearance.WallpaperStatus">当前壁纸：{0}</x:String>
     <x:String x:Key="Appearance.WallpaperNone">未读取到可用的桌面壁纸，将回退到系统强调色。</x:String>
     <x:String x:Key="Appearance.WallpaperSeed">壁纸种子色：{0}</x:String>
