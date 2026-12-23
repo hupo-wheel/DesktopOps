@@ -18,7 +18,7 @@
                 Text="第 3 步：目标与分区" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="对本机执行只读磁盘探测（零写盘），选择 Windows 安装分区与引导（ESP）分区。本阶段只生成预检结果与 diskpart 预览，不执行任何写操作。"
+                Text="探测本机磁盘布局，选择要安装 Windows 的分区和 EFI 引导分区（ESP）。此步骤只读探测，不会修改磁盘。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -87,7 +87,7 @@
                             SelectedItem="{x:Bind ViewModel.SelectedDisk, Mode=TwoWay}" />
 
                         <ComboBox
-                            Header="Windows 安装分区（方案 R：保留现有布局，仅格式化所选分区）"
+                            Header="Windows 安装分区（保留其他分区，仅格式化所选分区）"
                             DisplayMemberPath="Display"
                             HorizontalAlignment="Stretch"
                             ItemsSource="{x:Bind ViewModel.WindowsPartitions}"
@@ -106,19 +106,19 @@
                             TextWrapping="Wrap" />
 
                         <TextBox
-                            Header="部署确认码（真正执行重装前由你亲手输入）"
+                            Header="确认码（真正开始重装前需要手动输入）"
                             IsReadOnly="True"
                             Text="{x:Bind ViewModel.TokenText, Mode=OneWay}" />
 
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="这串码根据你选择的磁盘、安装分区、卷标/序列号与容量自动生成，用来防止选错磁盘或分区：真正开始重装时，程序会要求你核对本机探测结果并手动输入这串码，与执行前重新探测的结果不一致就会被拒绝。此处仅预览，不会对磁盘做任何更改。"
+                            Text="确认码由所选磁盘、分区和容量自动生成，用来防止装错位置：真正开始重装时（在 WinPE 中）需要手动输入这串码，若磁盘布局已变化则会被拒绝。此处仅预览，不会修改磁盘。"
                             TextWrapping="Wrap" />
 
                         <TextBox
                             AcceptsReturn="True"
                             FontFamily="Consolas"
-                            Header="diskpart 预览（方案 R，尚未执行）"
+                            Header="diskpart 脚本预览（尚未执行）"
                             IsReadOnly="True"
                             MinHeight="120"
                             Text="{x:Bind ViewModel.PreviewText, Mode=OneWay}"
@@ -140,7 +140,7 @@
                             Text="手工输入目标与分区" />
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Text="探测不可用时的兜底通道：序号将由执行前的 CLI 部署计划（deploy --plan）重新探测并守门；与本机实际布局不一致时会被阻断。部署确认码同样会在真正执行前由部署计划重新生成并核对。"
+                            Text="无法探测时的备用方式：手工填写磁盘和分区号。真正执行前程序会重新探测本机，若与实际布局不一致会拒绝执行；确认码也会在此时重新生成并核对。"
                             TextWrapping="Wrap" />
                         <TextBox
                             Header="磁盘序号（从 0 开始）"
@@ -152,7 +152,7 @@
                             Header="ESP（磁盘:分区，例：0:1）"
                             Text="{x:Bind ViewModel.ManualEspText, Mode=TwoWay}" />
                         <CheckBox
-                            Content="我确认手工输入未经本机探测校验，执行前必须通过 CLI 部署计划守门"
+                            Content="我知道手工输入未经探测校验，执行前会由程序重新核对本机磁盘布局"
                             IsChecked="{x:Bind ViewModel.ManualAcknowledged, Mode=TwoWay}" />
                     </StackPanel>
                 </Border>
@@ -186,7 +186,7 @@
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="分区选择只写入向导会话（内存）；不会对磁盘执行任何写操作。"
+                Text="分区选择只保存在本次向导中，不会修改磁盘。"
                 TextWrapping="Wrap" />
         </Grid>
     </Grid>

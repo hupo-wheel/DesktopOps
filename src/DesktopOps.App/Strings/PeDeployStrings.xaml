@@ -23,14 +23,14 @@
     <x:String x:Key="PeDeploy.DescriptionLabel">引导条目描述</x:String>
     <x:String x:Key="PeDeploy.Mode">PE 内运行模式</x:String>
     <x:String x:Key="PeDeploy.ModeManual">手动确认（manual）</x:String>
-    <x:String x:Key="PeDeploy.ModeProbe">探针 dry-run（probe）</x:String>
+    <x:String x:Key="PeDeploy.ModeProbe">探针模式（probe，只读预演）</x:String>
     <x:String x:Key="PeDeploy.ModeAuto">自动确认（auto）</x:String>
-    <x:String x:Key="PeDeploy.ModeManualHint">PE 内需人工键入四要素确认串与 BCD 覆盖确认串后才会执行部署链；需要人守在电脑前。</x:String>
+    <x:String x:Key="PeDeploy.ModeManualHint">PE 内需人工键入四要素确认码与 BCD 覆盖确认码后才会执行部署链；需要人守在电脑前。</x:String>
     <x:String x:Key="PeDeploy.ModeProbeHint">PE 内只渲染部署计划并回写结果，不做任何写盘与重启；用于演练确认。</x:String>
-    <x:String x:Key="PeDeploy.ModeAutoHint">默认。确认串随计划自动固化（绑定计划哈希与人工授权），PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
-    <x:String x:Key="PeDeploy.ConfirmToken">四要素主确认串（auto 必需）</x:String>
+    <x:String x:Key="PeDeploy.ModeAutoHint">默认。确认码随计划自动固化（绑定计划哈希与人工授权），PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
+    <x:String x:Key="PeDeploy.ConfirmToken">四要素主确认码（auto 必需）</x:String>
     <x:String x:Key="PeDeploy.ConfirmTokenHint">留空 = 按当前目标自动生成并固化（如 DEPLOY-R-0-3-WINDOWS-63）；仅专家需要手动覆盖</x:String>
-    <x:String x:Key="PeDeploy.BcdToken">BCD 覆盖确认串（auto 必需）</x:String>
+    <x:String x:Key="PeDeploy.BcdToken">BCD 覆盖确认码（auto 必需）</x:String>
     <x:String x:Key="PeDeploy.BcdTokenHint">留空 = 自动填入 BCD-OVERWRITE-OK</x:String>
     <x:String x:Key="PeDeploy.RebootOnSuccess">部署成功后自动重启（仅 auto）</x:String>
     <x:String x:Key="PeDeploy.FirstBootEvidence">首次登录后回写“已到桌面”证据标记（SYSTEM onlogon 任务）</x:String>
@@ -40,7 +40,7 @@
     <x:String x:Key="PeDeploy.RegisterApply">注册引导（写入 BCD）</x:String>
     <x:String x:Key="PeDeploy.UnregisterDryRun">卸载引导（演练）</x:String>
     <x:String x:Key="PeDeploy.UnregisterApply">卸载引导（真实）</x:String>
-    <x:String x:Key="PeDeploy.Boundary">边界：本页不自动重启，也不执行格式化或系统安装；真实部署只在 PE 内校验确认串后由部署链执行。写入 BCD 后可随时用“卸载引导（真实）”撤销。</x:String>
+    <x:String x:Key="PeDeploy.Boundary">边界：本页不自动重启，也不执行格式化或系统安装；真实部署只在 PE 内校验确认码后由部署链执行。写入 BCD 后可随时用“卸载引导（真实）”撤销。</x:String>
     <x:String x:Key="PeDeploy.Preparing">正在生成 PE 部署计划…</x:String>
     <x:String x:Key="PeDeploy.PrepareOk">PE 部署计划已生成：{PlanFile}</x:String>
     <x:String x:Key="PeDeploy.PrepareFailed">生成 PE 部署计划失败：{Message}</x:String>
@@ -49,7 +49,7 @@
     <x:String x:Key="PeDeploy.PlanTarget">目标：磁盘 {Disk} / 分区 {Part}；ESP：{Esp}；容量 {Gb} GB；判别串 {Discriminator}</x:String>
     <x:String x:Key="PeDeploy.PlanImage">映像索引：{Index}；固件模式：{BootMode}；介质：{Media}</x:String>
     <x:String x:Key="PeDeploy.PlanDrivers">驱动目录：{Count} 个；驱动包：{Packages} 个</x:String>
-    <x:String x:Key="PeDeploy.PlanTokens">固化确认串：{Confirm}｜BCD 覆盖串：{Bcd}｜成功后自动重启：{Reboot}</x:String>
+    <x:String x:Key="PeDeploy.PlanTokens">固化确认码：{Confirm}｜BCD 覆盖串：{Bcd}｜成功后自动重启：{Reboot}</x:String>
     <x:String x:Key="PeDeploy.MediaAuto">链内自动探测</x:String>
     <x:String x:Key="PeDeploy.ErrorLine">错误：{Message}</x:String>
     <x:String x:Key="PeDeploy.Running">正在执行：{Action}…</x:String>

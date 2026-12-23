@@ -19,7 +19,7 @@
     <x:String x:Key="Net.DnsAutomaticDetail">由路由器或运营商通过 DHCP 自动分配 DNS。</x:String>
     <x:String x:Key="Net.DetectFailed">未能自动检测网卡，请手动填写 MAC 地址。</x:String>
     <x:String x:Key="Net.DetectEmpty">未发现可用的物理网卡。</x:String>
-    <x:String x:Key="Net.NodePath">写入位置：specialize → Microsoft-Windows-TCPIP\Interfaces；DNS 由 FirstLogonCommands 兜底。</x:String>
+    <x:String x:Key="Net.NodePath">写入位置：无人参与应答文件（unattend.xml）中的网络配置（specialize 阶段）；若静态 DNS 未生效，首次登录时会自动补写。</x:String>
     <x:String x:Key="Net.Back">上一步：加入公司域</x:String>
     <x:String x:Key="Net.Next">下一步：系统优化</x:String>
 

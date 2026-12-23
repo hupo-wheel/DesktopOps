@@ -18,7 +18,7 @@
                 Text="第 2 步：选择映像" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="通过 DISM 读取缓存 WIM/ESD 的索引；选中的索引只作为后续部署计划的输入，本阶段不执行部署。"
+                Text="从镜像中读取可安装的系统版本列表；这里只做选择，不会写入磁盘。"
                 TextWrapping="Wrap" />
         </StackPanel>
 
@@ -137,7 +137,7 @@
                     <TextBlock
                         HorizontalAlignment="Center"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="完成第 1 步获取镜像后，这里会列出 DISM 读取到的索引。"
+                        Text="完成第 1 步获取镜像后，这里会列出可安装的系统版本。"
                         TextWrapping="Wrap" />
                 </StackPanel>
             </Grid>
@@ -169,7 +169,7 @@
                 <TextBlock
                     HorizontalAlignment="Right"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="索引选择不会写入磁盘；下一步开始配置账户与部署参数。"
+                    Text="选择不会写入磁盘；下一步选择要安装到的分区。"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Grid>

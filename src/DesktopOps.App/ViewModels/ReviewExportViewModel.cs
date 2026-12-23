@@ -156,7 +156,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             ? strings.Format(
                 "Join.SummaryConfigured",
                 join.Domain.Trim(),
-                join.Mode == DomainJoinMode.OfflineDjoin ? "djoin / requestODJ" : "specialize / UnattendedJoin")
+                join.Mode == DomainJoinMode.OfflineDjoin ? "离线加域（djoin）" : "在线加域（specialize）")
             : strings.Get("Join.SummarySkipped");
         var network = configuration.Network;
         NetworkSummary = network.IsStaticIpEnabled

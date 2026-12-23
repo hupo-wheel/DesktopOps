@@ -36,10 +36,11 @@
                 VerticalAlignment="Top">
                 <RadioButtons
                     x:Name="ModeButtons"
+                    Header="信息密度"
                     MaxColumns="2"
                     SelectionChanged="OnModeSelectionChanged">
-                    <RadioButton Content="{StaticResource Mode.Novice}" />
-                    <RadioButton Content="{StaticResource Mode.Expert}" />
+                    <RadioButton Content="{StaticResource Optimize.DensityBrief}" />
+                    <RadioButton Content="{StaticResource Optimize.DensityDetailed}" />
                 </RadioButtons>
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"

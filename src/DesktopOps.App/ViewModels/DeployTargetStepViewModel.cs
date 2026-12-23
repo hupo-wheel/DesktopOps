@@ -155,7 +155,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
         }
 
         IsBusy = true;
-        SetStatus(InfoBarSeverity.Informational, "正在以管理员身份执行本机只读磁盘探测（Get-Disk / Get-Partition / Get-Volume）…");
+        SetStatus(InfoBarSeverity.Informational, "正在以管理员身份探测本机磁盘（只读）…");
         try
         {
             var snapshot = await _probe.RunAsync(CancellationToken.None);
@@ -170,7 +170,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             PopulateFromSnapshot();
             SetStatus(
                 InfoBarSeverity.Success,
-                "本机磁盘探测完成（零写盘）；请选择目标磁盘、安装分区与引导分区。");
+                "本机磁盘探测完成（只读）；请选择目标磁盘、安装分区与引导分区。");
         }
         catch (EspProbeException exception)
         {
@@ -239,7 +239,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
         {
             _limits = null;
             _diskpartTemplate = null;
-            _environmentError = "部署清单或 diskpart 模板加载失败：" + exception.Message;
+            _environmentError = "部署配置加载失败：" + exception.Message;
         }
     }
 
@@ -439,12 +439,12 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             SetValidation(
                 plan.Warnings.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
                 plan.Warnings.Count > 0
-                    ? "预检通过（存在警告）：" + string.Join("；", plan.Warnings)
-                    : "预检通过：所选分区满足方案 R 约束。");
+                    ? "检查通过（有警告）：" + string.Join("；", plan.Warnings)
+                    : "检查通过：所选分区符合要求。");
         }
         else
         {
-            SetValidation(InfoBarSeverity.Error, "预检阻断：" + string.Join("；", plan.BlockedReasons));
+            SetValidation(InfoBarSeverity.Error, "检查未通过：" + string.Join("；", plan.BlockedReasons));
         }
 
         SyncSessionState(plan);
@@ -472,7 +472,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
             var match = EspPairRegex().Match(espText);
             if (!match.Success)
             {
-                errors.Add("ESP 必须为“磁盘:分区”格式（例：0:1）；方案 R 在 UEFI 下必须提供。");
+                errors.Add("ESP 必须为“磁盘:分区”格式（例：0:1）；UEFI 启动下必须指定 ESP。");
             }
             else
             {
@@ -482,16 +482,16 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
         }
         else
         {
-            errors.Add("方案 R 在 UEFI 下必须指定 ESP（磁盘:分区）。");
+            errors.Add("UEFI 启动下必须指定 ESP（磁盘:分区）。");
         }
 
         if (!ManualAcknowledged)
         {
-            errors.Add("请勾选“我确认手工输入未经探测校验”。");
+            errors.Add("请勾选“我知道手工输入未经探测校验”。");
         }
 
         CanGoNext = errors.Count == 0;
-        TokenText = "（手工模式：执行前由 CLI 部署计划守门生成）";
+        TokenText = "（手工模式：执行前自动生成并核对）";
         PreviewText = string.Empty;
         EspMessage = string.Empty;
         if (errors.Count > 0)
@@ -503,7 +503,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
         {
             SetValidation(
                 InfoBarSeverity.Warning,
-                "手工模式：输入未经本机探测校验，执行前必须通过 CLI 部署计划（deploy --plan）守门。");
+                "手工模式：输入未经本机探测校验，执行前会由程序重新探测本机并核对。");
             SyncSessionState(
                 null,
                 manualDisk: diskNumber,
@@ -551,7 +551,7 @@ public sealed partial class DeployTargetStepViewModel : ObservableObject
         state.Summary = plan is { Ready: true } && SelectedDisk is not null && SelectedWindowsPartition is not null
             ? string.Format(
                 CultureInfo.CurrentCulture,
-                "磁盘 {0}｜安装分区 {1}（{2}）｜ESP {3}｜确认串 {4}",
+                "磁盘 {0}｜安装分区 {1}（{2}）｜ESP {3}｜确认码 {4}",
                 SelectedDisk.Disk.Number,
                 SelectedWindowsPartition.Partition.PartitionNumber,
                 SelectedWindowsPartition.Volume?.FileSystemLabel ?? "无卷标",

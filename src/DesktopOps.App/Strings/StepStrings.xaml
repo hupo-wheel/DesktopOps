@@ -11,7 +11,7 @@
     <x:String x:Key="Mode.Novice">新手模式</x:String>
     <x:String x:Key="Mode.Expert">专家模式</x:String>
     <x:String x:Key="Mode.NoviceTip">只显示四个必要步骤：选系统 → 装到哪 → 用户名设置 → 确认开始；更多选项收在“高级设置”。</x:String>
-    <x:String x:Key="Mode.ExpertTip">显示全部配置项与写入位置，适合熟练运维人员。</x:String>
+    <x:String x:Key="Mode.ExpertTip">显示全部配置步骤与详细选项，适合熟悉 Windows 部署的运维人员；底层细节收在「技术详情」里，需要时再展开。</x:String>
 
     <x:String x:Key="Join.StepTitle">加入公司域（可选）</x:String>
     <x:String x:Key="Join.ToggleTitle">加入 Active Directory 域</x:String>
@@ -41,7 +41,7 @@
     <x:String x:Key="Err.DnsInvalid">DNS 地址格式不正确，可填写多个，用逗号分隔。</x:String>
     <x:String x:Key="Err.MacRequired">请选择网卡或填写 MAC 地址（格式 AA-BB-CC-DD-EE-FF）。</x:String>
 
-    <x:String x:Key="Plan.JoinSkipped">跳过加域（保持默认工作组，未生成 Identification 节点）</x:String>
-    <x:String x:Key="Plan.NetSkipped">网络走 DHCP（未生成 TCPIP\Interfaces 节点）</x:String>
+    <x:String x:Key="Plan.JoinSkipped">跳过加域（保持默认工作组，不写入加域信息）</x:String>
+    <x:String x:Key="Plan.NetSkipped">网络走 DHCP（自动获取 IP，不写入手动网络配置）</x:String>
 
 </ResourceDictionary>

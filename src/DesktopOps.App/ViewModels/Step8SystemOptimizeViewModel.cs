@@ -92,8 +92,8 @@ public sealed record LegacyOptimizeConfig(
 public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 {
     private const string Win7BlockedSummary =
-        "当前镜像为 Windows 7：系统优化基于 Windows 8.1 及以上系统，Windows 7 无法执行，已从首登命令中删除全部优化设置。";
-    private const string NoSelectionSummary = "当前选择不会注入任何首登优化命令。";
+        "当前镜像为 Windows 7：系统优化仅支持 Windows 8.1 及以上，已跳过全部优化设置。";
+    private const string NoSelectionSummary = "当前未选择任何优化项，首次登录时不会执行优化。";
 
     private readonly WizardSession _session;
     private readonly string _imageSignature;
@@ -619,7 +619,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         var selectedItems = Groups.SelectMany(group => group.Items).Count(item => item.IsSelected);
         SummaryText = selectedItems == 0
             ? NoSelectionSummary
-            : $"首登执行：已选 {selectedItems} 项｜AppX 移除 {appx} 项｜注册表 {registry} 项"
+            : $"首次登录时执行：已选 {selectedItems} 项｜AppX 移除 {appx} 项｜注册表 {registry} 项"
                 + $"｜计划任务 {task} 个｜策略 {policy} 项｜服务 {service} 个";
     }
 
@@ -961,13 +961,13 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             "oem:oeminformation",
             "电脑品牌厂商自动注入（OEMInformation）",
             "原创工具",
-            "按本机 SMBIOS 匹配品牌清单写入 OEMInformation；支持自备位图 assets\\oem\\<品牌>\\logo.bmp。",
+            "首次登录时识别主板厂商，自动写入品牌信息（OEMInformation）；可放入自备品牌位图 assets\\oem\\<品牌>\\logo.bmp。",
             $"品牌 {manifest.Brands.Count} 个",
             manifest.Brands.Count,
             OptimizeItemSource.Oem,
             groupKey: null,
             isCombo: false,
-            string.Join("\n", manifest.Brands.Take(8).Select(brand => "SMBIOS 匹配 → " + brand.Manufacturer))
+            string.Join("\n", manifest.Brands.Take(8).Select(brand => "匹配厂商 → " + brand.Manufacturer))
                 + (manifest.Brands.Count > 8 ? $"\n…另 {manifest.Brands.Count - 8} 个品牌" : string.Empty),
             impact: "仅在“关于”页写入 OEM 品牌与支持信息；不改任何系统文件，取消勾选即不写入。"));
     }

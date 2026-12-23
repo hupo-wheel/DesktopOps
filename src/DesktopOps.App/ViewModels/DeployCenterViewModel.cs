@@ -264,7 +264,7 @@ public sealed class DeployPlanItemViewModel
     {
         var builder = new StringBuilder();
         builder.AppendLine("计划：" + artifact.PlanId);
-        builder.AppendLine("模式：dry-run（零写盘）");
+        builder.AppendLine("模式：只读预演（不写盘）");
         builder.AppendLine(
             "目标：磁盘 " + artifact.Target.DiskNumber
             + " / 分区 " + artifact.Target.WindowsPartitionNumber

@@ -11,8 +11,9 @@
     <x:String x:Key="Join.UserHint">形如 contoso\ops 或 ops@contoso.com</x:String>
     <x:String x:Key="Join.PasswordLabel">域密码</x:String>
     <x:String x:Key="Join.ModeLabel">加域方式</x:String>
-    <x:String x:Key="Join.ModeHint">djoin 为离线方式，需要 WinPE 阶段 requestODJ；specialize 在首次开机时在线加域。</x:String>
-    <x:String x:Key="Join.NodePath">写入位置：specialize → Microsoft-Windows-UnattendedJoin\Identification</x:String>
+    <x:String x:Key="Join.ModeHint">在线加域（specialize）：首次开机时自动加入域，需要能连到域控制器。
+离线加域（djoin）：先在域控生成离线加入文件，再在 WinPE 阶段导入，适合装好系统后无法直连域控的场景。</x:String>
+    <x:String x:Key="Join.NodePath">写入位置：无人参与应答文件（unattend.xml）中的加入域配置（specialize 阶段）。</x:String>
     <x:String x:Key="Join.Back">上一步：设备名</x:String>
     <x:String x:Key="Join.Next">下一步：网络配置</x:String>
 

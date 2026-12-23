@@ -126,7 +126,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         }
 
         IsBusy = true;
-        SetStatus(InfoBarSeverity.Informational, "正在通过 DISM 读取镜像索引…");
+        SetStatus(InfoBarSeverity.Informational, "正在读取镜像中的系统版本…");
 
         try
         {
