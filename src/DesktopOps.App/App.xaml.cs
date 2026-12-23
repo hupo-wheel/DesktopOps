@@ -29,6 +29,16 @@ public partial class App : Application
     /// <summary>当前主窗口；文件选择器需要其窗口句柄。</summary>
     public Window? MainWindow => _window;
 
+    /// <summary>在主窗口底部显示轻提示；窗口未就绪时忽略。</summary>
+    /// <param name="message">提示文案。</param>
+    public void ShowToast(string message)
+    {
+        if (_window is MainWindow main)
+        {
+            main.ShowToast(message);
+        }
+    }
+
     /// <summary>
     /// 创建并激活主窗口，同时启动应用日志与启动自检。
     /// </summary>

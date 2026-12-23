@@ -84,3 +84,11 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 - **快捷键（S3）**：`Ctrl+1..5` 切页、`F9` 折叠/展开侧栏、`Ctrl+,` 外观、`F10` 主菜单、`Ctrl+?` 快捷键总览对话框（分组：导航/窗口/视图，`Controls/ShortcutsDialog.xaml`，文案 `Strings/ShortcutStrings.xaml`）、`Ctrl+Q` 退出、`Ctrl+W` 关闭窗口。说明：当前无全局作业运行态，`Ctrl+Q/W` 与点击关闭按钮等价，直接关闭；`Alt+F4` 由 Windows 处理。
 - **刻意取舍**：破坏性操作（格式化/写引导/DISM 变更）保留二次确认，不采用 HIG 的“可撤销优先”，依据产品安全底线。
 - **仍未覆盖**：抽屉式侧栏（A2）、Toast 轻提示（A3）、宽屏正文 `MaxWidth`（A1）、reduced-motion（A5）、Adwaita symbolic 图标集（不做）。
+
+### 9.1 A 档补充（2026-12-23）
+
+- **A1 宽屏限宽**：页面内容区统一 `MaxWidth` ≈ 1000（执行中心 1100；向导步骤区外层限宽 1000）；`app.manifest` 已声明 `PerMonitorV2`。125% / 150% DPI 实机未切换（需改系统显示缩放）。
+- **A2 抽屉侧栏**：窗口 < 900px 自动收起侧栏，F9/左侧按钮以 230px 抽屉覆盖内容并加遮罩（点击遮罩或导航后关闭）；回到 ≥ 900px 自动重新停靠；窗口最小尺寸放宽到 760×560。
+- **A3 Toast**：新增 `Controls/GnomeToast.xaml`（底部居中胶囊、150ms 淡入/200ms 淡出、2.5s 停留，`LiveSetting=Polite`）；已接入外观页「重新取色 / 应用自定义种子 / 恢复默认外观」三处成功提示。
+- **A4 排版与转场**：Title/Subtitle 收紧字距、Caption 略放宽；主导航与向导步骤按前进/后退方向 12–16px 轻移入 + 淡入（160–180ms）。
+- **A5 减弱动效与无障碍**：`Services/MotionPreferences` 读取系统 `UISettings.AnimationsEnabled`，关闭时页面转场与 Toast 直接切换、GnomeSpinner 停转但仍显示；预设色块与优化页信息按钮补齐 `AutomationProperties.Name`。

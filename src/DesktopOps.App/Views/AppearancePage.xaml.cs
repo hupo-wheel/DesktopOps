@@ -2,6 +2,7 @@ using DesktopOps.App.Services;
 using DesktopOps.Core.Design.MaterialColor;
 using DesktopOps.Core.Settings;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -119,6 +120,7 @@ public sealed partial class AppearancePage : Page
 
         RefreshWallpaperInfo();
         RefreshPalette();
+        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastRepicked"));
     }
 
     private void OnApplyCustomSeedClick(object sender, RoutedEventArgs e)
@@ -160,6 +162,7 @@ public sealed partial class AppearancePage : Page
         SetPaletteSelection(ThemePaletteSource.CustomSeed);
         UpdateCustomPanelVisibility();
         RefreshPalette();
+        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastCustomSeed"));
     }
 
     private void OnResetClick(object sender, RoutedEventArgs e)
@@ -189,6 +192,7 @@ public sealed partial class AppearancePage : Page
         RefreshWallpaperInfo();
         RefreshPalette();
         _ = _services.Theme.RefreshWallpaperAsync(force: true);
+        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastReset"));
     }
 
     private void SetPaletteSelection(ThemePaletteSource source)
@@ -233,6 +237,12 @@ public sealed partial class AppearancePage : Page
                 }
             };
             button.Click += OnPresetClick;
+            AutomationProperties.SetName(
+                button,
+                string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    ReadResource("Appearance.PresetColorName"),
+                    $"#{preset & 0xFFFFFF:X6}"));
             PresetSwatches.Children.Add(button);
         }
     }

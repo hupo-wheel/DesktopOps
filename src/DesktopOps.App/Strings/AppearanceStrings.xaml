@@ -28,4 +28,8 @@
     <x:String x:Key="Appearance.ComponentsHeader">组件预览</x:String>
     <x:String x:Key="Appearance.Reset">恢复默认外观</x:String>
     <x:String x:Key="Appearance.ResetHint">恢复为壁纸取色并跟随系统明暗。</x:String>
+    <x:String x:Key="Appearance.ToastRepicked">已重新从壁纸取色</x:String>
+    <x:String x:Key="Appearance.ToastCustomSeed">已应用自定义种子色</x:String>
+    <x:String x:Key="Appearance.ToastReset">已恢复默认外观</x:String>
+    <x:String x:Key="Appearance.PresetColorName">预设颜色 {0}</x:String>
 </ResourceDictionary>

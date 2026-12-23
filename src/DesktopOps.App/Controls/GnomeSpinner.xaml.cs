@@ -1,3 +1,4 @@
+using DesktopOps.App.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -112,7 +113,14 @@ public sealed partial class GnomeSpinner : UserControl
         {
             RefreshBrush();
             Visibility = Visibility.Visible;
-            _storyboard?.Begin();
+            if (MotionPreferences.AnimationsEnabled)
+            {
+                _storyboard?.Begin();
+            }
+            else
+            {
+                _storyboard?.Stop();
+            }
         }
         else
         {

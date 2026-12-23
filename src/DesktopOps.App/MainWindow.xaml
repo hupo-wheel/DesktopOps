@@ -1,7 +1,8 @@
 <Window
     x:Class="DesktopOps.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls">
     <Grid x:Name="RootGrid" Background="{ThemeResource Gnome.WindowBrush}">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator
@@ -139,9 +140,26 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- 侧边栏 -->
+            <Frame
+                x:Name="ContentFrame"
+                Grid.Column="1"
+                IsNavigationStackEnabled="False" />
+
+            <!-- 抽屉遮罩：窄窗以覆盖方式展开侧栏时显示 -->
             <Border
-                Grid.Column="0"
+                x:Name="DrawerScrim"
+                Grid.ColumnSpan="2"
+                Background="{ThemeResource Gnome.SidebarItemForegroundBrush}"
+                Opacity="0.32"
+                Tapped="OnDrawerScrimTapped"
+                Visibility="Collapsed" />
+
+            <!-- 侧栏：宽窗停靠在左列；窄窗以 230px 抽屉覆盖内容 -->
+            <Border
+                x:Name="SidebarPanel"
+                Grid.ColumnSpan="2"
+                Width="230"
+                HorizontalAlignment="Left"
                 Background="{ThemeResource Gnome.SidebarBrush}"
                 BorderBrush="{ThemeResource Gnome.SidebarBorderBrush}"
                 BorderThickness="0,1,1,0">
@@ -227,10 +245,9 @@
                 </Grid>
             </Border>
 
-            <Frame
-                x:Name="ContentFrame"
-                Grid.Column="1"
-                IsNavigationStackEnabled="False" />
+            <controls:GnomeToast
+                x:Name="Toast"
+                Grid.ColumnSpan="2" />
         </Grid>
     </Grid>
 </Window>

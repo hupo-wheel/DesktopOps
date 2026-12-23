@@ -25,18 +25,15 @@ public sealed partial class MainWindow : Window
 {
     private const double CompactSidebarThreshold = 900;
     private const double ExpandedSidebarWidth = 230;
-    private const double CompactSidebarWidth = 64;
     private const int OemCommaKey = 188;
     private const int OemQuestionKey = 191;
     private const double PageSlideDistance = 16;
     private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "logs", "appearance"];
 
     private readonly Dictionary<string, Button> _navButtons = new();
-    private readonly (Button Button, TextBlock Label)[] _navItems;
     private OverlappedPresenter? _presenter;
     private bool _narrowWindow;
     private bool _sidebarCollapsed;
-    private bool _compactSidebar;
     private bool _slideForward = true;
 
     /// <summary>
@@ -54,14 +51,6 @@ public sealed partial class MainWindow : Window
         _navButtons["deploycenter"] = NavDeployCenter;
         _navButtons["logs"] = NavLogs;
         _navButtons["appearance"] = NavAppearance;
-        _navItems = new[]
-        {
-            (NavExecution, NavExecutionText),
-            (NavWizard, NavWizardText),
-            (NavDeployCenter, NavDeployCenterText),
-            (NavLogs, NavLogsText),
-            (NavAppearance, NavAppearanceText)
-        };
 
         ConfigureWindow();
         RegisterShortcuts();
@@ -88,8 +77,8 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             _presenter = presenter;
-            presenter.PreferredMinimumWidth = 900;
-            presenter.PreferredMinimumHeight = 620;
+            presenter.PreferredMinimumWidth = 760;
+            presenter.PreferredMinimumHeight = 560;
         }
 
         AppWindow.Changed += OnAppWindowChanged;
@@ -131,6 +120,10 @@ public sealed partial class MainWindow : Window
             _presenter.Maximize();
         }
     }
+
+    /// <summary>在窗口底部居中显示一条轻提示。</summary>
+    /// <param name="message">提示文案。</param>
+    public void ShowToast(string message) => _ = Toast.ShowAsync(message);
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
@@ -201,27 +194,29 @@ public sealed partial class MainWindow : Window
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        _narrowWindow = e.NewSize.Width < CompactSidebarThreshold;
+        var narrow = e.NewSize.Width < CompactSidebarThreshold;
+        if (narrow == _narrowWindow)
+        {
+            return;
+        }
+
+        _narrowWindow = narrow;
+        _sidebarCollapsed = narrow;
+        UpdateSidebarMode();
+    }
+
+    private void OnDrawerScrimTapped(object sender, TappedRoutedEventArgs e)
+    {
+        _sidebarCollapsed = true;
         UpdateSidebarMode();
     }
 
     private void UpdateSidebarMode()
     {
-        var compact = _narrowWindow || _sidebarCollapsed;
-        if (_compactSidebar == compact)
-        {
-            return;
-        }
-
-        _compactSidebar = compact;
-        SidebarColumn.Width = new GridLength(compact ? CompactSidebarWidth : ExpandedSidebarWidth);
-        NavPanel.Margin = compact ? new Thickness(8, 12, 8, 12) : new Thickness(10, 12, 10, 12);
-        foreach (var (button, label) in _navItems)
-        {
-            label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            button.Padding = compact ? new Thickness(0, 6, 0, 6) : new Thickness(12, 6, 12, 6);
-        }
+        var showSidebar = !_sidebarCollapsed;
+        SidebarColumn.Width = new GridLength(_narrowWindow || _sidebarCollapsed ? 0 : ExpandedSidebarWidth);
+        SidebarPanel.Visibility = showSidebar ? Visibility.Visible : Visibility.Collapsed;
+        DrawerScrim.Visibility = _narrowWindow && showSidebar ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnFrameNavigated(object sender, NavigationEventArgs e)
@@ -317,6 +312,11 @@ public sealed partial class MainWindow : Window
             var currentTag = CurrentNavTag(ContentFrame.CurrentSourcePageType);
             _slideForward = Array.IndexOf(NavOrder, tag) >= Array.IndexOf(NavOrder, currentTag);
             ContentFrame.Navigate(pageType);
+            if (_narrowWindow)
+            {
+                _sidebarCollapsed = true;
+                UpdateSidebarMode();
+            }
         }
     }
 

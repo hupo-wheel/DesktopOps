@@ -94,6 +94,7 @@
                         Text="{x:Bind ViewModel.CatalogMetaText, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <Button
+                        AutomationProperties.Name="{StaticResource Optimize.SourceTooltip}"
                         Style="{StaticResource Gnome.IconButtonStyle}"
                         ToolTipService.ToolTip="{StaticResource Optimize.SourceTooltip}">
                         <FontIcon FontSize="13" Glyph="&#xE946;" />
