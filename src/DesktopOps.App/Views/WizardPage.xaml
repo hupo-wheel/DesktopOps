@@ -20,7 +20,7 @@
                     Text="部署向导" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="新手模式只需四步：选系统 → 装到哪 → 用户名设置 → 确认开始；设备名、加域、网络、系统优化等选项收在“高级设置”。专家模式显示全部步骤：获取/选择镜像、目标分区、账户、设备名、加域、网络、优化、生成与审阅。来源地址由你提供，工具不内置任何下载站点。"
+                    Text="新手模式只需四步：选系统 → 装到哪 → 用户名设置 → 确认开始；设备名、加域、网络、系统优化等选项收在“高级设置”。专家模式显示全部六个步骤：系统镜像、安装位置、账户与设备名、网络与域（可选）、系统优化、确认与生成。来源地址由你提供，工具不内置任何下载站点。"
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel
@@ -50,7 +50,7 @@
             Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
             CornerRadius="11">
             <StackPanel Orientation="Horizontal" Spacing="2">
-                <!-- 新手四步（仅在“新手模式”显示；专家模式显示原 9 步） -->
+                <!-- 新手四步（仅在“新手模式”显示；专家模式显示六步） -->
                 <Button
                     x:Name="NoviceChip1"
                     Click="OnNoviceChipClick"
@@ -136,7 +136,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="1"
-                    ToolTipService.ToolTip="跳转到第 1 步：镜像来源">
+                    ToolTipService.ToolTip="跳转到第 1 步：系统镜像（选择镜像来源与系统版本）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -147,7 +147,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="镜像来源" />
+                            Text="系统镜像" />
                     </StackPanel>
                 </Button>
                 <Button
@@ -155,7 +155,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="2"
-                    ToolTipService.ToolTip="跳转到第 2 步：选择映像">
+                    ToolTipService.ToolTip="跳转到第 2 步：安装位置（选择要安装到的磁盘与分区）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -166,7 +166,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="选择映像" />
+                            Text="安装位置" />
                     </StackPanel>
                 </Button>
                 <Button
@@ -174,7 +174,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="3"
-                    ToolTipService.ToolTip="跳转到第 3 步：目标与分区">
+                    ToolTipService.ToolTip="跳转到第 3 步：账户与设备名（登录账户、密码与可选计算机名）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -185,7 +185,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="目标与分区" />
+                            Text="账户与设备名" />
                     </StackPanel>
                 </Button>
                 <Button
@@ -193,7 +193,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="4"
-                    ToolTipService.ToolTip="跳转到第 4 步：账户">
+                    ToolTipService.ToolTip="跳转到第 4 步：网络与域（可选，加入公司域与静态 IP）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -204,7 +204,16 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="账户" />
+                            Text="网络与域" />
+                        <Border
+                            Padding="6,1"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
+                            CornerRadius="4">
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{StaticResource Common.OptionalBadge}" />
+                        </Border>
                     </StackPanel>
                 </Button>
                 <Button
@@ -212,7 +221,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="5"
-                    ToolTipService.ToolTip="跳转到第 5 步：设备名">
+                    ToolTipService.ToolTip="跳转到第 5 步：系统优化（首次登录时自动执行）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -223,7 +232,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="设备名" />
+                            Text="系统优化" />
                     </StackPanel>
                 </Button>
                 <Button
@@ -231,7 +240,7 @@
                     Click="OnStepChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="6"
-                    ToolTipService.ToolTip="跳转到第 6 步：公司域">
+                    ToolTipService.ToolTip="跳转到第 6 步：确认与生成（核对摘要、导出配置包）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
                             VerticalAlignment="Center"
@@ -242,89 +251,14 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"
-                            Text="公司域" />
-                        <Border
-                            Padding="6,1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="4">
-                            <TextBlock
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{StaticResource Common.OptionalBadge}" />
-                        </Border>
-                    </StackPanel>
-                </Button>
-                <Button
-                    x:Name="StepChip7"
-                    Click="OnStepChipClick"
-                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
-                    Tag="7"
-                    ToolTipService.ToolTip="跳转到第 7 步：网络">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="11"
-                            FontWeight="SemiBold"
-                            Opacity="0.55"
-                            Text="7" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Text="网络" />
-                        <Border
-                            Padding="6,1"
-                            VerticalAlignment="Center"
-                            Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                            CornerRadius="4">
-                            <TextBlock
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{StaticResource Common.OptionalBadge}" />
-                        </Border>
-                    </StackPanel>
-                </Button>
-                <Button
-                    x:Name="StepChip8"
-                    Click="OnStepChipClick"
-                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
-                    Tag="8"
-                    ToolTipService.ToolTip="跳转到第 8 步：系统优化">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="11"
-                            FontWeight="SemiBold"
-                            Opacity="0.55"
-                            Text="8" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Text="系统优化" />
-                    </StackPanel>
-                </Button>
-                <Button
-                    x:Name="StepChip9"
-                    Click="OnStepChipClick"
-                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
-                    Tag="9"
-                    ToolTipService.ToolTip="跳转到第 9 步：生成与审阅">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="11"
-                            FontWeight="SemiBold"
-                            Opacity="0.55"
-                            Text="9" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="12"
-                            Text="生成与审阅" />
+                            Text="确认与生成" />
                     </StackPanel>
                 </Button>
                 <Button
                     x:Name="AdvancedChip"
                     Click="OnAdvancedClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
-                    ToolTipService.ToolTip="展开高级设置步骤（账户、设备名、公司域、网络、系统优化）">
+                    ToolTipService.ToolTip="展开高级设置步骤（账户与设备名、网络与域、系统优化、确认与生成）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon
                             VerticalAlignment="Center"

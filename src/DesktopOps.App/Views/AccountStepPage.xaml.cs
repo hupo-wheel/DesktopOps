@@ -4,19 +4,23 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>向导第 4 步：本地账户。</summary>
+/// <summary>向导第 3 步：本地账户与可选计算机名。</summary>
 public sealed partial class AccountStepPage : Page
 {
-    /// <summary>初始化第 4 步页面。</summary>
+    /// <summary>初始化第 3 步页面。</summary>
     public AccountStepPage()
     {
         var services = ((App)Application.Current).Services;
         ViewModel = new AccountStepViewModel(services.Wizard, services.Strings);
+        DeviceViewModel = new DeviceNameStepViewModel(services.Wizard, services.Strings);
         InitializeComponent();
     }
 
-    /// <summary>第 4 步显示模型。</summary>
+    /// <summary>第 3 步显示模型。</summary>
     public AccountStepViewModel ViewModel { get; }
+
+    /// <summary>计算机名显示模型（折叠区）。</summary>
+    public DeviceNameStepViewModel DeviceViewModel { get; }
 
     private void OnBackClick(object sender, RoutedEventArgs e)
     {
@@ -28,9 +32,9 @@ public sealed partial class AccountStepPage : Page
 
     private void OnNextClick(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.Validate())
+        if (ViewModel.Validate() && DeviceViewModel.Validate())
         {
-            Frame?.Navigate(typeof(DeviceNameStepPage));
+            Frame?.Navigate(typeof(DomainJoinStepPage));
         }
     }
 

@@ -89,6 +89,44 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+
+                <Expander
+                    HorizontalContentAlignment="Stretch"
+                    Header="{StaticResource Account.DeviceHeader}">
+                    <Border
+                        Padding="16"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{StaticResource Device.NameLabel}" />
+                                <TextBox Text="{x:Bind DeviceViewModel.ComputerName, Mode=TwoWay}" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{StaticResource Device.NameHint}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    Text="{x:Bind DeviceViewModel.NameError, Mode=OneWay}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind DeviceViewModel.HasNameError, Mode=OneWay}" />
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <CheckBox
+                                    Content="{StaticResource Device.RandomLabel}"
+                                    IsChecked="{x:Bind DeviceViewModel.UseRandomName, Mode=TwoWay}" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{StaticResource Device.RandomHint}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Expander>
             </StackPanel>
         </ScrollViewer>
 

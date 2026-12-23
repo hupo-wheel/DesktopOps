@@ -15,7 +15,7 @@
             <TextBlock
                 x:Name="StepTitle"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="第 3 步：目标与分区" />
+                Text="第 2 步：安装位置" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="探测本机磁盘布局，选择要安装 Windows 的分区和 EFI 引导分区（ESP）。此步骤只读探测，不会修改磁盘。"
@@ -173,12 +173,12 @@
             </Grid.ColumnDefinitions>
             <Button
                 Click="OnBackClick"
-                Content="上一步：选择映像" />
+                Content="上一步：选择系统版本" />
             <Button
                 x:Name="NextButton"
                 Grid.Column="1"
                 Click="OnNextClick"
-                Content="下一步：账户配置"
+                Content="下一步：账户与设备名"
                 IsEnabled="{x:Bind ViewModel.CanGoNext, Mode=OneWay}"
                 Style="{StaticResource AccentButtonStyle}" />
             <TextBlock

@@ -15,7 +15,7 @@
         <StackPanel Spacing="4">
             <TextBlock
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="第 2 步：选择映像" />
+                Text="第 1 步：系统镜像（2/2 选择版本）" />
             <TextBlock
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="从镜像中读取可安装的系统版本列表；这里只做选择，不会写入磁盘。"
@@ -151,11 +151,11 @@
             </Grid.ColumnDefinitions>
             <Button
                 Click="OnBackClick"
-                Content="上一步：镜像来源" />
+                Content="上一步：选择镜像来源" />
             <Button
                 Grid.Column="1"
                 Click="OnNextClick"
-                Content="下一步：目标与分区"
+                Content="下一步：安装位置"
                 Style="{StaticResource AccentButtonStyle}" />
             <StackPanel
                 Grid.Column="2"

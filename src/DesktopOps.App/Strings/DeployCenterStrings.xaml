@@ -6,7 +6,7 @@
     <x:String x:Key="DeployCenter.Description">查看本机导出的配置包与部署计划（只读预演，不写盘），并在下方“PE 引导部署”中生成 PE 部署计划、注册或卸载一次性 PE 引导。</x:String>
     <x:String x:Key="DeployCenter.DirectoryHint">配置包目录：{Path}</x:String>
     <x:String x:Key="DeployCenter.Refresh">刷新</x:String>
-    <x:String x:Key="DeployCenter.Empty">尚无配置包；请先在“部署向导”第 9 步生成并导出。</x:String>
+    <x:String x:Key="DeployCenter.Empty">尚无配置包；请先在“部署向导”的「确认与生成」步骤生成并导出。</x:String>
     <x:String x:Key="DeployCenter.Scanned">共 {Packages} 个配置包、{Plans} 个部署计划，最新在前。</x:String>
     <x:String x:Key="DeployCenter.LoadFailed">读取配置包目录失败：{Message}</x:String>
     <x:String x:Key="DeployCenter.Open">打开目录</x:String>
@@ -18,11 +18,11 @@
     <x:String x:Key="DeployCenter.GuideHeader">阶段指引</x:String>
     <x:String x:Key="DeployCenter.Guide1">1. 核对配置包内的 unattend.xml、生成报告与 optimization 脚本清单。</x:String>
     <x:String x:Key="DeployCenter.Guide2">2. 把 unattend.xml 放到安装介质的 sources\$OEM$\$$\System32\Sysprep\ 目录，Windows 安装程序会在首次开机配置与首次登录时自动读取。</x:String>
-    <x:String x:Key="DeployCenter.Guide3">3. 如需写入离线注册表，先在向导第 9 步生成脚本预览，确认后再执行（执行前自动备份注册表文件）。</x:String>
+    <x:String x:Key="DeployCenter.Guide3">3. 如需写入离线注册表，先在向导的「确认与生成」步骤生成脚本预览，确认后再执行（执行前自动备份注册表文件）。</x:String>
     <x:String x:Key="DeployCenter.Guide4">4. 新系统首次登录后会自动执行 optimization 目录中的优化脚本；需要重启的项会在 optimization-plan.json 中标注。</x:String>
     <x:String x:Key="DeployCenter.PlansHeader">部署计划（只读预演，不写盘）</x:String>
     <x:String x:Key="DeployCenter.PlansDirectoryHint">计划目录：{Path}</x:String>
-    <x:String x:Key="DeployCenter.PlansEmpty">尚无部署计划；请先在“部署向导”第 9 步生成部署计划。</x:String>
+    <x:String x:Key="DeployCenter.PlansEmpty">尚无部署计划；请先在“部署向导”的「确认与生成」步骤生成部署计划。</x:String>
     <x:String x:Key="DeployCenter.PlanOpenDir">打开计划目录</x:String>
     <x:String x:Key="DeployCenter.PlanDetail">查看详情</x:String>
     <x:String x:Key="DeployCenter.PlanStatusReady">就绪（只读预演，不写盘）</x:String>

@@ -101,7 +101,7 @@
             <InfoBar CornerRadius="12"
                 IsClosable="False"
                 IsOpen="True"
-                Message="向导第 9 步可预览执行计划与阻断项；真正开始重装请到「执行中心」通过 WinPE 引导完成，格式化与安装会在 WinPE 内校验确认码后执行。本页不提供自动重启。"
+                Message="向导的「确认与生成」步骤可预览执行计划与阻断项；真正开始重装请到「执行中心」通过 WinPE 引导完成，格式化与安装会在 WinPE 内校验确认码后执行。本页不提供自动重启。"
                 Severity="Informational"
                 Title="当前阶段边界" />
             </StackPanel>

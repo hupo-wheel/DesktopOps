@@ -20,5 +20,5 @@
     <x:String x:Key="Optimize.Win7Title">Windows 7 不支持系统优化</x:String>
     <x:String x:Key="Optimize.Back">上一步：网络配置</x:String>
     <x:String x:Key="Optimize.Next">下一步：生成与审阅</x:String>
-    <x:String x:Key="Optimize.Hint">勾选立即保存，可随时返回修改；执行前的确认与回滚说明在第 9 步。</x:String>
+    <x:String x:Key="Optimize.Hint">勾选立即保存，可随时返回修改；执行前的确认与回滚说明在最后的「确认与生成」步骤。</x:String>
 </ResourceDictionary>

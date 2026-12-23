@@ -21,8 +21,8 @@ public sealed partial class DeployTargetStepPage : Page
             services.Logger);
         InitializeComponent();
         var novice = services.Settings.WizardMode == WizardMode.Novice;
-        StepTitle.Text = novice ? "第 2 步：装到哪（目标与分区）" : "第 3 步：目标与分区";
-        NextButton.Content = novice ? "下一步：用户名设置" : "下一步：账户配置";
+        StepTitle.Text = novice ? "第 2 步：装到哪（目标与分区）" : "第 2 步：安装位置（目标与分区）";
+        NextButton.Content = novice ? "下一步：用户名设置" : "下一步：账户与设备名";
         _initializingMode = true;
         ModeButtons.SelectedIndex = services.Wizard.DeployTarget.ManualMode ? 1 : 0;
         _initializingMode = false;

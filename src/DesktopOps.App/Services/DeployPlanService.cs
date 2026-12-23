@@ -48,20 +48,20 @@ public sealed class DeployPlanService
     public async Task<DeployPlanResult> GenerateAsync(CancellationToken cancellationToken = default)
     {
         var image = _session.AcquiredImage
-            ?? throw new InvalidOperationException("尚未获取镜像：请先在第 2 步完成镜像获取与索引选择。");
+            ?? throw new InvalidOperationException("尚未获取镜像：请先完成「系统镜像」步骤。");
         var index = _session.SelectedIndex
-            ?? throw new InvalidOperationException("尚未选择映像索引：请先在第 2 步选择映像。");
+            ?? throw new InvalidOperationException("尚未选择映像索引：请先在「系统镜像」步骤选择要安装的版本。");
         var state = _session.DeployTarget;
         var snapshot = state.Snapshot
-            ?? throw new InvalidOperationException("尚未完成本机磁盘探测：请先在第 3 步探测并选择目标分区。");
+            ?? throw new InvalidOperationException("尚未完成本机磁盘探测：请先在「安装位置」步骤探测并选择目标分区。");
         if (state.DiskNumber is not int diskNumber || state.WindowsPartitionNumber is not int partitionNumber)
         {
-            throw new InvalidOperationException("尚未选择目标磁盘与 Windows 分区：请先在第 3 步完成选择。");
+            throw new InvalidOperationException("尚未选择目标磁盘与 Windows 分区：请先在「安装位置」步骤完成选择。");
         }
 
         var partition = snapshot.Partitions.FirstOrDefault(item =>
                 item.DiskNumber == diskNumber && item.PartitionNumber == partitionNumber)
-            ?? throw new InvalidOperationException("所选 Windows 分区不在探测快照中：请回到第 3 步重新选择。");
+            ?? throw new InvalidOperationException("所选 Windows 分区不在探测快照中：请回到「安装位置」步骤重新选择。");
         var volume = DeployTargetPlanner.VolumeForPartition(snapshot, partition);
         var sizeBytes = partition.Size ?? volume?.Size ?? 0;
 

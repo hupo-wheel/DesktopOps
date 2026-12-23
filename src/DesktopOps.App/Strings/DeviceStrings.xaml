@@ -2,15 +2,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <x:String x:Key="Device.StepTitle">第 5 步：设备名</x:String>
-    <x:String x:Key="Device.StepDescription">设置安装后的计算机名；加域时必须使用确定的名称。</x:String>
     <x:String x:Key="Device.NameLabel">计算机名</x:String>
     <x:String x:Key="Device.NameHint">最多 15 个字符；留空表示由系统生成名称。</x:String>
     <x:String x:Key="Device.RandomLabel">使用随机计算机名</x:String>
     <x:String x:Key="Device.RandomHint">开启后由系统自动生成名称，此方式不能与加域同时使用。</x:String>
     <x:String x:Key="Device.NameInvalid">计算机名不能包含 \ / : * ? " &lt; &gt; | 这些字符，且不超过 15 个字符。</x:String>
     <x:String x:Key="Device.JoinRequiresName">已启用加域：请关闭随机名称并填写明确的计算机名。</x:String>
-    <x:String x:Key="Device.Back">上一步：账户配置</x:String>
-    <x:String x:Key="Device.Next">下一步：加入公司域</x:String>
 
 </ResourceDictionary>

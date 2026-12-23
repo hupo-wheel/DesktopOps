@@ -13,7 +13,7 @@
     <x:String x:Key="Mode.NoviceTip">只显示四个必要步骤：选系统 → 装到哪 → 用户名设置 → 确认开始；更多选项收在“高级设置”。</x:String>
     <x:String x:Key="Mode.ExpertTip">显示全部配置步骤与详细选项，适合熟悉 Windows 部署的运维人员；底层细节收在「技术详情」里，需要时再展开。</x:String>
 
-    <x:String x:Key="Join.StepTitle">加入公司域（可选）</x:String>
+    <x:String x:Key="Join.StepTitle">第 4 步：加入公司域（可选）</x:String>
     <x:String x:Key="Join.ToggleTitle">加入 Active Directory 域</x:String>
     <x:String x:Key="Join.ToggleSubtitle">需要统一登录账号、集中管理策略时才开启</x:String>
     <x:String x:Key="Join.OffDescription">不开启时，电脑装好后属于默认工作组，用本地账号登录即可。以后随时可以在系统里手动加域。</x:String>
@@ -22,7 +22,7 @@
     <x:String x:Key="Join.SummarySkipped">加域：跳过（使用默认工作组）</x:String>
     <x:String x:Key="Join.SummaryConfigured">加域：已配置（域名 {Domain}，方式：{JoinMode}）</x:String>
 
-    <x:String x:Key="Net.StepTitle">网络配置（可选）</x:String>
+    <x:String x:Key="Net.StepTitle">第 4 步：网络配置（可选）</x:String>
     <x:String x:Key="Net.ToggleTitle">配置静态 IP 地址</x:String>
     <x:String x:Key="Net.ToggleSubtitle">只有内网要求固定 IP 时才开启</x:String>
     <x:String x:Key="Net.OffDescription">不开启时，装好系统后由路由器自动分配 IP（DHCP），插上网线或连上 Wi-Fi 就能上网。</x:String>

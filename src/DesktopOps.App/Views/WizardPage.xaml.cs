@@ -11,20 +11,18 @@ using Windows.UI;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>部署向导容器：新手模式为四步（选系统 / 装到哪 / 用户名设置 / 确认开始）+ 高级设置折叠；专家模式保留原 9 步。</summary>
+/// <summary>部署向导容器：新手模式为四步（选系统 / 装到哪 / 用户名设置 / 确认开始）+ 高级设置折叠；专家模式为六步。</summary>
 public sealed partial class WizardPage : Page
 {
-    private static readonly Type[] StepPages =
+    // 专家模式六个步骤，每个步骤由一至两页组成（同一 chip 下顺序推进）。
+    private static readonly Type[][] StepGroups =
     [
-        typeof(ImageSourceStepPage),
-        typeof(ImageSelectionStepPage),
-        typeof(DeployTargetStepPage),
-        typeof(AccountStepPage),
-        typeof(DeviceNameStepPage),
-        typeof(DomainJoinStepPage),
-        typeof(NetworkConfigStepPage),
-        typeof(OptimizationStepPage),
-        typeof(ReviewExportPage)
+        [typeof(ImageSourceStepPage), typeof(ImageSelectionStepPage)],
+        [typeof(DeployTargetStepPage)],
+        [typeof(AccountStepPage)],
+        [typeof(DomainJoinStepPage), typeof(NetworkConfigStepPage)],
+        [typeof(OptimizationStepPage)],
+        [typeof(ReviewExportPage)]
     ];
 
     private bool _initializing;
@@ -102,27 +100,31 @@ public sealed partial class WizardPage : Page
             if (current is null || !IsNoviceFlowPage(current))
             {
                 WizardFrame.Navigate(GetEntryPage(mode, services.Wizard));
+                return;
             }
         }
         else if (current is null || current == typeof(NoviceAccountPage) || current == typeof(NoviceConfirmPage))
         {
             WizardFrame.Navigate(typeof(ImageSourceStepPage));
+            return;
         }
         else if (current == typeof(DomainJoinStepPage) || current == typeof(NetworkConfigStepPage))
         {
             WizardFrame.Navigate(current);
+            return;
         }
+
+        ApplyHighlightFor(mode, current);
     }
 
-    /// <summary>按向导模式切换步骤条：新手四步 + 高级设置；专家九步全显。</summary>
+    /// <summary>按向导模式切换步骤条：新手四步 + 高级设置；专家六步全显。</summary>
     /// <param name="mode">向导模式。</param>
     private void UpdateChipVisibility(WizardMode mode)
     {
         var novice = mode == WizardMode.Novice;
         Button[] expertChips =
         [
-            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5,
-            StepChip6, StepChip7, StepChip8, StepChip9
+            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5, StepChip6
         ];
         foreach (var chip in expertChips)
         {
@@ -140,12 +142,13 @@ public sealed partial class WizardPage : Page
     private void OnAdvancedClick(object sender, RoutedEventArgs e)
     {
         var flyout = new MenuFlyout();
-        flyout.Items.Add(CreateAdvancedNavItem("账户", typeof(AccountStepPage)));
-        flyout.Items.Add(CreateAdvancedNavItem("设备名", typeof(DeviceNameStepPage)));
-        flyout.Items.Add(CreateAdvancedNavItem("公司域", typeof(DomainJoinStepPage)));
-        flyout.Items.Add(CreateAdvancedNavItem("网络", typeof(NetworkConfigStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("系统镜像（来源 / 版本）", typeof(ImageSourceStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("安装位置", typeof(DeployTargetStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("账户与设备名", typeof(AccountStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("加入公司域", typeof(DomainJoinStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("网络配置", typeof(NetworkConfigStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("系统优化", typeof(OptimizationStepPage)));
-        flyout.Items.Add(CreateAdvancedNavItem("生成与审阅（导出配置包）", typeof(ReviewExportPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("确认与生成（导出配置包）", typeof(ReviewExportPage)));
         flyout.ShowAt((FrameworkElement)sender);
     }
 
@@ -162,16 +165,26 @@ public sealed partial class WizardPage : Page
             || !int.TryParse(tag, System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var step)
             || step < 1
-            || step > StepPages.Length)
+            || step > StepGroups.Length)
         {
             return;
         }
 
-        var target = StepPages[step - 1];
-        if (WizardFrame.Content?.GetType() != target)
+        var group = StepGroups[step - 1];
+        var current = WizardFrame.Content?.GetType();
+        if (current is not null && Array.IndexOf(group, current) >= 0)
         {
-            WizardFrame.Navigate(target);
+            return;
         }
+
+        var target = group[0];
+        if (target == typeof(ImageSourceStepPage)
+            && ((App)Application.Current).Services.Wizard.AcquiredImage is not null)
+        {
+            target = typeof(ImageSelectionStepPage);
+        }
+
+        WizardFrame.Navigate(target);
     }
 
     private void OnNoviceChipClick(object sender, RoutedEventArgs e)
@@ -200,20 +213,22 @@ public sealed partial class WizardPage : Page
     {
         var services = ((App)Application.Current).Services;
         PersistDraft(services);
+        ApplyHighlightFor(services.Settings.WizardMode, e.SourcePageType);
+    }
 
-        var novice = services.Settings.WizardMode == WizardMode.Novice;
-        var page = e.SourcePageType;
+    private void ApplyHighlightFor(WizardMode mode, Type? page)
+    {
+        var novice = mode == WizardMode.Novice;
         Button[] expertChips =
         [
-            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5,
-            StepChip6, StepChip7, StepChip8, StepChip9
+            StepChip1, StepChip2, StepChip3, StepChip4, StepChip5, StepChip6
         ];
         Button[] noviceChips = [NoviceChip1, NoviceChip2, NoviceChip3, NoviceChip4];
 
         var expertHighlight = -1;
-        if (!novice)
+        if (!novice && page is not null)
         {
-            expertHighlight = Array.IndexOf(StepPages, page);
+            expertHighlight = Array.FindIndex(StepGroups, group => Array.IndexOf(group, page) >= 0);
         }
 
         var noviceHighlight = -1;
