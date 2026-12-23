@@ -6,8 +6,8 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
-using Windows.UI;
 
 namespace DesktopOps.App.Views;
 
@@ -214,6 +214,29 @@ public sealed partial class WizardPage : Page
         var services = ((App)Application.Current).Services;
         PersistDraft(services);
         ApplyHighlightFor(services.Settings.WizardMode, e.SourcePageType);
+        PlayContentFade();
+    }
+
+    private void PlayContentFade()
+    {
+        if (WizardFrame.Content is not UIElement content)
+        {
+            return;
+        }
+
+        content.Opacity = 0;
+        var animation = new DoubleAnimation
+        {
+            From = 0,
+            To = 1,
+            Duration = new Duration(TimeSpan.FromMilliseconds(160)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        Storyboard.SetTarget(animation, content);
+        Storyboard.SetTargetProperty(animation, "Opacity");
+        var storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        storyboard.Begin();
     }
 
     private void ApplyHighlightFor(WizardMode mode, Type? page)
@@ -254,9 +277,7 @@ public sealed partial class WizardPage : Page
 
         var selectedBrush = SwitcherProbe.Background is Brush probe
             ? probe
-            : new SolidColorBrush(ActualTheme == ElementTheme.Dark
-                ? Color.FromArgb(0xFF, 0x45, 0x45, 0x45)
-                : Colors.White);
+            : new SolidColorBrush(Colors.Transparent);
         var transparentBrush = new SolidColorBrush(Colors.Transparent);
         ApplyHighlight(expertChips, expertHighlight, selectedBrush, transparentBrush);
         ApplyHighlight(noviceChips, noviceHighlight, selectedBrush, transparentBrush);

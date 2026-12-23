@@ -49,6 +49,14 @@ public sealed partial class LogsPage : Page
         base.OnNavigatedFrom(e);
     }
 
+    private void OnAutoScrollToggled(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.AutoScroll)
+        {
+            ScrollToLatest();
+        }
+    }
+
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
         if (ViewModel.AutoScroll

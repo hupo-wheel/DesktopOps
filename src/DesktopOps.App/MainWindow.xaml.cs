@@ -5,10 +5,12 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Foundation;
+using Windows.System;
 using Windows.UI;
 
 namespace DesktopOps.App;
@@ -139,7 +141,6 @@ public sealed partial class MainWindow : Window
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             button.Padding = compact ? new Thickness(0, 6, 0, 6) : new Thickness(12, 6, 12, 6);
-            ToolTipService.SetToolTip(button, compact ? AutomationProperties.GetName(button) : null);
         }
     }
 
@@ -173,11 +174,33 @@ public sealed partial class MainWindow : Window
 
     private void OnNavClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string tag })
+        if (sender is FrameworkElement { Tag: string tag })
         {
-            return;
+            NavigateToTag(tag);
         }
+    }
 
+    private void OnNavAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        var tag = sender.Key switch
+        {
+            VirtualKey.Number1 => "execution",
+            VirtualKey.Number2 => "wizard",
+            VirtualKey.Number3 => "deploycenter",
+            VirtualKey.Number4 => "logs",
+            VirtualKey.Number5 => "appearance",
+            _ => null
+        };
+
+        args.Handled = true;
+        if (tag is not null)
+        {
+            NavigateToTag(tag);
+        }
+    }
+
+    private void NavigateToTag(string tag)
+    {
         var pageType = tag switch
         {
             "execution" => typeof(ExecutionPage),

@@ -281,12 +281,6 @@
 
         <Frame
             x:Name="WizardFrame"
-            Grid.Row="2">
-            <Frame.ContentTransitions>
-                <TransitionCollection>
-                    <NavigationThemeTransition />
-                </TransitionCollection>
-            </Frame.ContentTransitions>
-        </Frame>
+            Grid.Row="2" />
     </Grid>
 </Page>

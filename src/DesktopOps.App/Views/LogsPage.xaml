@@ -32,9 +32,11 @@
                 Spacing="{StaticResource Md3.Spacing.Md}">
                 <ToggleSwitch
                     MinWidth="0"
+                    AutomationProperties.Name="自动滚动到最新日志"
                     IsOn="{x:Bind ViewModel.AutoScroll, Mode=TwoWay}"
                     OffContent="自动滚动：关"
-                    OnContent="自动滚动：开" />
+                    OnContent="自动滚动：开"
+                    Toggled="OnAutoScrollToggled" />
                 <Button
                     Command="{x:Bind ViewModel.ClearCommand}"
                     Content="清空视图"
@@ -62,6 +64,7 @@
             <Grid>
                 <ListView
                     x:Name="LogList"
+                    AutomationProperties.Name="实时日志列表"
                     IsItemClickEnabled="False"
                     ItemsSource="{x:Bind ViewModel.Items}"
                     SelectionMode="None">
