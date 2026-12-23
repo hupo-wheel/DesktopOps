@@ -1,0 +1,129 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        MD3 颜色 token（Material You 动态取色体系）。
+        静态值为默认种子 #00639B 经 HCT 引擎生成的方案，作设计期与加载失败兜底；
+        启动时 Md3ThemeRuntime 按 Windows 强调色重新生成并覆盖 Md3.Color.* 键。
+    -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="Md3.Color.Primary">#FF2F628C</Color>
+            <Color x:Key="Md3.Color.OnPrimary">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.PrimaryContainer">#FFCEE5FF</Color>
+            <Color x:Key="Md3.Color.OnPrimaryContainer">#FF001D33</Color>
+            <Color x:Key="Md3.Color.Secondary">#FF51606F</Color>
+            <Color x:Key="Md3.Color.OnSecondary">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.SecondaryContainer">#FFD5E4F7</Color>
+            <Color x:Key="Md3.Color.OnSecondaryContainer">#FF0E1D2A</Color>
+            <Color x:Key="Md3.Color.Tertiary">#FF68587A</Color>
+            <Color x:Key="Md3.Color.OnTertiary">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.TertiaryContainer">#FFEEDBFF</Color>
+            <Color x:Key="Md3.Color.OnTertiaryContainer">#FF231533</Color>
+            <Color x:Key="Md3.Color.Error">#FFBA1A1A</Color>
+            <Color x:Key="Md3.Color.OnError">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.ErrorContainer">#FFFFDAD6</Color>
+            <Color x:Key="Md3.Color.OnErrorContainer">#FF410002</Color>
+            <Color x:Key="Md3.Color.Background">#FFF7F9FF</Color>
+            <Color x:Key="Md3.Color.OnBackground">#FF181C20</Color>
+            <Color x:Key="Md3.Color.Surface">#FFF7F9FF</Color>
+            <Color x:Key="Md3.Color.OnSurface">#FF181C20</Color>
+            <Color x:Key="Md3.Color.SurfaceVariant">#FFDEE3EB</Color>
+            <Color x:Key="Md3.Color.OnSurfaceVariant">#FF42474E</Color>
+            <Color x:Key="Md3.Color.Outline">#FF72777F</Color>
+            <Color x:Key="Md3.Color.OutlineVariant">#FFC2C7CF</Color>
+            <Color x:Key="Md3.Color.InverseSurface">#FF2D3135</Color>
+            <Color x:Key="Md3.Color.InverseOnSurface">#FFEFF1F6</Color>
+            <Color x:Key="Md3.Color.InversePrimary">#FF9BCBFB</Color>
+            <Color x:Key="Md3.Color.Scrim">#FF000000</Color>
+            <Color x:Key="Md3.Color.Shadow">#FF000000</Color>
+            <Color x:Key="Md3.Color.SurfaceDim">#FFD8DAE0</Color>
+            <Color x:Key="Md3.Color.SurfaceBright">#FFF7F9FF</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerLowest">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerLow">#FFF1F3F9</Color>
+            <Color x:Key="Md3.Color.SurfaceContainer">#FFECEEF3</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerHigh">#FFE6E8EE</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerHighest">#FFE0E2E8</Color>
+
+            <Color x:Key="Md3.Color.PrimaryHover">#FF406F95</Color>
+            <Color x:Key="Md3.Color.PrimaryPressed">#FF48759A</Color>
+            <Color x:Key="Md3.Color.SecondaryContainerHover">#FFC5D4E7</Color>
+            <Color x:Key="Md3.Color.SecondaryContainerPressed">#FFBDCCDE</Color>
+            <Color x:Key="Md3.Color.OnSurfaceHover">#14181C20</Color>
+            <Color x:Key="Md3.Color.OnSurfacePressed">#1F181C20</Color>
+            <Color x:Key="Md3.Color.OnSurfaceDisabled">#61181C20</Color>
+            <Color x:Key="Md3.Color.OnSurfaceDisabledContainer">#1F181C20</Color>
+            <Color x:Key="Md3.Color.OnPrimaryDisabled">#61FFFFFF</Color>
+            <Color x:Key="Md3.Color.Transparent">#00000000</Color>
+
+            <Color x:Key="Md3.Color.Success">#FF386A20</Color>
+            <Color x:Key="Md3.Color.OnSuccess">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.SuccessContainer">#FFB8F39A</Color>
+            <Color x:Key="Md3.Color.OnSuccessContainer">#FF042100</Color>
+            <Color x:Key="Md3.Color.Warning">#FF7A5900</Color>
+            <Color x:Key="Md3.Color.OnWarning">#FFFFFFFF</Color>
+            <Color x:Key="Md3.Color.WarningContainer">#FFFFDEA6</Color>
+            <Color x:Key="Md3.Color.OnWarningContainer">#FF261A00</Color>
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="Md3.Color.Primary">#FF9BCBFB</Color>
+            <Color x:Key="Md3.Color.OnPrimary">#FF003353</Color>
+            <Color x:Key="Md3.Color.PrimaryContainer">#FF0E4A73</Color>
+            <Color x:Key="Md3.Color.OnPrimaryContainer">#FFCEE5FF</Color>
+            <Color x:Key="Md3.Color.Secondary">#FFB9C8DA</Color>
+            <Color x:Key="Md3.Color.OnSecondary">#FF233240</Color>
+            <Color x:Key="Md3.Color.SecondaryContainer">#FF3A4857</Color>
+            <Color x:Key="Md3.Color.OnSecondaryContainer">#FFD5E4F7</Color>
+            <Color x:Key="Md3.Color.Tertiary">#FFD3BFE6</Color>
+            <Color x:Key="Md3.Color.OnTertiary">#FF382A49</Color>
+            <Color x:Key="Md3.Color.TertiaryContainer">#FF504061</Color>
+            <Color x:Key="Md3.Color.OnTertiaryContainer">#FFEEDBFF</Color>
+            <Color x:Key="Md3.Color.Error">#FFFFB4AB</Color>
+            <Color x:Key="Md3.Color.OnError">#FF690005</Color>
+            <Color x:Key="Md3.Color.ErrorContainer">#FF93000A</Color>
+            <Color x:Key="Md3.Color.OnErrorContainer">#FFFFDAD6</Color>
+            <Color x:Key="Md3.Color.Background">#FF101418</Color>
+            <Color x:Key="Md3.Color.OnBackground">#FFE0E2E8</Color>
+            <Color x:Key="Md3.Color.Surface">#FF101418</Color>
+            <Color x:Key="Md3.Color.OnSurface">#FFE0E2E8</Color>
+            <Color x:Key="Md3.Color.SurfaceVariant">#FF42474E</Color>
+            <Color x:Key="Md3.Color.OnSurfaceVariant">#FFC2C7CF</Color>
+            <Color x:Key="Md3.Color.Outline">#FF8C9198</Color>
+            <Color x:Key="Md3.Color.OutlineVariant">#FF42474E</Color>
+            <Color x:Key="Md3.Color.InverseSurface">#FFE0E2E8</Color>
+            <Color x:Key="Md3.Color.InverseOnSurface">#FF2D3135</Color>
+            <Color x:Key="Md3.Color.InversePrimary">#FF2F628C</Color>
+            <Color x:Key="Md3.Color.Scrim">#FF000000</Color>
+            <Color x:Key="Md3.Color.Shadow">#FF000000</Color>
+            <Color x:Key="Md3.Color.SurfaceDim">#FF101418</Color>
+            <Color x:Key="Md3.Color.SurfaceBright">#FF36393E</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerLowest">#FF0B0F12</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerLow">#FF181C20</Color>
+            <Color x:Key="Md3.Color.SurfaceContainer">#FF1C2024</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerHigh">#FF272A2F</Color>
+            <Color x:Key="Md3.Color.SurfaceContainerHighest">#FF323539</Color>
+
+            <Color x:Key="Md3.Color.PrimaryHover">#FF8FBFEE</Color>
+            <Color x:Key="Md3.Color.PrimaryPressed">#FF88B9E7</Color>
+            <Color x:Key="Md3.Color.SecondaryContainerHover">#FF465464</Color>
+            <Color x:Key="Md3.Color.SecondaryContainerPressed">#FF4D5B6A</Color>
+            <Color x:Key="Md3.Color.OnSurfaceHover">#14E0E2E8</Color>
+            <Color x:Key="Md3.Color.OnSurfacePressed">#1FE0E2E8</Color>
+            <Color x:Key="Md3.Color.OnSurfaceDisabled">#61E0E2E8</Color>
+            <Color x:Key="Md3.Color.OnSurfaceDisabledContainer">#1FE0E2E8</Color>
+            <Color x:Key="Md3.Color.OnPrimaryDisabled">#61003353</Color>
+            <Color x:Key="Md3.Color.Transparent">#00000000</Color>
+
+            <Color x:Key="Md3.Color.Success">#FF9CD67E</Color>
+            <Color x:Key="Md3.Color.OnSuccess">#FF0A3900</Color>
+            <Color x:Key="Md3.Color.SuccessContainer">#FF205107</Color>
+            <Color x:Key="Md3.Color.OnSuccessContainer">#FFB8F39A</Color>
+            <Color x:Key="Md3.Color.Warning">#FFF5BE48</Color>
+            <Color x:Key="Md3.Color.OnWarning">#FF402D00</Color>
+            <Color x:Key="Md3.Color.WarningContainer">#FF5B4200</Color>
+            <Color x:Key="Md3.Color.OnWarningContainer">#FFFFDEA6</Color>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

@@ -92,28 +92,6 @@
                         </Button>
                     </StackPanel>
 
-                    <!-- 设计风格切换 -->
-                    <StackPanel
-                        Grid.Row="1"
-                        Margin="10,0,10,12"
-                        Spacing="4">
-                        <Button
-                            x:Name="StyleToggle"
-                            AutomationProperties.Name="切换界面风格"
-                            Click="OnStyleToggleClick"
-                            Style="{StaticResource Gnome.SidebarItemStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon FontSize="15" Glyph="&#xE790;" />
-                                <TextBlock x:Name="StyleToggleText" Text="界面风格：GNOME" />
-                            </StackPanel>
-                        </Button>
-                        <TextBlock
-                            Margin="16,0,0,0"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="GNOME 与 Material 3 可随时切换"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-
                     <Border
                         x:Name="SidebarSelectedProbe"
                         Grid.RowSpan="2"

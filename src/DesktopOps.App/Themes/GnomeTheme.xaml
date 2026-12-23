@@ -2,371 +2,375 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+    <!--
+        单一主题：GNOME 骨架 × Material You(MD3) 视觉。
+        保留旧资源键名并映射到 Md3.Color.* 角色（见 Design/Tokens/Md3ColorTokens.xaml），
+        其余页面无需改动即可整体换肤。
+    -->
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-            <!-- GNOME Adwaita 浅色 -->
-            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FAFAFA" />
-            <SolidColorBrush x:Key="Gnome.WindowBrush" Color="#FAFAFA" />
-            <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="#EBEBEB" />
-            <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="#E7E7E7" />
-            <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="#DEDDDA" />
+            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="Gnome.WindowBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
-            <SolidColorBrush x:Key="SolidBackgroundFillColorBase" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorSecondary" Color="#F6F5F4" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorTertiary" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternary" Color="#EBEBEB" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorTransparent" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#F6F5F4" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorBase" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorSecondary" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorTertiary" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternary" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorTransparent" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
 
-            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#F6F5F4" />
-            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="CardStrokeColorDefaultSolidBrush" Color="#DEDDDA" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultSolidBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
-            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#241F31" />
-            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#77767B" />
-            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#B7B5B1" />
-            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#1C71D8" />
-            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#1C71D8" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#E0FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
 
-            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#3584E4" />
-            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#4491E9" />
-            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#1C71D8" />
-            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#A9C9F2" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
 
-            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#EBEBEB" />
-            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#E1E1E1" />
-            <SolidColorBrush x:Key="ControlFillColorQuarternaryBrush" Color="#F6F5F4" />
-            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#9A9996" />
-            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="#3584E4" />
-            <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="#1B1B1B" />
-            <SolidColorBrush x:Key="FocusVisualSecondaryBrush" Color="#3584E4" />
-            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#1A000000" />
-            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#28000000" />
-            <SolidColorBrush x:Key="SubtleFillColorTransparentBrush" Color="#00FFFFFF" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ControlFillColorQuarternaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="FocusVisualSecondaryBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="SubtleFillColorTransparentBrush" Color="{ThemeResource Md3.Color.Transparent}" />
 
-            <SolidColorBrush x:Key="ButtonBackground" Color="#EBEBEB" />
-            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E2E2E2" />
-            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D7D7D7" />
-            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ButtonForeground" Color="#241F31" />
-            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#241F31" />
-            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#1B1B1B" />
-            <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#9A9996" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.SecondaryContainerHover}" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource Md3.Color.SecondaryContainerPressed}" />
+            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="AccentButtonBackground" Color="#3584E4" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#A9C9F2" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#E0FFFFFF" />
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
 
-            <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="#1C71D8" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="#3584E4" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="#1A5FB4" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundDisabled" Color="#9A9996" />
+            <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#3584E4" />
-            <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="TextControlForeground" Color="#241F31" />
-            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#241F31" />
-            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#241F31" />
-            <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#B7B5B1" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="ComboBoxBackground" Color="#EBEBEB" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#E2E2E2" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#D7D7D7" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxForeground" Color="#241F31" />
-            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#241F31" />
-            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#241F31" />
-            <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#9A9996" />
-            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="#241F31" />
-            <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="#77767B" />
-            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#3584E4" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="{ThemeResource Md3.Color.Primary}" />
 
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="#00FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#1A000000" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPressed" Color="#2A000000" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#9A9996" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#77767B" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="#77767B" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#3584E4" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#3584E4" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#F2FFFFFF" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
 
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="#9A9996" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="#77767B" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="#77767B" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="#3584E4" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="#3584E4" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="{ThemeResource Md3.Color.OnPrimary}" />
 
-            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#3584E4" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#3584E4" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#D4D2CF" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#C8C6C3" />
-            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="{ThemeResource Md3.Color.Outline}" />
 
-            <SolidColorBrush x:Key="ProgressBarForeground" Color="#3584E4" />
-            <SolidColorBrush x:Key="ProgressBarBackground" Color="#E1E1E1" />
+            <SolidColorBrush x:Key="ProgressBarForeground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="ProgressBarBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
 
-            <SolidColorBrush x:Key="InfoBarBackground" Color="#F1F0EF" />
-            <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#DEDDDA" />
-            <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#241F31" />
-            <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#5E5C64" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#EDF3FC" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="#3584E4" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#E8F7EE" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="#2EC27E" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#FCF4DC" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="#E5A50A" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="#1B1B1B" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#FBEAEA" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="#E01B24" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="InfoBarBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="InfoBarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="InfoBarTitleForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="InfoBarMessageForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.SuccessContainer}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="{ThemeResource Md3.Color.Success}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="{ThemeResource Md3.Color.OnSuccess}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.WarningContainer}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="{ThemeResource Md3.Color.Warning}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="{ThemeResource Md3.Color.OnWarning}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.ErrorContainer}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="{ThemeResource Md3.Color.OnError}" />
         </ResourceDictionary>
 
+        <!-- 深色词典与浅色词典映射相同：具体色值由 Md3.Color.* 各自的亮/暗词典决定 -->
         <ResourceDictionary x:Key="Dark">
-            <!-- GNOME Adwaita 深色 -->
-            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#242424" />
-            <SolidColorBrush x:Key="Gnome.WindowBrush" Color="#242424" />
-            <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="#303030" />
-            <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="#454545" />
-            <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="#303030" />
-            <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="#454545" />
-            <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="#303030" />
-            <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="#3D3D3D" />
+            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="Gnome.WindowBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
-            <SolidColorBrush x:Key="SolidBackgroundFillColorBase" Color="#242424" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorSecondary" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorTertiary" Color="#3A3A3A" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternary" Color="#454545" />
-            <SolidColorBrush x:Key="SolidBackgroundFillColorTransparent" Color="#00242424" />
-            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="#303030" />
-            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#2E2E2E" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorBase" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorSecondary" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorTertiary" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternary" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="SolidBackgroundFillColorTransparent" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="LayerFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
 
-            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#303030" />
-            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="#3A3A3A" />
-            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="CardStrokeColorDefaultSolidBrush" Color="#3D3D3D" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultSolidBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
-            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="#77767B" />
-            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#78AEED" />
-            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#78AEED" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#A0FFFFFF" />
+            <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
 
-            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#3584E4" />
-            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#4491E9" />
-            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#1C71D8" />
-            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#3D5A7A" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
 
-            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="#303030" />
-            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="#363636" />
-            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="ControlFillColorQuarternaryBrush" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="#00242424" />
-            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="#5A5A5A" />
-            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="#454545" />
-            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="#77767B" />
-            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="#78AEED" />
-            <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="#1B1B1B" />
-            <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="FocusVisualSecondaryBrush" Color="#78AEED" />
-            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#22FFFFFF" />
-            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="#33FFFFFF" />
-            <SolidColorBrush x:Key="SubtleFillColorTransparentBrush" Color="#00242424" />
+            <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ControlFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ControlFillColorQuarternaryBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
+            <SolidColorBrush x:Key="ControlFillColorTransparentBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ControlFillColorDisabledBrush" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="ControlStrokeColorSecondaryBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ControlStrongFillColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="FocusStrokeColorInnerBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="FocusVisualPrimaryBrush" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="FocusVisualSecondaryBrush" Color="{ThemeResource Md3.Color.Surface}" />
+            <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="SubtleFillColorTransparentBrush" Color="{ThemeResource Md3.Color.Transparent}" />
 
-            <SolidColorBrush x:Key="ButtonBackground" Color="#363636" />
-            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#414141" />
-            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#4A4A4A" />
-            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#00363636" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#00363636" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#00363636" />
-            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#00242424" />
-            <SolidColorBrush x:Key="ButtonForeground" Color="#F6F5F4" />
-            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#F6F5F4" />
-            <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#77767B" />
+            <SolidColorBrush x:Key="ButtonBackground" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.SecondaryContainerHover}" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="{ThemeResource Md3.Color.SecondaryContainerPressed}" />
+            <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ButtonForeground" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="AccentButtonBackground" Color="#3584E4" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#3D5A7A" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="#003584E4" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="#003584E4" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="#003584E4" />
-            <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="#00242424" />
-            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#F2FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#A0FFFFFF" />
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
 
-            <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="#78AEED" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="#8AB8F0" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="#629BE0" />
-            <SolidColorBrush x:Key="HyperlinkButtonForegroundDisabled" Color="#77767B" />
+            <SolidColorBrush x:Key="HyperlinkButtonForeground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="HyperlinkButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="TextControlBackground" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#333333" />
-            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="#262626" />
-            <SolidColorBrush x:Key="TextControlBorderBrush" Color="#4A4A4A" />
-            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#5A5A5A" />
-            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#78AEED" />
-            <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="TextControlForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="#77767B" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#9A9996" />
-            <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="#77767B" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="TextControlBorderBrush" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="TextControlBorderBrushDisabled" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="TextControlForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="TextControlForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="TextControlPlaceholderForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
-            <SolidColorBrush x:Key="ComboBoxBackground" Color="#363636" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#414141" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#4A4A4A" />
-            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#00363636" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#00363636" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#00363636" />
-            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#00242424" />
-            <SolidColorBrush x:Key="ComboBoxForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#77767B" />
-            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#2E2E2E" />
-            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#454545" />
-            <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#78AEED" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="ComboBoxForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="{ThemeResource Md3.Color.Primary}" />
 
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="#002E2E2E" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#22FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPressed" Color="#33FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#9A9996" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#3584E4" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#3584E4" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#F2FFFFFF" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
 
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="#9A9996" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="#3584E4" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="#3584E4" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="#4491E9" />
-            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="{ThemeResource Md3.Color.OnPrimary}" />
 
-            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#3584E4" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#3584E4" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#1C71D8" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#3D3D3D" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#454545" />
-            <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#4A4A4A" />
-            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#5A5A5A" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#DEDDDA" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="{ThemeResource Md3.Color.Outline}" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="{ThemeResource Md3.Color.Outline}" />
 
-            <SolidColorBrush x:Key="ProgressBarForeground" Color="#3584E4" />
-            <SolidColorBrush x:Key="ProgressBarBackground" Color="#3D3D3D" />
+            <SolidColorBrush x:Key="ProgressBarForeground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="ProgressBarBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHighest}" />
 
-            <SolidColorBrush x:Key="InfoBarBackground" Color="#3A3A3A" />
-            <SolidColorBrush x:Key="InfoBarBorderBrush" Color="#454545" />
-            <SolidColorBrush x:Key="InfoBarTitleForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="InfoBarMessageForeground" Color="#C0BFBC" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#25303E" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="#3584E4" />
-            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#223429" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="#2EC27E" />
-            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="#FFFFFF" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#39311D" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="#E5A50A" />
-            <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="#1B1B1B" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#3A2426" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="#E01B24" />
-            <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="InfoBarBackground" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
+            <SolidColorBrush x:Key="InfoBarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
+            <SolidColorBrush x:Key="InfoBarTitleForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="InfoBarMessageForeground" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconBackground" Color="{ThemeResource Md3.Color.Primary}" />
+            <SolidColorBrush x:Key="InfoBarInformationalSeverityIconForeground" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.SuccessContainer}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconBackground" Color="{ThemeResource Md3.Color.Success}" />
+            <SolidColorBrush x:Key="InfoBarSuccessSeverityIconForeground" Color="{ThemeResource Md3.Color.OnSuccess}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.WarningContainer}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityIconBackground" Color="{ThemeResource Md3.Color.Warning}" />
+            <SolidColorBrush x:Key="InfoBarWarningSeverityIconForeground" Color="{ThemeResource Md3.Color.OnWarning}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="{ThemeResource Md3.Color.ErrorContainer}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityIconBackground" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="InfoBarErrorSeverityIconForeground" Color="{ThemeResource Md3.Color.OnError}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -374,13 +378,14 @@
     <FontFamily x:Key="ContentControlThemeFontFamily">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="Gnome.DisplayFont">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Display, Segoe UI</FontFamily>
 
-    <!-- Adwaita 文字层级 -->
+    <!-- MD3 排版：Title→HeadlineSmall / Subtitle→TitleMedium / BodyStrong·Body→BodyMedium / Caption→BodySmall -->
     <Style
         x:Key="TitleTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
-        <Setter Property="FontSize" Value="26" />
+        <Setter Property="FontSize" Value="24" />
+        <Setter Property="LineHeight" Value="32" />
         <Setter Property="FontWeight" Value="Bold" />
     </Style>
     <Style
@@ -388,7 +393,8 @@
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
-        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="LineHeight" Value="24" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style
@@ -396,6 +402,7 @@
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style
@@ -403,12 +410,14 @@
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
         <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
     </Style>
     <Style
         x:Key="CaptionTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="16" />
         <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
     </Style>
 
@@ -417,11 +426,11 @@
         <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
     </Style>
 
-    <!-- Adwaita 按钮：圆角矩形、紧凑内边距 -->
+    <!-- MD3 按钮：全胶囊 -->
     <Style
         BasedOn="{StaticResource DefaultButtonStyle}"
         TargetType="Button">
-        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="14,4" />
     </Style>
@@ -433,28 +442,29 @@
         <Setter Property="Foreground" Value="{ThemeResource AccentButtonForeground}" />
         <Setter Property="BorderBrush" Value="{ThemeResource AccentButtonBorderBrush}" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="16,4" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <!-- MD3 文本框：ExtraSmall 圆角 -->
     <Style
         BasedOn="{StaticResource DefaultTextBoxStyle}"
         TargetType="TextBox">
-        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
     </Style>
     <Style
         BasedOn="{StaticResource DefaultPasswordBoxStyle}"
         TargetType="PasswordBox">
-        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
     </Style>
     <Style
         BasedOn="{StaticResource DefaultComboBoxStyle}"
         TargetType="ComboBox">
-        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.ExtraSmall}" />
     </Style>
 
-    <!-- GNOME 侧边栏导航项 -->
+    <!-- 侧边栏导航项（MD3 大圆角指示器） -->
     <Style
         x:Key="Gnome.SidebarItemStyle"
         BasedOn="{StaticResource DefaultButtonStyle}"
@@ -464,19 +474,19 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Large}" />
         <Setter Property="MinHeight" Value="38" />
         <Setter Property="Padding" Value="12,6" />
     </Style>
 
-    <!-- AdwViewSwitcher 式步骤分段按钮 -->
+    <!-- 步骤分段切换按钮 -->
     <Style
         x:Key="Gnome.SwitcherButtonStyle"
         BasedOn="{StaticResource DefaultButtonStyle}"
         TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="Padding" Value="10,3" />
     </Style>

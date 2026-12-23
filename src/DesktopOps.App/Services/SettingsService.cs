@@ -33,20 +33,4 @@ public sealed class SettingsService
             _store.Save(_settings);
         }
     }
-
-    /// <summary>当前界面设计风格。</summary>
-    public UiStyle UiStyle
-    {
-        get => _settings.UiStyle;
-        set
-        {
-            if (_settings.UiStyle == value)
-            {
-                return;
-            }
-
-            _settings.UiStyle = value;
-            _store.Save(_settings);
-        }
-    }
 }

@@ -1,5 +1,4 @@
 using DesktopOps.App.Views;
-using DesktopOps.Core.Settings;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -10,7 +9,7 @@ using Windows.UI;
 namespace DesktopOps.App;
 
 /// <summary>
-/// 应用主窗口：自绘标题栏 + 侧边栏导航，支持 GNOME 与 Material 3 两种设计风格。
+/// 应用主窗口：自绘标题栏 + 侧边栏导航。
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -31,7 +30,6 @@ public sealed partial class MainWindow : Window
         _navButtons["deploycenter"] = NavDeployCenter;
         _navButtons["logs"] = NavLogs;
 
-        UpdateStyleToggleText();
         ContentFrame.Navigated += (_, args) => UpdateNavSelection(args.SourcePageType);
         ContentFrame.Navigate(typeof(ExecutionPage));
     }
@@ -56,66 +54,6 @@ public sealed partial class MainWindow : Window
         {
             ContentFrame.Navigate(pageType);
         }
-    }
-
-    private void OnStyleToggleClick(object sender, RoutedEventArgs e)
-    {
-        var app = (App)Application.Current;
-        var next = app.Services.Settings.UiStyle == UiStyle.Material
-            ? UiStyle.Gnome
-            : UiStyle.Material;
-        app.Services.Settings.UiStyle = next;
-        app.ApplyUiStyle(next);
-
-        ApplyNavButtonStyles();
-        UpdateStyleToggleText();
-
-        var current = ContentFrame.CurrentSourcePageType;
-        if (current is not null)
-        {
-            ContentFrame.Navigate(current);
-        }
-    }
-
-    private void UpdateStyleToggleText()
-    {
-        var style = ((App)Application.Current).Services.Settings.UiStyle;
-        StyleToggleText.Text = style == UiStyle.Material
-            ? "界面风格：Material 3"
-            : "界面风格：GNOME";
-    }
-
-    private void ApplyNavButtonStyles()
-    {
-        var style = TryGetStyle("Gnome.SidebarItemStyle");
-        if (style is null)
-        {
-            return;
-        }
-
-        foreach (var button in _navButtons.Values)
-        {
-            button.Style = style;
-        }
-
-        StyleToggle.Style = style;
-    }
-
-    private static Style? TryGetStyle(string key)
-    {
-        try
-        {
-            if (((IDictionary<object, object>)Application.Current.Resources).TryGetValue(key, out var value)
-                && value is Style style)
-            {
-                return style;
-            }
-        }
-        catch (InvalidCastException)
-        {
-        }
-
-        return null;
     }
 
     private void UpdateNavSelection(Type pageType)
