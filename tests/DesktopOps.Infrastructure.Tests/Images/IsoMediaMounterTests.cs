@@ -65,7 +65,10 @@ public sealed class IsoMediaMounterTests : IDisposable
         result.InstallImagePath.Should().Be(@"E:\sources\install.wim");
         captured.Should().NotBeNull();
         captured!.FileName.Should().Be("powershell.exe");
-        DecodeScript(captured).Should().Contain(_isoPath).And.Contain("Mount-DiskImage");
+        var script = DecodeScript(captured);
+        script.Should().Contain(_isoPath).And.Contain("Mount-DiskImage")
+            .And.Contain("$ProgressPreference = 'SilentlyContinue'")
+            .And.Contain("DESKTOPOPS_ISO_ERROR=");
     }
 
     [Fact]
@@ -387,5 +390,45 @@ public sealed class IsoMediaMounterTests : IDisposable
         var script = IsoMountScripts.Mount(@"C:\Users\O'Brien\a.iso");
 
         script.Should().Contain(@"'C:\Users\O''Brien\a.iso'");
+    }
+
+    private const string CorruptClixml =
+        "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\">"
+        + "<Obj S=\"progress\" RefId=\"0\"><MS><PR N=\"Record\"><AV>正在准备首次使用模块。</AV></PR></MS></Obj>"
+        + "<S S=\"Error\">The file or directory is corrupted and unreadable._x000D__x000A_</S></Objs>\r\n";
+
+    [Theory]
+    [InlineData("DESKTOPOPS_ISO_ERROR=The file or directory is corrupted and unreadable.\r\n", CorruptClixml)]
+    [InlineData("", CorruptClixml)]
+    [InlineData("DESKTOPOPS_ISO_ERROR=文件或目录损坏且无法读取。\r\n", "")]
+    [InlineData("", "#< CLIXML\r\n<Objs><S S=\"Error\">Mount failed: 0x80070570._x000D__x000A_</S></Objs>\r\n")]
+    public async Task Mount_Unusable_Image_Throws_Friendly_Message(string stdout, string stderr)
+    {
+        var runner = Runner();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(1, stdout, stderr, TimeSpan.FromSeconds(1)));
+
+        var act = () => new IsoMediaMounter(runner.Object, _ => null).MountAndLocateAsync(_isoPath);
+
+        await act.Should().ThrowAsync<IsoMediaException>()
+            .WithMessage(IsoMountFailureText.UnusableImageMessage);
+    }
+
+    [Fact]
+    public async Task Mount_Clixml_Error_Is_Extracted_Without_Noise()
+    {
+        const string clixml =
+            "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\">"
+            + "<Obj S=\"progress\" RefId=\"0\"><MS><PR N=\"Record\"><AV>正在准备首次使用模块。</AV></PR></MS></Obj>"
+            + "<S S=\"Error\">Access is denied._x000D__x000A_</S></Objs>\r\n";
+        var runner = Runner();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(1, string.Empty, clixml, TimeSpan.FromSeconds(1)));
+
+        var act = () => new IsoMediaMounter(runner.Object, _ => null).MountAndLocateAsync(_isoPath);
+
+        var exception = await act.Should().ThrowAsync<IsoMediaException>();
+        exception.Which.Message.Should().Contain("退出码 1").And.Contain("Access is denied");
+        exception.Which.Message.Should().NotContain("CLIXML").And.NotContain("正在准备首次使用模块");
     }
 }

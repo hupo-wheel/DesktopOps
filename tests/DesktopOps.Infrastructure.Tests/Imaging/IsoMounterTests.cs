@@ -1,5 +1,6 @@
 using System.Text;
 using DesktopOps.Core.Images;
+using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Processes;
 using FluentAssertions;
@@ -84,6 +85,26 @@ public sealed class IsoMounterTests
         var act = () => mounter.MountAsync(isoPath);
 
         await act.Should().ThrowAsync<ImageAcquisitionException>().WithMessage("*access denied*");
+    }
+
+    [Fact]
+    public async Task Mount_Corrupted_Image_Throws_Friendly_Message()
+    {
+        using var workspace = new TestWorkspace();
+        var isoPath = workspace.CreateFile("image.iso", "iso");
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(
+                1,
+                string.Empty,
+                "#< CLIXML\r\n<Objs><S S=\"Error\">The file or directory is corrupted and unreadable._x000D__x000A_</S></Objs>\r\n",
+                TimeSpan.FromMilliseconds(5)));
+        var mounter = new PowerShellIsoMounter(runner.Object);
+
+        var act = () => mounter.MountAsync(isoPath);
+
+        await act.Should().ThrowAsync<ImageAcquisitionException>()
+            .WithMessage(IsoMountFailureText.UnusableImageMessage);
     }
 
     [Fact]

@@ -30,19 +30,25 @@ public static class IsoMountScripts
     /// <summary>挂载脚本输出行前缀，后接盘符。</summary>
     public const string MarkerPrefix = "DESKTOPOPS_ISO=";
 
-    /// <summary>生成挂载脚本；已挂载时复用现有挂载点。</summary>
+    /// <summary>生成挂载脚本；已挂载时复用现有挂载点。错误经 stdout 标记回传，避免 CLIXML 噪声。</summary>
     /// <param name="isoPath">ISO 完整路径。</param>
     /// <returns>PowerShell 脚本文本。</returns>
     public static string Mount(string isoPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(isoPath);
         return "$ErrorActionPreference = 'Stop'" + Environment.NewLine
+            + "$ProgressPreference = 'SilentlyContinue'" + Environment.NewLine
             + "$p = " + Quote(isoPath) + Environment.NewLine
+            + "try {" + Environment.NewLine
             + "$img = Get-DiskImage -ImagePath $p -ErrorAction SilentlyContinue" + Environment.NewLine
-            + "if (-not $img -or -not $img.Attached) { $img = Mount-DiskImage -ImagePath $p -PassThru }" + Environment.NewLine
+            + "if (-not $img -or -not $img.Attached) { $img = Mount-DiskImage -ImagePath $p -PassThru -ErrorAction Stop }" + Environment.NewLine
             + "$letter = ($img | Get-Volume).DriveLetter" + Environment.NewLine
             + "if (-not $letter) { throw 'ISO 已挂载但未分配盘符。' }" + Environment.NewLine
-            + "Write-Output ('" + MarkerPrefix + "' + $letter)" + Environment.NewLine;
+            + "Write-Output ('" + MarkerPrefix + "' + $letter)" + Environment.NewLine
+            + "} catch {" + Environment.NewLine
+            + "Write-Output ('" + IsoMountFailureText.ErrorMarkerPrefix + "' + $_.Exception.Message)" + Environment.NewLine
+            + "exit 1" + Environment.NewLine
+            + "}" + Environment.NewLine;
     }
 
     /// <summary>生成卸载脚本。</summary>
@@ -52,7 +58,13 @@ public static class IsoMountScripts
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(isoPath);
         return "$ErrorActionPreference = 'Stop'" + Environment.NewLine
-            + "Dismount-DiskImage -ImagePath " + Quote(isoPath) + Environment.NewLine;
+            + "$ProgressPreference = 'SilentlyContinue'" + Environment.NewLine
+            + "try {" + Environment.NewLine
+            + "Dismount-DiskImage -ImagePath " + Quote(isoPath) + Environment.NewLine
+            + "} catch {" + Environment.NewLine
+            + "Write-Output ('" + IsoMountFailureText.ErrorMarkerPrefix + "' + $_.Exception.Message)" + Environment.NewLine
+            + "exit 1" + Environment.NewLine
+            + "}" + Environment.NewLine;
     }
 
     private static string Quote(string value)
@@ -291,9 +303,16 @@ public sealed class IsoMediaMounter
 
         if (result.ExitCode != 0)
         {
+            var detail = IsoMountFailureText.ExtractErrorMarker(result.StandardOutput)
+                ?? IsoMountFailureText.ExtractErrorMessage(result.StandardError);
+            if (IsoMountFailureText.IsUnusableImage(detail))
+            {
+                throw new IsoMediaException(IsoMountFailureText.UnusableImageMessage);
+            }
+
             throw new IsoMediaException(string.Create(
                 CultureInfo.InvariantCulture,
-                $"ISO {action}失败（退出码 {result.ExitCode}）：{Truncate(result.StandardError)}"));
+                $"ISO {action}失败（退出码 {result.ExitCode}）：{Truncate(detail)}"));
         }
 
         return result;

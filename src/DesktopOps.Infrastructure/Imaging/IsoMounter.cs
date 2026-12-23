@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using DesktopOps.Core.Images;
+using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Processes;
 
 namespace DesktopOps.Infrastructure.Imaging;
@@ -109,8 +110,14 @@ public sealed partial class PowerShellIsoMounter : IIsoMounter
         var result = await RunAsync(BuildMountScript(fullPath), cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            throw new ImageAcquisitionException(
-                "ISO 只读挂载失败：" + Excerpt(result.StandardError));
+            var detail = IsoMountFailureText.ExtractErrorMarker(result.StandardOutput)
+                ?? IsoMountFailureText.ExtractErrorMessage(result.StandardError);
+            if (IsoMountFailureText.IsUnusableImage(detail))
+            {
+                throw new ImageAcquisitionException(IsoMountFailureText.UnusableImageMessage);
+            }
+
+            throw new ImageAcquisitionException("ISO 只读挂载失败：" + Excerpt(detail));
         }
 
         var letter = ParseDriveLetter(result.StandardOutput)
@@ -126,17 +133,23 @@ public sealed partial class PowerShellIsoMounter : IIsoMounter
     /// <returns>PowerShell 脚本。</returns>
     internal static string BuildMountScript(string isoPath) => $$"""
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $iso = '{{EscapeSingleQuoted(isoPath)}}'
-$null = Mount-DiskImage -ImagePath $iso -StorageType ISO -PassThru
-Start-Sleep -Milliseconds 500
-$letter = ''
-for ($i = 0; $i -lt 20; $i++) {
-    $letter = [string]((Get-DiskImage -ImagePath $iso | Get-Volume).DriveLetter)
-    if ($letter.Length -gt 0) { break }
-    Start-Sleep -Milliseconds 250
+try {
+    $null = Mount-DiskImage -ImagePath $iso -StorageType ISO -PassThru
+    Start-Sleep -Milliseconds 500
+    $letter = ''
+    for ($i = 0; $i -lt 20; $i++) {
+        $letter = [string]((Get-DiskImage -ImagePath $iso | Get-Volume).DriveLetter)
+        if ($letter.Length -gt 0) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($letter.Length -eq 0) { throw 'ISO mounted but no drive letter assigned' }
+    Write-Output ('ISO_DRIVE=' + $letter)
+} catch {
+    Write-Output ('{{IsoMountFailureText.ErrorMarkerPrefix}}' + $_.Exception.Message)
+    exit 1
 }
-if ($letter.Length -eq 0) { throw 'ISO mounted but no drive letter assigned' }
-Write-Output ('ISO_DRIVE=' + $letter)
 """;
 
     /// <summary>构造卸载脚本（幂等：未挂载时直接返回当前状态）。</summary>
@@ -144,15 +157,21 @@ Write-Output ('ISO_DRIVE=' + $letter)
     /// <returns>PowerShell 脚本。</returns>
     internal static string BuildDismountScript(string isoPath) => $$"""
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $iso = '{{EscapeSingleQuoted(isoPath)}}'
-$image = Get-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue
-if ($null -ne $image -and $image.Attached) {
-    Dismount-DiskImage -ImagePath $iso | Out-Null
+try {
+    $image = Get-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue
+    if ($null -ne $image -and $image.Attached) {
+        Dismount-DiskImage -ImagePath $iso | Out-Null
+    }
+    $attached = $false
+    $image = Get-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue
+    if ($null -ne $image) { $attached = [bool]$image.Attached }
+    Write-Output ('ISO_ATTACHED=' + $attached)
+} catch {
+    Write-Output ('{{IsoMountFailureText.ErrorMarkerPrefix}}' + $_.Exception.Message)
+    exit 1
 }
-$attached = $false
-$image = Get-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue
-if ($null -ne $image) { $attached = [bool]$image.Attached }
-Write-Output ('ISO_ATTACHED=' + $attached)
 """;
 
     /// <summary>解析挂载脚本输出的盘符。</summary>
@@ -195,7 +214,9 @@ Write-Output ('ISO_ATTACHED=' + $attached)
         var result = await RunAsync(BuildDismountScript(isoPath), cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
-            throw new ImageAcquisitionException("ISO 卸载失败：" + Excerpt(result.StandardError));
+            var detail = IsoMountFailureText.ExtractErrorMarker(result.StandardOutput)
+                ?? IsoMountFailureText.ExtractErrorMessage(result.StandardError);
+            throw new ImageAcquisitionException("ISO 卸载失败：" + Excerpt(detail));
         }
 
         var attached = ParseAttached(result.StandardOutput);
