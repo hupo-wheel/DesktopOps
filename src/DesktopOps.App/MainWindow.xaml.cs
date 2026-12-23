@@ -31,7 +31,20 @@ public sealed partial class MainWindow : Window
         _navButtons["logs"] = NavLogs;
 
         ContentFrame.Navigated += (_, args) => UpdateNavSelection(args.SourcePageType);
+        ApplyThemeMode(((App)Application.Current).Services.Settings.Appearance.ThemeMode);
         ContentFrame.Navigate(typeof(ExecutionPage));
+    }
+
+    /// <summary>按外观设置切换根元素明暗模式。</summary>
+    /// <param name="mode">主题模式。</param>
+    public void ApplyThemeMode(DesktopOps.Core.Settings.AppThemeMode mode)
+    {
+        RootGrid.RequestedTheme = mode switch
+        {
+            DesktopOps.Core.Settings.AppThemeMode.Light => ElementTheme.Light,
+            DesktopOps.Core.Settings.AppThemeMode.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default
+        };
     }
 
     private void OnNavClick(object sender, RoutedEventArgs e)
@@ -69,9 +82,7 @@ public sealed partial class MainWindow : Window
 
         var selectedBrush = SidebarSelectedProbe.Background is Brush probe
             ? probe
-            : new SolidColorBrush(Application.Current.RequestedTheme == ApplicationTheme.Dark
-                ? Color.FromArgb(0xFF, 0x45, 0x45, 0x45)
-                : Colors.White);
+            : new SolidColorBrush(Colors.Transparent);
         var transparentBrush = new SolidColorBrush(Colors.Transparent);
 
         foreach (var (tag, button) in _navButtons)

@@ -18,6 +18,9 @@ public sealed class AppSettings
 
     /// <summary>wimcache 设置。</summary>
     public WimCacheSettings WimCache { get; set; } = new();
+
+    /// <summary>外观与主题偏好。</summary>
+    public AppearanceSettings Appearance { get; set; } = new();
 }
 
 /// <summary>wimcache 设置。</summary>

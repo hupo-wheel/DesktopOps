@@ -36,10 +36,12 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Services = new AppServices(DispatcherQueue.GetForCurrentThread());
-        Md3ThemeRuntime.ApplyFromSystem(Resources);
+        Services.Theme.ApplyInitial(Resources);
         _window = new MainWindow();
         _window.Closed += OnWindowClosed;
+        _window.Activated += OnWindowActivated;
         _window.Activate();
+        _ = Services.Theme.RefreshWallpaperAsync();
         _ = InitializeAsync();
     }
 
@@ -73,6 +75,14 @@ public partial class App : Application
         }
 
         await Services.StartupSelfCheck.RunAsync();
+    }
+
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+        {
+            _ = Services.Theme.RefreshWallpaperAsync();
+        }
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs args)

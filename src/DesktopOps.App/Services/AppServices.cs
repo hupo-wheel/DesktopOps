@@ -4,6 +4,7 @@ using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.SelfCheck;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Desktop;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Imaging;
@@ -68,6 +69,7 @@ public sealed class AppServices : IDisposable
             Logger);
         Strings = new StringResources();
         Settings = new SettingsService(new JsonSettingsStore(Paths.SettingsFilePath, Logger));
+        Theme = new ThemeService(new DesktopWallpaperSampler(), Settings, Logger, dispatcherQueue);
         var manifestDirectory = Path.Combine(AppContext.BaseDirectory, "manifests");
         DnsPresets = new DnsPresetStore(Path.Combine(manifestDirectory, "dns-presets.json"), Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
@@ -135,6 +137,9 @@ public sealed class AppServices : IDisposable
     /// <summary>持久化设置服务。</summary>
     public SettingsService Settings { get; }
 
+    /// <summary>主题运行时（壁纸/系统色取色、实时刷新）。</summary>
+    public ThemeService Theme { get; }
+
     /// <summary>DNS 预设清单。</summary>
     public DnsPresetStore DnsPresets { get; }
 
@@ -183,9 +188,10 @@ public sealed class AppServices : IDisposable
         return review.Generate() ? (true, null) : (false, review.StatusMessage);
     }
 
-    /// <summary>释放文件日志与 HTTP 客户端。</summary>
+    /// <summary>释放文件日志、主题运行时与 HTTP 客户端。</summary>
     public void Dispose()
     {
+        Theme.Dispose();
         _fileLogSink.Dispose();
         _httpClient.Dispose();
     }

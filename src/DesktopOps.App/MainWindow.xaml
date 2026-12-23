@@ -2,7 +2,7 @@
     x:Class="DesktopOps.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Background="{ThemeResource Gnome.WindowBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource Gnome.WindowBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />

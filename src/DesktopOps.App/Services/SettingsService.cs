@@ -3,7 +3,7 @@ using DesktopOps.Infrastructure.Settings;
 
 namespace DesktopOps.App.Services;
 
-/// <summary>向导模式的读写服务；变更立即持久化。</summary>
+/// <summary>应用设置的读写服务；变更立即持久化。</summary>
 public sealed class SettingsService
 {
     private readonly JsonSettingsStore _store;
@@ -16,7 +16,14 @@ public sealed class SettingsService
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         _settings = store.Load();
+        if (_settings.Appearance is null)
+        {
+            _settings.Appearance = new AppearanceSettings();
+        }
     }
+
+    /// <summary>外观偏好变更后触发。</summary>
+    public event Action? AppearanceChanged;
 
     /// <summary>当前向导模式。</summary>
     public WizardMode WizardMode
@@ -32,5 +39,25 @@ public sealed class SettingsService
             _settings.WizardMode = value;
             _store.Save(_settings);
         }
+    }
+
+    /// <summary>当前外观偏好（只读使用；修改请调用 <see cref="UpdateAppearance"/>）。</summary>
+    public AppearanceSettings Appearance => _settings.Appearance;
+
+    /// <summary>修改并持久化外观偏好；有变化时触发 <see cref="AppearanceChanged"/>。</summary>
+    /// <param name="mutate">修改动作。</param>
+    public void UpdateAppearance(Action<AppearanceSettings> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        var before = (_settings.Appearance.ThemeMode, _settings.Appearance.PaletteSource, _settings.Appearance.CustomSeedArgb);
+        mutate(_settings.Appearance);
+        var after = (_settings.Appearance.ThemeMode, _settings.Appearance.PaletteSource, _settings.Appearance.CustomSeedArgb);
+        if (before == after)
+        {
+            return;
+        }
+
+        _store.Save(_settings);
+        AppearanceChanged?.Invoke();
     }
 }
