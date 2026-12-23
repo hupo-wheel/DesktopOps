@@ -73,7 +73,8 @@ public sealed partial class DeployCenterPage : Page
                 MaxHeight = 480,
                 Content = new TextBlock
                 {
-                    FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+                    FontFamily = Application.Current.Resources["Gnome.DisplayFont"] as Microsoft.UI.Xaml.Media.FontFamily
+                        ?? new Microsoft.UI.Xaml.Media.FontFamily("Segoe UI"),
                     IsTextSelectionEnabled = true,
                     Text = item.DetailText,
                     TextWrapping = TextWrapping.NoWrap
