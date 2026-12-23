@@ -14,8 +14,12 @@
             <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
             <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
             <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedForegroundBrush" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemForegroundBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
             <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherSelectedForegroundBrush" Color="{ThemeResource Md3.Color.OnPrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherForegroundBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
             <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 
@@ -361,8 +365,12 @@
             <SolidColorBrush x:Key="Gnome.SidebarBrush" Color="{ThemeResource Md3.Color.SurfaceContainer}" />
             <SolidColorBrush x:Key="Gnome.SidebarBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
             <SolidColorBrush x:Key="Gnome.SidebarItemSelectedBrush" Color="{ThemeResource Md3.Color.SecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemSelectedForegroundBrush" Color="{ThemeResource Md3.Color.OnSecondaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SidebarItemForegroundBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="Gnome.SwitcherBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerHigh}" />
             <SolidColorBrush x:Key="Gnome.SwitcherSelectedBrush" Color="{ThemeResource Md3.Color.PrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherSelectedForegroundBrush" Color="{ThemeResource Md3.Color.OnPrimaryContainer}" />
+            <SolidColorBrush x:Key="Gnome.SwitcherForegroundBrush" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="Gnome.CardBackgroundBrush" Color="{ThemeResource Md3.Color.SurfaceContainerLow}" />
             <SolidColorBrush x:Key="Gnome.CardBorderBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
 

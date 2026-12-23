@@ -285,11 +285,17 @@ public sealed partial class WizardPage : Page
 
     private static void ApplyHighlight(Button[] chips, int highlightIndex, Brush selectedBrush, Brush transparentBrush)
     {
+        var selectedForeground = Application.Current.Resources["Gnome.SwitcherSelectedForegroundBrush"] as Brush;
+        var normalForeground = Application.Current.Resources["Gnome.SwitcherForegroundBrush"] as Brush;
         for (var i = 0; i < chips.Length; i++)
         {
             var isSelected = i == highlightIndex;
             chips[i].Background = isSelected ? selectedBrush : transparentBrush;
             chips[i].FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal;
+            if (selectedForeground is not null)
+            {
+                chips[i].Foreground = isSelected ? selectedForeground : normalForeground ?? selectedForeground;
+            }
         }
     }
 

@@ -233,12 +233,18 @@ public sealed partial class MainWindow : Window
             ? probe
             : new SolidColorBrush(Colors.Transparent);
         var transparentBrush = new SolidColorBrush(Colors.Transparent);
+        var selectedForeground = Application.Current.Resources["Gnome.SidebarItemSelectedForegroundBrush"] as Brush;
+        var normalForeground = Application.Current.Resources["Gnome.SidebarItemForegroundBrush"] as Brush;
 
         foreach (var (tag, button) in _navButtons)
         {
             var selected = tag == selectedTag;
             button.Background = selected ? selectedBrush : transparentBrush;
             button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+            if (selectedForeground is not null)
+            {
+                button.Foreground = selected ? selectedForeground : normalForeground ?? selectedForeground;
+            }
         }
     }
 }
