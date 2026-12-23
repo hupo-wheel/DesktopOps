@@ -24,14 +24,23 @@ public sealed class BundledFontProvisioner
     /// <summary>随应用分发的字体清单（与 src/DesktopOps.App/Assets/Fonts 一一对应）。</summary>
     public static IReadOnlyList<BundledFont> KnownFonts { get; } =
     [
+        new("JetBrainsMonoNerdFont-Thin.ttf", "JetBrainsMono NF Thin (TrueType)"),
+        new("JetBrainsMonoNerdFont-ThinItalic.ttf", "JetBrainsMono NF Thin Italic (TrueType)"),
+        new("JetBrainsMonoNerdFont-ExtraLight.ttf", "JetBrainsMono NF ExtraLight (TrueType)"),
+        new("JetBrainsMonoNerdFont-ExtraLightItalic.ttf", "JetBrainsMono NF ExtraLight Italic (TrueType)"),
+        new("JetBrainsMonoNerdFont-Light.ttf", "JetBrainsMono NF Light (TrueType)"),
+        new("JetBrainsMonoNerdFont-LightItalic.ttf", "JetBrainsMono NF Light Italic (TrueType)"),
         new("JetBrainsMonoNerdFont-Regular.ttf", "JetBrainsMono NF (TrueType)"),
-        new("JetBrainsMonoNerdFont-Bold.ttf", "JetBrainsMono NF Bold (TrueType)"),
         new("JetBrainsMonoNerdFont-Italic.ttf", "JetBrainsMono NF Italic (TrueType)"),
-        new("JetBrainsMonoNerdFont-BoldItalic.ttf", "JetBrainsMono NF Bold Italic (TrueType)"),
         new("JetBrainsMonoNerdFont-Medium.ttf", "JetBrainsMono NF Medium (TrueType)"),
         new("JetBrainsMonoNerdFont-MediumItalic.ttf", "JetBrainsMono NF Medium Italic (TrueType)"),
         new("JetBrainsMonoNerdFont-SemiBold.ttf", "JetBrainsMono NF SemiBold (TrueType)"),
         new("JetBrainsMonoNerdFont-SemiBoldItalic.ttf", "JetBrainsMono NF SemiBold Italic (TrueType)"),
+        new("JetBrainsMonoNerdFont-Bold.ttf", "JetBrainsMono NF Bold (TrueType)"),
+        new("JetBrainsMonoNerdFont-BoldItalic.ttf", "JetBrainsMono NF Bold Italic (TrueType)"),
+        new("JetBrainsMonoNerdFont-ExtraBold.ttf", "JetBrainsMono NF ExtraBold (TrueType)"),
+        new("JetBrainsMonoNerdFont-ExtraBoldItalic.ttf", "JetBrainsMono NF ExtraBold Italic (TrueType)"),
+        new("ARFangXinShuH7GBK-HV.ttf", "文鼎方新书H7GBK_H (TrueType)"),
         new("Blueaka.ttf", "BlueakaBetaGBK DemiBold (TrueType)")
     ];
 

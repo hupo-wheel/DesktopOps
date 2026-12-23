@@ -22,7 +22,7 @@ public sealed partial class WizardPage : Page
         [typeof(AccountStepPage)],
         [typeof(DomainJoinStepPage), typeof(NetworkConfigStepPage)],
         [typeof(OptimizationStepPage)],
-        [typeof(ReviewExportPage)]
+        [typeof(ConfirmStepPage)]
     ];
 
     private bool _initializing;
@@ -74,7 +74,7 @@ public sealed partial class WizardPage : Page
             || page == typeof(ImageSelectionStepPage)
             || page == typeof(DeployTargetStepPage)
             || page == typeof(NoviceAccountPage)
-            || page == typeof(NoviceConfirmPage);
+            || page == typeof(ConfirmStepPage);
 
     private void OnModeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -103,7 +103,7 @@ public sealed partial class WizardPage : Page
                 return;
             }
         }
-        else if (current is null || current == typeof(NoviceAccountPage) || current == typeof(NoviceConfirmPage))
+        else if (current is null || current == typeof(NoviceAccountPage))
         {
             WizardFrame.Navigate(typeof(ImageSourceStepPage));
             return;
@@ -148,7 +148,7 @@ public sealed partial class WizardPage : Page
         flyout.Items.Add(CreateAdvancedNavItem("加入公司域", typeof(DomainJoinStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("网络配置", typeof(NetworkConfigStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("系统优化", typeof(OptimizationStepPage)));
-        flyout.Items.Add(CreateAdvancedNavItem("确认与生成（导出配置包）", typeof(ReviewExportPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("确认与生成（导出配置包）", typeof(ConfirmStepPage)));
         flyout.ShowAt((FrameworkElement)sender);
     }
 
@@ -200,7 +200,7 @@ public sealed partial class WizardPage : Page
             "1" => services.Wizard.AcquiredImage is null ? typeof(ImageSourceStepPage) : typeof(ImageSelectionStepPage),
             "2" => typeof(DeployTargetStepPage),
             "3" => typeof(NoviceAccountPage),
-            "4" => typeof(NoviceConfirmPage),
+            "4" => typeof(ConfirmStepPage),
             _ => null
         };
         if (target is not null && WizardFrame.Content?.GetType() != target)
@@ -246,7 +246,7 @@ public sealed partial class WizardPage : Page
             {
                 noviceHighlight = 2;
             }
-            else if (page == typeof(NoviceConfirmPage))
+            else if (page == typeof(ConfirmStepPage))
             {
                 noviceHighlight = 3;
             }

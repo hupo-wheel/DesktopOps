@@ -3,7 +3,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <x:String x:Key="DeployCenter.Title">执行中心</x:String>
-    <x:String x:Key="DeployCenter.Description">查看本机导出的配置包与部署计划（只读预演，不写盘），并在下方“PE 引导部署”中生成 PE 部署计划、注册或卸载一次性 PE 引导。</x:String>
     <x:String x:Key="DeployCenter.DirectoryHint">配置包目录：{Path}</x:String>
     <x:String x:Key="DeployCenter.Refresh">刷新</x:String>
     <x:String x:Key="DeployCenter.Empty">尚无配置包；请先在“部署向导”的「确认与生成」步骤生成并导出。</x:String>
@@ -32,5 +31,46 @@
     <x:String x:Key="DeployCenter.Close">关闭</x:String>
     <x:String x:Key="DeployCenter.BoundaryTitle">当前阶段边界</x:String>
     <x:String x:Key="DeployCenter.Boundary">本页展示配置包与部署计划（只读预演，不写盘），并提供 PE 引导部署入口（生成计划、注册/卸载一次性 PE 引导）与步骤详情。写入启动项（BCD）前会二次确认并给出回滚方式；格式化与系统安装只在 WinPE 内核对确认码后执行，界面不提供自动重启或远程执行。</x:String>
+
+    <!-- 执行中心：进度、步骤与 kitty 终端日志 -->
+    <x:String x:Key="DeployCenter.Description">查看当前执行进度、执行到哪一步与终端执行日志；在下方“高级设置”中维护 PE 引导部署参数，并可展开查看本机导出的配置包与部署计划。</x:String>
+    <x:String x:Key="DeployCenter.RunHeader">执行进度</x:String>
+    <x:String x:Key="DeployCenter.RunIdle">尚未开始</x:String>
+    <x:String x:Key="DeployCenter.RunStepFormat">第 {Index}/{Count} 步 · {Title}</x:String>
+    <x:String x:Key="DeployCenter.RunPercent">{Percent}%</x:String>
+    <x:String x:Key="DeployCenter.RunStatusIdle">空闲 · 等待开始</x:String>
+    <x:String x:Key="DeployCenter.RunStatusRunning">执行中…</x:String>
+    <x:String x:Key="DeployCenter.RunStatusAwaitingConfirm">已就绪 · 等待确认写入 PE 引导</x:String>
+    <x:String x:Key="DeployCenter.RunStatusAwaitingReboot">引导已写入 · 等待重启</x:String>
+    <x:String x:Key="DeployCenter.RunStatusRebootPending">等待重启进入自动安装环境</x:String>
+    <x:String x:Key="DeployCenter.RunStatusCompleted">已完成</x:String>
+    <x:String x:Key="DeployCenter.RunStatusFailed">执行失败</x:String>
+    <x:String x:Key="DeployCenter.StepsHeader">执行步骤</x:String>
+    <x:String x:Key="DeployCenter.Step1">预检与生成安装配置（unattend.xml）</x:String>
+    <x:String x:Key="DeployCenter.Step2">校验 FirPE 安装环境载体</x:String>
+    <x:String x:Key="DeployCenter.Step3">注入部署载荷（WIM / BOOT.SDI）</x:String>
+    <x:String x:Key="DeployCenter.Step4">生成部署计划</x:String>
+    <x:String x:Key="DeployCenter.Step5">等待确认写入一次性 PE 引导</x:String>
+    <x:String x:Key="DeployCenter.Step6">写入一次性 PE 引导（BCD）</x:String>
+    <x:String x:Key="DeployCenter.Step7">等待重启进入自动安装环境</x:String>
+    <x:String x:Key="DeployCenter.StepDone">已完成</x:String>
+    <x:String x:Key="DeployCenter.StepActive">进行中</x:String>
+    <x:String x:Key="DeployCenter.StepPending">待执行</x:String>
+    <x:String x:Key="DeployCenter.StepFailed">失败</x:String>
+    <x:String x:Key="DeployCenter.TerminalTitle">终端日志</x:String>
+    <x:String x:Key="DeployCenter.TerminalSubtitle">命令与回显实时输出</x:String>
+    <x:String x:Key="DeployCenter.TerminalCopy">复制日志</x:String>
+    <x:String x:Key="DeployCenter.TerminalCopied">已复制执行日志到剪贴板</x:String>
+    <x:String x:Key="DeployCenter.TerminalReady">DesktopOps 执行终端已就绪；点击“开始执行”后此处实时显示执行日志与命令回显。</x:String>
+    <x:String x:Key="DeployCenter.TerminalExit">↳ 退出码 {Code} · 耗时 {Ms} ms</x:String>
+    <x:String x:Key="DeployCenter.TerminalExitTimeout">↳ 退出码 {Code} · 耗时 {Ms} ms（超时）</x:String>
+    <x:String x:Key="DeployCenter.TraceStart">开始执行：准备安装环境（预检 → 校验载体 → 注入载荷 → 生成部署计划）。</x:String>
+    <x:String x:Key="DeployCenter.TracePreflightPassed">预检通过：共 {Count} 项。</x:String>
+    <x:String x:Key="DeployCenter.TraceBootRegistered">一次性 PE 引导已写入：{Path}</x:String>
+    <x:String x:Key="DeployCenter.ArtifactsHeader">导出配置包与部署计划</x:String>
+    <x:String x:Key="DeployCenter.ManualHeader">高级设置（PE 引导部署参数与手动步骤）</x:String>
+    <x:String x:Key="DeployCenter.TerminalAria">终端执行日志</x:String>
+    <x:String x:Key="DeployCenter.TerminalStatus">kitty 终端 · JetBrainsMono Nerd Font 全套 + 文鼎方新书 · UTF-8</x:String>
+    <x:String x:Key="DeployCenter.TerminalTitleBar">kitty — DesktopOps 执行日志</x:String>
 
 </ResourceDictionary>

@@ -124,18 +124,35 @@ public sealed class ProcessRunner : IProcessRunner
             Stopwatch.GetElapsedTime(startedAt),
             timedOut);
 
+        var completedProperties = new Dictionary<string, object?>
+        {
+            ["command"] = commandLine,
+            ["exitCode"] = result.ExitCode,
+            ["durationMs"] = result.Duration.TotalMilliseconds,
+            ["timedOut"] = result.TimedOut
+        };
+        if (!string.IsNullOrWhiteSpace(standardOutput))
+        {
+            completedProperties["output"] = ClipEcho(standardOutput, 2000);
+        }
+
+        if (!string.IsNullOrWhiteSpace(standardError))
+        {
+            completedProperties["errorOutput"] = ClipEcho(standardError, 1000);
+        }
+
         await LogAsync(
             result.Succeeded ? LogLevel.Information : LogLevel.Warning,
             "process.completed",
-            new Dictionary<string, object?>
-            {
-                ["command"] = commandLine,
-                ["exitCode"] = result.ExitCode,
-                ["durationMs"] = result.Duration.TotalMilliseconds,
-                ["timedOut"] = result.TimedOut
-            }).ConfigureAwait(false);
+            completedProperties).ConfigureAwait(false);
 
         return result;
+    }
+
+    private static string ClipEcho(string text, int maxChars)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length <= maxChars ? trimmed : trimmed[..maxChars] + "…";
     }
 
     private static void TryKill(Process process)

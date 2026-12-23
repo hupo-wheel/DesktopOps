@@ -161,6 +161,6 @@ public sealed partial class NoviceAccountPage : Page, INotifyPropertyChanged
         }
 
         PasswordError = string.Empty;
-        Frame?.Navigate(typeof(NoviceConfirmPage));
+        Frame?.Navigate(typeof(ConfirmStepPage));
     }
 }

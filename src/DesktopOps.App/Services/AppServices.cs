@@ -159,6 +159,14 @@ public sealed class AppServices : IDisposable
     /// <summary>FirPE 载体注入编排（探测、注入、回滚）。</summary>
     public IFirpeInjector FirpeInjector { get; }
 
+    private int _pendingExecutionStart;
+
+    /// <summary>由确认页在用户确认“开始执行”后置位：进入执行中心时自动开始执行。</summary>
+    public void RequestExecutionStart() => Interlocked.Exchange(ref _pendingExecutionStart, 1);
+
+    /// <summary>消费一次性的自动开始请求；返回是否应自动开始。</summary>
+    public bool ConsumeExecutionStart() => Interlocked.Exchange(ref _pendingExecutionStart, 0) == 1;
+
     /// <summary>按当前向导会话重新生成 unattend.xml 并写入会话（供一键闭环在 prepare 前调用）。</summary>
     /// <returns>是否成功与失败说明。</returns>
     public (bool Succeeded, string? Error) GenerateUnattendForSession()

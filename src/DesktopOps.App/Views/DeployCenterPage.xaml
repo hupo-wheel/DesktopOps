@@ -2,12 +2,14 @@
     x:Class="DesktopOps.App.Views.DeployCenterPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls"
     xmlns:vm="using:DesktopOps.App.ViewModels">
     <ScrollViewer Padding="24">
         <StackPanel
-            MaxWidth="1000"
+            MaxWidth="1100"
             HorizontalAlignment="Center"
             Spacing="{StaticResource Md3.Spacing.SectionGap}">
+            <!-- 标题 -->
             <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -22,10 +24,6 @@
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{StaticResource DeployCenter.Description}"
                         TextWrapping="Wrap" />
-                    <TextBlock
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind ViewModel.DirectoryHint}"
-                        TextWrapping="Wrap" />
                 </StackPanel>
                 <Button
                     Grid.Column="1"
@@ -35,112 +33,463 @@
                     Style="{StaticResource Gnome.OutlinedButtonStyle}" />
             </Grid>
 
-            <InfoBar
-                IsClosable="False"
-                IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
-                Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}" />
-
+            <!-- 执行进度卡片：GNOME 进度条 + 当前步骤 + 步骤清单 + 主操作 -->
             <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
-                <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
-                    <TextBlock
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="{StaticResource DeployCenter.GuideHeader}" />
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.GuidanceLines}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock
-                                    Margin="0,2,0,0"
-                                    Style="{StaticResource BodyTextBlockStyle}"
-                                    Text="{Binding}"
-                                    TextWrapping="Wrap" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <TextBlock
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="{x:Bind ViewModel.EmptyMessage}"
-                TextWrapping="Wrap"
-                Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}" />
-
-            <ItemsControl ItemsSource="{x:Bind ViewModel.Packages}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:DeployPackageItemViewModel">
-                        <Border
-                            Margin="0,0,0,12"
-                            Style="{StaticResource Gnome.CardStyle}">
-                            <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                                    <TextBlock
-                                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                                        Text="{x:Bind PlanId}" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind DirectoryPath}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind ContentsText}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        Text="{x:Bind CreatedText}" />
-                                </StackPanel>
-                                <Button
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    Click="OnOpenClick"
-                                    Content="{StaticResource DeployCenter.Open}"
-                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
-                <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
                     <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{StaticResource DeployCenter.RunHeader}" />
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Run.RunStatusText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
                         <TextBlock
-                            VerticalAlignment="Center"
-                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                            Text="{StaticResource DeployCenter.PlansHeader}" />
-                        <Button
                             Grid.Column="1"
-                            Click="OnOpenPlansDirectoryClick"
-                            Content="{StaticResource DeployCenter.PlanOpenDir}"
-                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SubtitleTextBlockStyle}"
+                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                            Text="{x:Bind Run.ProgressText, Mode=OneWay}" />
                     </Grid>
+
+                    <TextBlock
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Text="{x:Bind Run.CurrentStepText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+
+                    <controls:GnomeProgressBar
+                        Value="{x:Bind Run.ProgressValue, Mode=OneWay}"
+                        IsIndeterminate="{x:Bind Run.IsIndeterminate, Mode=OneWay}" />
+
+                    <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{StaticResource DeployCenter.StepsHeader}" />
+                        <ItemsControl ItemsSource="{x:Bind Run.Steps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ExecutionStepViewModel">
+                                    <Grid
+                                        Padding="0,3"
+                                        ColumnSpacing="{StaticResource Md3.Spacing.Sm}"
+                                        Opacity="{x:Bind RowOpacity, Mode=OneWay}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="20" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            HorizontalAlignment="Center"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="{x:Bind MarkerGlyph, Mode=OneWay}" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            Style="{StaticResource BodyTextBlockStyle}"
+                                            Text="{x:Bind Title}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind StateText, Mode=OneWay}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- 主操作 -->
+                    <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                        <Button
+                            Click="OnStartDeploymentClick"
+                            Content="{StaticResource PeDeploy.StartDeployment}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Visibility="{x:Bind PeViewModel.StartDeployVisibility, Mode=OneWay}" />
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="{StaticResource Md3.Spacing.Md}"
+                            Visibility="{x:Bind PeViewModel.LoopProgressVisibility, Mode=OneWay}">
+                            <ProgressRing
+                                Width="20"
+                                Height="20"
+                                IsActive="True" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Text="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button
+                            Click="OnConfirmRegisterClick"
+                            Content="{StaticResource PeDeploy.SetBoot}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Visibility="{x:Bind PeViewModel.SetBootVisibility, Mode=OneWay}" />
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="{StaticResource Md3.Spacing.Md}"
+                            Visibility="{x:Bind PeViewModel.RebootVisibility, Mode=OneWay}">
+                            <Button
+                                Click="OnRebootNowClick"
+                                Content="{StaticResource PeDeploy.RebootNow}"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <Button
+                                Click="OnCancelBootClick"
+                                Content="{StaticResource PeDeploy.CancelBoot}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                        </StackPanel>
+                        <Button
+                            Click="OnReportClick"
+                            Content="{StaticResource PeDeploy.ReportButton}"
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                            Visibility="{x:Bind PeViewModel.ReportVisibility, Mode=OneWay}" />
+                        <Button
+                            Click="OnRetryClick"
+                            Content="{StaticResource PeDeploy.Retry}"
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                            Visibility="{x:Bind PeViewModel.RetryVisibility, Mode=OneWay}" />
+
+                        <!-- 错误卡片：说人话 + 影响 + 修复建议 + 折叠技术细节 -->
+                        <Border
+                            Padding="16"
+                            Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                            CornerRadius="{StaticResource Md3.Shape.Medium}"
+                            Visibility="{x:Bind PeViewModel.ErrorCardVisibility, Mode=OneWay}">
+                            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Title, Mode=OneWay}" />
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Cause, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Impact, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{x:Bind PeViewModel.ErrorCard.Suggestion, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <Expander HorizontalAlignment="Stretch">
+                                    <Expander.Header>
+                                        <TextBlock Text="{StaticResource PeDeploy.ErrorDetailHeader}" />
+                                    </Expander.Header>
+                                    <TextBlock
+                                        FontFamily="{StaticResource Gnome.TerminalFont}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind PeViewModel.ErrorCard.Detail, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
+                        <InfoBar
+                            IsClosable="False"
+                            IsOpen="{x:Bind PeViewModel.IsLoopStatusOpen, Mode=OneWay}"
+                            Message="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
+                            Severity="{x:Bind PeViewModel.LoopStatusSeverity, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- kitty 风格终端：执行日志与命令回显 -->
+            <Border
+                Background="{StaticResource Terminal.BackgroundBrush}"
+                BorderBrush="{StaticResource Terminal.BorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource Md3.Shape.Large}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- kitty 标签栏 -->
+                    <Border
+                        Padding="14,8"
+                        Background="{StaticResource Terminal.ChromeBrush}"
+                        CornerRadius="16,16,0,0">
+                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Sm}">
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource Gnome.TerminalFont}"
+                                    FontSize="12"
+                                    Foreground="{StaticResource Terminal.GreenBrush}"
+                                    Text="●" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource Gnome.TerminalFont}"
+                                    FontSize="12"
+                                    Foreground="{StaticResource Terminal.ForegroundBrush}"
+                                    Text="{StaticResource DeployCenter.TerminalTitleBar}" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontFamily="{StaticResource Gnome.TerminalFont}"
+                                    FontSize="11"
+                                    Foreground="{StaticResource Terminal.MutedBrush}"
+                                    Text="{StaticResource DeployCenter.TerminalSubtitle}" />
+                            </StackPanel>
+                            <Button
+                                x:Name="CopyTerminalButton"
+                                Grid.Column="1"
+                                Click="OnCopyTerminalClick"
+                                Content="{StaticResource DeployCenter.TerminalCopy}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 日志区 -->
+                    <ScrollViewer
+                        x:Name="TerminalScroll"
+                        Grid.Row="1"
+                        Height="360"
+                        Padding="16,12"
+                        AutomationProperties.Name="{StaticResource DeployCenter.TerminalAria}"
+                        Background="{StaticResource Terminal.BackgroundBrush}"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{x:Bind Run.TerminalLines}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ExecutionLogLineViewModel">
+                                    <TextBlock
+                                        Margin="0,0,0,1"
+                                        FontFamily="{StaticResource Gnome.TerminalFont}"
+                                        FontSize="12.5"
+                                        Foreground="{x:Bind Foreground}"
+                                        IsTextSelectionEnabled="True"
+                                        LineHeight="19"
+                                        Text="{x:Bind Text}"
+                                        TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- kitty 状态栏 -->
+                    <Border
+                        Grid.Row="2"
+                        Padding="14,6"
+                        Background="{StaticResource Terminal.ChromeBrush}"
+                        CornerRadius="0,0,16,16">
+                        <TextBlock
+                            FontFamily="{StaticResource Gnome.TerminalFont}"
+                            FontSize="11"
+                            Foreground="{StaticResource Terminal.MutedBrush}"
+                            Text="{StaticResource DeployCenter.TerminalStatus}" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 高级设置：PE 引导部署参数与手动步骤 -->
+            <Expander
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch">
+                <Expander.Header>
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{StaticResource DeployCenter.ManualHeader}" />
+                </Expander.Header>
+                <Border Style="{StaticResource Gnome.CardStyle}" Padding="16">
+                    <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
+                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{StaticResource PeDeploy.Title}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{StaticResource PeDeploy.Description}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button
+                                Grid.Column="1"
+                                VerticalAlignment="Top"
+                                Click="OnPeRefreshClick"
+                                Content="{StaticResource PeDeploy.Refresh}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                        </Grid>
+
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PeViewModel.TargetText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PeViewModel.BootStatusText, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+
+                        <ComboBox
+                            Header="{StaticResource PeDeploy.CarrierKindLabel}"
+                            ItemsSource="{x:Bind PeViewModel.CarrierKindOptions}"
+                            SelectedIndex="{x:Bind PeViewModel.CarrierKindIndex, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.CarrierLabel}"
+                            PlaceholderText="{x:Bind PeViewModel.CarrierPathHint, Mode=OneWay}"
+                            Text="{x:Bind PeViewModel.CarrierPath, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.PayloadLabel}"
+                            PlaceholderText="{StaticResource PeDeploy.PayloadHint}"
+                            Text="{x:Bind PeViewModel.PayloadDirectory, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.WimPath}"
+                            PlaceholderText="{StaticResource PeDeploy.WimPathHint}"
+                            Text="{x:Bind PeViewModel.WimPath, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.SdiPath}"
+                            PlaceholderText="{StaticResource PeDeploy.SdiPathHint}"
+                            Text="{x:Bind PeViewModel.SdiPath, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.Staging}"
+                            Text="{x:Bind PeViewModel.StagingDirectory, Mode=TwoWay}" />
+                        <TextBox
+                            Header="{StaticResource PeDeploy.DescriptionLabel}"
+                            Text="{x:Bind PeViewModel.Description, Mode=TwoWay}" />
+                        <ComboBox
+                            Header="{StaticResource PeDeploy.Mode}"
+                            ItemsSource="{x:Bind PeViewModel.ModeOptions}"
+                            SelectedIndex="{x:Bind PeViewModel.ModeIndex, Mode=TwoWay}" />
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PeViewModel.ModeHint, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}" Visibility="{x:Bind PeViewModel.AutoOptionsVisibility, Mode=OneWay}">
+                            <TextBox
+                                Header="{StaticResource PeDeploy.ConfirmToken}"
+                                PlaceholderText="{StaticResource PeDeploy.ConfirmTokenHint}"
+                                Text="{x:Bind PeViewModel.ConfirmToken, Mode=TwoWay}" />
+                            <TextBox
+                                Header="{StaticResource PeDeploy.BcdToken}"
+                                PlaceholderText="{StaticResource PeDeploy.BcdTokenHint}"
+                                Text="{x:Bind PeViewModel.BcdToken, Mode=TwoWay}" />
+                            <CheckBox
+                                Content="{StaticResource PeDeploy.RebootOnSuccess}"
+                                IsChecked="{x:Bind PeViewModel.RebootOnSuccess, Mode=TwoWay}" />
+                        </StackPanel>
+                        <CheckBox
+                            Content="{StaticResource PeDeploy.FirstBootEvidence}"
+                            IsChecked="{x:Bind PeViewModel.EmitFirstBootEvidence, Mode=TwoWay}" />
+                        <CheckBox
+                            Content="{StaticResource PeDeploy.Force}"
+                            IsChecked="{x:Bind PeViewModel.Force, Mode=TwoWay}" />
+
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                            <Button
+                                Click="OnPePrepareClick"
+                                Content="{StaticResource PeDeploy.Prepare}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Sm}">
+                                <Button
+                                    Click="OnPeRegisterDryRunClick"
+                                    Content="{StaticResource PeDeploy.RegisterDryRun}"
+                                    IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                <Button
+                                    Click="OnPeRegisterApplyClick"
+                                    Content="{StaticResource PeDeploy.RegisterApply}"
+                                    IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                <Button
+                                    Click="OnPeUnregisterDryRunClick"
+                                    Content="{StaticResource PeDeploy.UnregisterDryRun}"
+                                    IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                <Button
+                                    Click="OnPeUnregisterApplyClick"
+                                    Content="{StaticResource PeDeploy.UnregisterApply}"
+                                    IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <InfoBar
+                            IsClosable="False"
+                            IsOpen="{x:Bind PeViewModel.IsStatusOpen, Mode=OneWay}"
+                            Message="{x:Bind PeViewModel.StatusMessage, Mode=OneWay}"
+                            Severity="{x:Bind PeViewModel.StatusSeverity, Mode=OneWay}" />
+
+                        <ItemsControl ItemsSource="{x:Bind PeViewModel.Lines}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock
+                                        FontFamily="{StaticResource Gnome.TerminalFont}"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{Binding}"
+                                        TextWrapping="Wrap" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{StaticResource PeDeploy.Boundary}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </Expander>
+
+            <!-- 配置包与部署计划 -->
+            <Expander
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch">
+                <Expander.Header>
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{StaticResource DeployCenter.ArtifactsHeader}" />
+                </Expander.Header>
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
+                    <InfoBar
+                        IsClosable="False"
+                        IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
+                        Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                        Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}" />
+
+                    <Border Style="{StaticResource Gnome.CardStyle}" Padding="16">
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{StaticResource DeployCenter.GuideHeader}" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.GuidanceLines}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Margin="0,2,0,0"
+                                            Style="{StaticResource BodyTextBlockStyle}"
+                                            Text="{Binding}"
+                                            TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind ViewModel.PlansDirectoryHint}"
+                        Text="{x:Bind ViewModel.DirectoryHint}"
                         TextWrapping="Wrap" />
                     <TextBlock
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind ViewModel.PlansEmptyMessage}"
+                        Text="{x:Bind ViewModel.EmptyMessage}"
                         TextWrapping="Wrap"
-                        Visibility="{x:Bind ViewModel.PlansEmptyVisibility, Mode=OneWay}" />
-                    <ItemsControl ItemsSource="{x:Bind ViewModel.Plans}">
+                        Visibility="{x:Bind ViewModel.EmptyVisibility, Mode=OneWay}" />
+                    <ItemsControl ItemsSource="{x:Bind ViewModel.Packages}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:DeployPlanItemViewModel">
+                            <DataTemplate x:DataType="vm:DeployPackageItemViewModel">
                                 <Border
                                     Margin="0,0,0,12"
-                                    Padding="16"
-                                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="{StaticResource Md3.Shape.Large}">
+                                    Style="{StaticResource Gnome.CardStyle}"
+                                    Padding="16">
                                     <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -152,14 +501,12 @@
                                                 Text="{x:Bind PlanId}" />
                                             <TextBlock
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind StatusText}" />
-                                            <TextBlock
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind TargetText}"
+                                                Text="{x:Bind DirectoryPath}"
                                                 TextWrapping="Wrap" />
                                             <TextBlock
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind StepsText}" />
+                                                Text="{x:Bind ContentsText}"
+                                                TextWrapping="Wrap" />
                                             <TextBlock
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 Text="{x:Bind CreatedText}" />
@@ -167,252 +514,88 @@
                                         <Button
                                             Grid.Column="1"
                                             VerticalAlignment="Center"
-                                            Click="OnPlanDetailClick"
-                                            Content="{StaticResource DeployCenter.PlanDetail}" />
+                                            Click="OnOpenClick"
+                                            Content="{StaticResource DeployCenter.Open}"
+                                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-            </Border>
 
-            <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
-                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
-                    <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                            <TextBlock
-                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                Text="{StaticResource PeDeploy.Title}" />
-                            <TextBlock
-                                Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{StaticResource PeDeploy.Description}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Button
-                            Grid.Column="1"
-                            VerticalAlignment="Top"
-                            Click="OnPeRefreshClick"
-                            Content="{StaticResource PeDeploy.Refresh}"
-                            IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                    </Grid>
-
-                    <TextBlock
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind PeViewModel.TargetText, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-                    <TextBlock
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind PeViewModel.BootStatusText, Mode=OneWay}"
-                        TextWrapping="Wrap" />
-
-                    <!-- 闭环：载体来源 -->
-                    <ComboBox
-                        Header="{StaticResource PeDeploy.CarrierKindLabel}"
-                        ItemsSource="{x:Bind PeViewModel.CarrierKindOptions}"
-                        SelectedIndex="{x:Bind PeViewModel.CarrierKindIndex, Mode=TwoWay}" />
-                    <TextBox
-                        Header="{StaticResource PeDeploy.CarrierLabel}"
-                        PlaceholderText="{x:Bind PeViewModel.CarrierPathHint, Mode=OneWay}"
-                        Text="{x:Bind PeViewModel.CarrierPath, Mode=TwoWay}" />
-                    <TextBox
-                        Header="{StaticResource PeDeploy.PayloadLabel}"
-                        PlaceholderText="{StaticResource PeDeploy.PayloadHint}"
-                        Text="{x:Bind PeViewModel.PayloadDirectory, Mode=TwoWay}" />
-
-                    <!-- 四态主按钮：① 未准备 → ② 已就绪 → ③ 已注册待重启 → ④ 有结果 -->
-                    <Button
-                        Click="OnStartDeploymentClick"
-                        Content="{StaticResource PeDeploy.StartDeployment}"
-                        Style="{StaticResource AccentButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.StartDeployVisibility, Mode=OneWay}" />
-                    <StackPanel
-                        Orientation="Horizontal"
-                        Spacing="{StaticResource Md3.Spacing.Md}"
-                        Visibility="{x:Bind PeViewModel.LoopProgressVisibility, Mode=OneWay}">
-                        <ProgressRing
-                            Width="20"
-                            Height="20"
-                            IsActive="True" />
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            Style="{StaticResource BodyTextBlockStyle}"
-                            Text="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button
-                        Click="OnConfirmRegisterClick"
-                        Content="{StaticResource PeDeploy.SetBoot}"
-                        Style="{StaticResource AccentButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.SetBootVisibility, Mode=OneWay}" />
-                    <StackPanel
-                        Orientation="Horizontal"
-                        Spacing="{StaticResource Md3.Spacing.Md}"
-                        Visibility="{x:Bind PeViewModel.RebootVisibility, Mode=OneWay}">
-                        <Button
-                            Click="OnRebootNowClick"
-                            Content="{StaticResource PeDeploy.RebootNow}"
-                            Style="{StaticResource AccentButtonStyle}" />
-                        <Button
-                            Click="OnCancelBootClick"
-                            Content="{StaticResource PeDeploy.CancelBoot}"
-                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
-                    </StackPanel>
-                    <Button
-                        Click="OnReportClick"
-                        Content="{StaticResource PeDeploy.ReportButton}"
-                        Style="{StaticResource Gnome.OutlinedButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.ReportVisibility, Mode=OneWay}" />
-                    <Button
-                        Click="OnRetryClick"
-                        Content="{StaticResource PeDeploy.Retry}"
-                        Style="{StaticResource Gnome.OutlinedButtonStyle}"
-                        Visibility="{x:Bind PeViewModel.RetryVisibility, Mode=OneWay}" />
-
-                    <!-- 错误卡片：说人话 + 影响 + 修复建议 + 折叠技术细节 -->
-                    <Border
-                        Padding="16"
-                        Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
-                        CornerRadius="{StaticResource Md3.Shape.Medium}"
-                        Visibility="{x:Bind PeViewModel.ErrorCardVisibility, Mode=OneWay}">
-                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                            <TextBlock
-                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                Text="{x:Bind PeViewModel.ErrorCard.Title, Mode=OneWay}" />
-                            <TextBlock
-                                Style="{StaticResource BodyTextBlockStyle}"
-                                Text="{x:Bind PeViewModel.ErrorCard.Cause, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                Style="{StaticResource BodyTextBlockStyle}"
-                                Text="{x:Bind PeViewModel.ErrorCard.Impact, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                Style="{StaticResource BodyTextBlockStyle}"
-                                Text="{x:Bind PeViewModel.ErrorCard.Suggestion, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                            <Expander HorizontalAlignment="Stretch">
-                                <Expander.Header>
-                                    <TextBlock Text="{StaticResource PeDeploy.ErrorDetailHeader}" />
-                                </Expander.Header>
-                                <TextBlock
-                                    FontFamily="{StaticResource Gnome.DisplayFont}"
-                                    IsTextSelectionEnabled="True"
-                                    Text="{x:Bind PeViewModel.ErrorCard.Detail, Mode=OneWay}"
-                                    TextWrapping="Wrap" />
-                            </Expander>
-                        </StackPanel>
-                    </Border>
-
-                    <InfoBar
-                        IsClosable="False"
-                        IsOpen="{x:Bind PeViewModel.IsLoopStatusOpen, Mode=OneWay}"
-                        Message="{x:Bind PeViewModel.LoopStatusText, Mode=OneWay}"
-                        Severity="{x:Bind PeViewModel.LoopStatusSeverity, Mode=OneWay}" />
-
-                    <!-- 高级设置折叠 -->
-                    <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                        <Expander.Header>
-                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{StaticResource PeDeploy.AdvancedSettings}" />
-                        </Expander.Header>
+                    <Border Style="{StaticResource Gnome.CardStyle}" Padding="16">
                         <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
-                            <TextBox
-                                Header="{StaticResource PeDeploy.WimPath}"
-                                PlaceholderText="{StaticResource PeDeploy.WimPathHint}"
-                                Text="{x:Bind PeViewModel.WimPath, Mode=TwoWay}" />
-                            <TextBox
-                                Header="{StaticResource PeDeploy.SdiPath}"
-                                PlaceholderText="{StaticResource PeDeploy.SdiPathHint}"
-                                Text="{x:Bind PeViewModel.SdiPath, Mode=TwoWay}" />
-                            <TextBox
-                                Header="{StaticResource PeDeploy.Staging}"
-                                Text="{x:Bind PeViewModel.StagingDirectory, Mode=TwoWay}" />
-                            <TextBox
-                                Header="{StaticResource PeDeploy.DescriptionLabel}"
-                                Text="{x:Bind PeViewModel.Description, Mode=TwoWay}" />
-                            <ComboBox
-                                Header="{StaticResource PeDeploy.Mode}"
-                                ItemsSource="{x:Bind PeViewModel.ModeOptions}"
-                                SelectedIndex="{x:Bind PeViewModel.ModeIndex, Mode=TwoWay}" />
+                            <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{StaticResource DeployCenter.PlansHeader}" />
+                                <Button
+                                    Grid.Column="1"
+                                    Click="OnOpenPlansDirectoryClick"
+                                    Content="{StaticResource DeployCenter.PlanOpenDir}"
+                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            </Grid>
                             <TextBlock
                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{x:Bind PeViewModel.ModeHint, Mode=OneWay}"
+                                Text="{x:Bind ViewModel.PlansDirectoryHint}"
                                 TextWrapping="Wrap" />
-                            <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}" Visibility="{x:Bind PeViewModel.AutoOptionsVisibility, Mode=OneWay}">
-                                <TextBox
-                                    Header="{StaticResource PeDeploy.ConfirmToken}"
-                                    PlaceholderText="{StaticResource PeDeploy.ConfirmTokenHint}"
-                                    Text="{x:Bind PeViewModel.ConfirmToken, Mode=TwoWay}" />
-                                <TextBox
-                                    Header="{StaticResource PeDeploy.BcdToken}"
-                                    PlaceholderText="{StaticResource PeDeploy.BcdTokenHint}"
-                                    Text="{x:Bind PeViewModel.BcdToken, Mode=TwoWay}" />
-                                <CheckBox
-                                    Content="{StaticResource PeDeploy.RebootOnSuccess}"
-                                    IsChecked="{x:Bind PeViewModel.RebootOnSuccess, Mode=TwoWay}" />
-                            </StackPanel>
-                            <CheckBox
-                                Content="{StaticResource PeDeploy.FirstBootEvidence}"
-                                IsChecked="{x:Bind PeViewModel.EmitFirstBootEvidence, Mode=TwoWay}" />
-                            <CheckBox
-                                Content="{StaticResource PeDeploy.Force}"
-                                IsChecked="{x:Bind PeViewModel.Force, Mode=TwoWay}" />
-
-                            <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
-                                <Button
-                                    Click="OnPePrepareClick"
-                                    Content="{StaticResource PeDeploy.Prepare}"
-                                    IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Md3.Spacing.Sm}">
-                                    <Button
-                                        Click="OnPeRegisterDryRunClick"
-                                        Content="{StaticResource PeDeploy.RegisterDryRun}"
-                                        IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                                    <Button
-                                        Click="OnPeRegisterApplyClick"
-                                        Content="{StaticResource PeDeploy.RegisterApply}"
-                                        IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                                    <Button
-                                        Click="OnPeUnregisterDryRunClick"
-                                        Content="{StaticResource PeDeploy.UnregisterDryRun}"
-                                        IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                                    <Button
-                                        Click="OnPeUnregisterApplyClick"
-                                        Content="{StaticResource PeDeploy.UnregisterApply}"
-                                        IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}" />
-                                </StackPanel>
-                            </StackPanel>
-
-                            <InfoBar
-                                IsClosable="False"
-                                IsOpen="{x:Bind PeViewModel.IsStatusOpen, Mode=OneWay}"
-                                Message="{x:Bind PeViewModel.StatusMessage, Mode=OneWay}"
-                                Severity="{x:Bind PeViewModel.StatusSeverity, Mode=OneWay}" />
-
-                            <ItemsControl ItemsSource="{x:Bind PeViewModel.Lines}">
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.PlansEmptyMessage}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.PlansEmptyVisibility, Mode=OneWay}" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.Plans}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock
-                                            FontFamily="{StaticResource Gnome.DisplayFont}"
-                                            IsTextSelectionEnabled="True"
-                                            Text="{Binding}"
-                                            TextWrapping="Wrap" />
+                                    <DataTemplate x:DataType="vm:DeployPlanItemViewModel">
+                                        <Border
+                                            Margin="0,0,0,12"
+                                            Padding="16"
+                                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource Md3.Shape.Medium}">
+                                            <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                                    <TextBlock
+                                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                        Text="{x:Bind PlanId}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind StatusText}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind TargetText}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind StepsText}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind CreatedText}" />
+                                                </StackPanel>
+                                                <Button
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center"
+                                                    Click="OnPlanDetailClick"
+                                                    Content="{StaticResource DeployCenter.PlanDetail}"
+                                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                            </Grid>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
-                    </Expander>
-
-                    <TextBlock
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{StaticResource PeDeploy.Boundary}"
-                        TextWrapping="Wrap" />
+                    </Border>
                 </StackPanel>
-            </Border>
+            </Expander>
 
             <InfoBar
                 IsClosable="False"

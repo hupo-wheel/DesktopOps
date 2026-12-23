@@ -1,47 +1,94 @@
+using System.Collections.Specialized;
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
 using DesktopOps.Infrastructure.Pe;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>执行中心：展示本机导出配置包与部署计划（dry-run），并提供 PE 引导部署入口。</summary>
+/// <summary>执行中心：执行进度与步骤、kitty 风格终端日志、PE 引导部署入口与导出配置包/部署计划。</summary>
 public sealed partial class DeployCenterPage : Page
 {
+    private readonly AppServices _services;
     private readonly StringResources _strings;
+    private DispatcherQueueTimer? _copyResetTimer;
 
     /// <summary>初始化执行中心页面。</summary>
     public DeployCenterPage()
     {
-        var services = ((App)Application.Current).Services;
-        _strings = services.Strings;
+        _services = ((App)Application.Current).Services;
+        _strings = _services.Strings;
         ViewModel = new DeployCenterViewModel(
-            services.Strings,
-            services.ProcessRunner,
-            services.Paths.DeployDirectory,
-            services.Paths.DeployPlansDirectory);
-        PeViewModel = new PeDeployViewModel(services.Strings, services.PeDeploy, services.GenerateUnattendForSession);
+            _services.Strings,
+            _services.ProcessRunner,
+            _services.Paths.DeployDirectory,
+            _services.Paths.DeployPlansDirectory);
+        PeViewModel = new PeDeployViewModel(_services.Strings, _services.PeDeploy, _services.GenerateUnattendForSession);
+        Run = new ExecutionCenterViewModel(PeViewModel, _services.LogStore, _services.Strings);
         InitializeComponent();
+        Run.TerminalLines.CollectionChanged += OnTerminalLinesChanged;
         Loaded += OnLoaded;
     }
 
-    /// <summary>执行中心显示模型。</summary>
+    /// <summary>导出配置包与部署计划显示模型。</summary>
     public DeployCenterViewModel ViewModel { get; }
 
     /// <summary>PE 引导部署显示模型。</summary>
     public PeDeployViewModel PeViewModel { get; }
+
+    /// <summary>执行进度、步骤与终端日志显示模型。</summary>
+    public ExecutionCenterViewModel Run { get; }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
         ViewModel.Load();
         await PeViewModel.RefreshAsync();
+        if (_services.ConsumeExecutionStart())
+        {
+            await PeViewModel.StartDeploymentAsync();
+        }
     }
 
-    private void OnRefreshClick(object sender, RoutedEventArgs e)
+    private async void OnRefreshClick(object sender, RoutedEventArgs e)
     {
         ViewModel.Load();
+        await PeViewModel.RefreshAsync();
+    }
+
+    private void OnTerminalLinesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        // 低优先级排队：等 ItemsControl 布局完成后再量取 ScrollableHeight，保证始终滚到最新一行。
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            TerminalScroll.UpdateLayout();
+            TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null, true);
+        });
+    }
+
+    private void OnCopyTerminalClick(object sender, RoutedEventArgs e)
+    {
+        var package = new DataPackage();
+        package.SetText(Run.TerminalText);
+        Clipboard.SetContent(package);
+        CopyTerminalButton.Content = _strings.Get("DeployCenter.TerminalCopied");
+        _copyResetTimer?.Stop();
+        var timer = DispatcherQueue.CreateTimer();
+        _copyResetTimer = timer;
+        timer.Interval = TimeSpan.FromSeconds(2);
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            CopyTerminalButton.Content = _strings.Get("DeployCenter.TerminalCopy");
+            if (ReferenceEquals(_copyResetTimer, timer))
+            {
+                _copyResetTimer = null;
+            }
+        };
+        timer.Start();
     }
 
     private async void OnOpenClick(object sender, RoutedEventArgs e)

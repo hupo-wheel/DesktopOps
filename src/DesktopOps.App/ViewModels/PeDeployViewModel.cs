@@ -69,6 +69,9 @@ public sealed partial class PeDeployViewModel : ObservableObject
     private readonly Func<(bool Succeeded, string? Error)>? _ensureUnattend;
     private bool _initializing;
 
+    /// <summary>执行轨迹事件：阶段推进、计划输出与错误信息，供执行中心终端显示。</summary>
+    public event Action<ExecutionLogLevel, string>? LogEmitted;
+
     /// <summary>创建显示模型。</summary>
     /// <param name="strings">资源文案。</param>
     /// <param name="service">PE 引导部署服务。</param>
@@ -229,6 +232,14 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>闭环状态严重性。</summary>
     [ObservableProperty]
     public partial InfoBarSeverity LoopStatusSeverity { get; set; }
+
+    /// <summary>闭环执行进度（0-100，供执行中心 GNOME 风格进度条）。</summary>
+    [ObservableProperty]
+    public partial double RunProgress { get; set; }
+
+    /// <summary>当前执行到的步骤序号（1-7；0 表示未开始）。</summary>
+    [ObservableProperty]
+    public partial int RunStepIndex { get; set; }
 
     /// <summary>载体路径输入占位提示。</summary>
     public string CarrierPathHint => CarrierKindIndex switch
@@ -536,7 +547,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
 
         ErrorCard = null;
-        var failures = (await RunPreflightAsync().ConfigureAwait(true)).Where(item => !item.Passed).ToList();
+        RunProgress = 0;
+        RunStepIndex = 1;
+        Emit(ExecutionLogLevel.Info, _strings.Get("DeployCenter.TraceStart"));
+        var preflight = await RunPreflightAsync().ConfigureAwait(true);
+        var failures = preflight.Where(item => !item.Passed).ToList();
         if (failures.Count > 0)
         {
             FailLoop(_strings.Format(
@@ -545,6 +560,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
             return;
         }
 
+        Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TracePreflightPassed", preflight.Count));
         var source = BuildCarrierSource(out var error);
         if (source is null)
         {
@@ -569,8 +585,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
         LoopStatusSeverity = InfoBarSeverity.Informational;
         try
         {
+            RunStepIndex = 2;
+            RunProgress = 12;
             LoopStage = ClosedLoopStage.ProbeCarrier;
             LoopStatusText = _strings.Get("PeDeploy.LoopProbeCarrier");
+            Emit(ExecutionLogLevel.Info, LoopStatusText);
             var probe = await _service.ProbeCarrierAsync(source).ConfigureAwait(true);
             if (!probe.Usable)
             {
@@ -578,8 +597,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 return;
             }
 
+            RunStepIndex = 3;
+            RunProgress = 25;
             LoopStage = ClosedLoopStage.InjectPayload;
             LoopStatusText = _strings.Get("PeDeploy.LoopInjectPayload");
+            Emit(ExecutionLogLevel.Info, LoopStatusText);
             var inject = await _service.InjectCarrierAsync(
                 new InjectRequest(
                     source,
@@ -599,8 +621,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
             _injectedSdiPath = inject.SdiPath;
             PersistDraft();
 
+            RunStepIndex = 4;
+            RunProgress = 55;
             LoopStage = ClosedLoopStage.PreparePlan;
             LoopStatusText = _strings.Get("PeDeploy.LoopPreparePlan");
+            Emit(ExecutionLogLevel.Info, LoopStatusText);
             var prepare = await _service.PrepareDeploymentAsync(
                 new PeDeployPlanOptions
                 {
@@ -615,17 +640,24 @@ public sealed partial class PeDeployViewModel : ObservableObject
                     SdiPath = _injectedSdiPath,
                     CarrierKind = source.Kind
                 },
-                progress: new Progress<string>(text => LoopStatusText = text)).ConfigureAwait(true);
+                progress: new Progress<string>(text =>
+                {
+                    LoopStatusText = text;
+                    Emit(ExecutionLogLevel.Info, text);
+                })).ConfigureAwait(true);
             if (!prepare.Succeeded)
             {
                 FailLoop(string.Join("；", prepare.Errors));
                 return;
             }
 
+            RunProgress = 72;
+            RunStepIndex = 5;
             CenterState = DeploymentCenterState.Prepared;
             LoopStage = ClosedLoopStage.AwaitingConfirm;
             LoopStatusSeverity = InfoBarSeverity.Warning;
             LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
+            Emit(ExecutionLogLevel.Warning, LoopStatusText);
         }
         catch (Exception exception) when (
             exception is IOException
@@ -659,8 +691,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
 
         LoopStage = ClosedLoopStage.RegisterBoot;
+        RunStepIndex = 6;
+        RunProgress = Math.Max(RunProgress, 78);
         LoopStatusSeverity = InfoBarSeverity.Informational;
         LoopStatusText = _strings.Get("PeDeploy.LoopRegisterBoot");
+        Emit(ExecutionLogLevel.Info, LoopStatusText);
         try
         {
             var outcome = await _service.RegisterBootAsync(new PeBootRegisterRequest(
@@ -677,11 +712,15 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 return;
             }
 
+            RunStepIndex = 7;
+            RunProgress = 92;
+            Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TraceBootRegistered", outcome.PlanFile ?? string.Empty));
             LoopStage = ClosedLoopStage.WaitReboot;
             LoopState = ClosedLoopState.RebootPending;
             CenterState = DeploymentCenterState.BootRegistered;
             LoopStatusSeverity = InfoBarSeverity.Success;
             LoopStatusText = _strings.Get("PeDeploy.LoopRebootPending");
+            Emit(ExecutionLogLevel.Success, LoopStatusText);
             await UpdateBootStatusAsync().ConfigureAwait(true);
         }
         catch (Exception exception) when (
@@ -712,6 +751,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
             var result = await _service.RebootForInstallAsync().ConfigureAwait(true);
             if (result.Succeeded)
             {
+                Emit(ExecutionLogLevel.Info, _strings.Get("PeDeploy.Rebooting"));
                 StatusSeverity = InfoBarSeverity.Success;
                 StatusMessage = _strings.Get("PeDeploy.Rebooting");
             }
@@ -743,9 +783,12 @@ public sealed partial class PeDeployViewModel : ObservableObject
             ApplyBootOutcome(outcome, apply: true, register: false);
             if (outcome.Succeeded)
             {
+                Emit(ExecutionLogLevel.Success, _strings.Format("PeDeploy.UnregisterApplyOk", outcome.PlanFile ?? string.Empty));
                 LoopStage = ClosedLoopStage.None;
                 LoopState = ClosedLoopState.Idle;
                 LoopStatusText = string.Empty;
+                RunProgress = 0;
+                RunStepIndex = 0;
                 await UpdateBootStatusAsync().ConfigureAwait(true);
                 await RefreshCenterStateAsync().ConfigureAwait(true);
             }
@@ -774,6 +817,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
         LoopStatusText = string.Empty;
         ErrorCard = null;
         CenterState = DeploymentCenterState.Draft;
+        RunProgress = 0;
+        RunStepIndex = 0;
         _injectedWimPath = null;
         _injectedSdiPath = null;
         PersistDraft();
@@ -887,10 +932,28 @@ public sealed partial class PeDeployViewModel : ObservableObject
             "commit" => _strings.Get("PeDeploy.LoopInjectCommit"),
             _ => _strings.Get("PeDeploy.LoopInjectPayload")
         };
+        RunProgress = progress.Stage switch
+        {
+            "probe" => 28,
+            "extract" => 36,
+            "inject" => 44,
+            "commit" => 52,
+            _ => RunProgress
+        };
+        Emit(ExecutionLogLevel.Info, LoopStatusText);
+    }
+
+    private void Emit(ExecutionLogLevel level, string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            LogEmitted?.Invoke(level, text);
+        }
     }
 
     private void FailLoop(string message)
     {
+        Emit(ExecutionLogLevel.Error, message);
         LoopStage = ClosedLoopStage.None;
         LoopState = ClosedLoopState.Failed;
         LoopStatusSeverity = InfoBarSeverity.Error;
@@ -1000,26 +1063,35 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 plan.PlanId,
                 apply ? _strings.Get("PeDeploy.ApplyReal") : _strings.Get("PeDeploy.ApplyDryRun")));
             Lines.Add(_strings.Format("PeDeploy.BootPlanMeta", plan.Description, plan.StagingDirectory));
+            Emit(ExecutionLogLevel.Info, Lines[^2]);
+            Emit(ExecutionLogLevel.Info, Lines[^1]);
             foreach (var action in plan.Actions)
             {
-                Lines.Add(string.IsNullOrWhiteSpace(action.Detail)
+                var line = string.IsNullOrWhiteSpace(action.Detail)
                     ? "  - [" + action.Kind + "] " + action.Target
-                    : "  - [" + action.Kind + "] " + action.Target + "（" + action.Detail + "）");
+                    : "  - [" + action.Kind + "] " + action.Target + "（" + action.Detail + "）";
+                Lines.Add(line);
+                Emit(ExecutionLogLevel.Command, line);
             }
         }
 
         if (outcome.Report is { } report)
         {
-            Lines.Add(_strings.Format("PeDeploy.BootReportSummary", report.Summary));
+            var summaryLine = _strings.Format("PeDeploy.BootReportSummary", report.Summary);
+            Lines.Add(summaryLine);
+            Emit(ExecutionLogLevel.Info, summaryLine);
             foreach (var step in report.Steps)
             {
                 Lines.Add("  · " + step);
+                Emit(ExecutionLogLevel.Info, "  · " + step);
             }
         }
 
         foreach (var error in outcome.Errors)
         {
-            Lines.Add(_strings.Format("PeDeploy.ErrorLine", error));
+            var errorLine = _strings.Format("PeDeploy.ErrorLine", error);
+            Lines.Add(errorLine);
+            Emit(ExecutionLogLevel.Error, errorLine);
         }
 
         if (!outcome.Succeeded)

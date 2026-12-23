@@ -615,6 +615,21 @@
     <!-- 字体栈：英文 JetBrains Mono NF，中文 BlueakaBetaGBK，Segoe UI 兜底 -->
     <FontFamily x:Key="ContentControlThemeFontFamily">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="Gnome.DisplayFont">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Display, Segoe UI</FontFamily>
+    <!-- 终端字体栈：英文与图标用 JetBrains Mono Nerd Font 全套（随包注册），中文回退文鼎方新书（随包注册） -->
+    <FontFamily x:Key="Gnome.TerminalFont">JetBrainsMono NF, 文鼎方新书H7GBK_H</FontFamily>
+
+    <!-- kitty 终端默认调色板（固定深色，不随应用主题切换） -->
+    <SolidColorBrush x:Key="Terminal.BackgroundBrush" Color="#FF0E0E10" />
+    <SolidColorBrush x:Key="Terminal.ChromeBrush" Color="#FF1C1C1E" />
+    <SolidColorBrush x:Key="Terminal.BorderBrush" Color="#FF2A2A2E" />
+    <SolidColorBrush x:Key="Terminal.ForegroundBrush" Color="#FFDDDDDD" />
+    <SolidColorBrush x:Key="Terminal.MutedBrush" Color="#FF767676" />
+    <SolidColorBrush x:Key="Terminal.RedBrush" Color="#FFCC0403" />
+    <SolidColorBrush x:Key="Terminal.GreenBrush" Color="#FF19CB00" />
+    <SolidColorBrush x:Key="Terminal.YellowBrush" Color="#FFCECB00" />
+    <SolidColorBrush x:Key="Terminal.BlueBrush" Color="#FF0D73CC" />
+    <SolidColorBrush x:Key="Terminal.CyanBrush" Color="#FF0DCDCD" />
+    <SolidColorBrush x:Key="Terminal.MagentaBrush" Color="#FFCB1ED1" />
 
     <!-- MD3 排版：Title→HeadlineSmall / Subtitle→TitleMedium / BodyStrong·Body→BodyMedium / Caption→BodySmall -->
     <Style

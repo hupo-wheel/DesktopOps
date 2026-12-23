@@ -150,6 +150,28 @@ public sealed class BundledFontProvisionerTests : IDisposable
     }
 
     [Fact]
+    public void KnownFonts_Include_Full_NerdFont_Family_And_FangXinShu()
+    {
+        var nerd = BundledFontProvisioner.KnownFonts
+            .Where(font => font.FileName.StartsWith("JetBrainsMonoNerdFont-", StringComparison.Ordinal))
+            .ToList();
+        nerd.Should().HaveCount(16);
+        nerd.Select(font => font.FileName).Should().Contain(
+        [
+            "JetBrainsMonoNerdFont-Thin.ttf",
+            "JetBrainsMonoNerdFont-ExtraLight.ttf",
+            "JetBrainsMonoNerdFont-Light.ttf",
+            "JetBrainsMonoNerdFont-Regular.ttf",
+            "JetBrainsMonoNerdFont-Medium.ttf",
+            "JetBrainsMonoNerdFont-SemiBold.ttf",
+            "JetBrainsMonoNerdFont-Bold.ttf",
+            "JetBrainsMonoNerdFont-ExtraBold.ttf"
+        ]);
+        BundledFontProvisioner.KnownFonts.Select(font => font.FileName)
+            .Should().Contain("ARFangXinShuH7GBK-HV.ttf");
+    }
+
+    [Fact]
     public void Real_App_Assets_Match_KnownFonts()
     {
         string? assetsDirectory = null;

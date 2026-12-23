@@ -1,0 +1,33 @@
+<UserControl
+    x:Class="DesktopOps.App.Controls.GnomeProgressBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- GNOME/libadwaita 风格进度条：细圆角胶囊轨道 + 主题强调色填充 -->
+    <Border
+        x:Name="Root"
+        Height="8"
+        Background="{ThemeResource ProgressBarBackground}"
+        CornerRadius="4"
+        SizeChanged="OnRootSizeChanged">
+        <Grid>
+            <Border
+                x:Name="Fill"
+                Width="0"
+                HorizontalAlignment="Left"
+                Background="{ThemeResource ProgressBarForeground}"
+                CornerRadius="4" />
+            <Border
+                x:Name="Indeterminate"
+                Width="96"
+                HorizontalAlignment="Left"
+                Background="{ThemeResource ProgressBarForeground}"
+                CornerRadius="4"
+                Opacity="0.9"
+                Visibility="Collapsed">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="IndeterminateTransform" />
+                </Border.RenderTransform>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

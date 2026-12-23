@@ -93,4 +93,23 @@
     <x:String x:Key="Review.DeployChainFailed">生成部署计划失败：{Message}</x:String>
     <x:String x:Key="Review.DeployChainPath">计划文件：{Path}</x:String>
 
+    <!-- 统一确认页（新手第 4 步与专家第 6 步共用） -->
+    <x:String x:Key="Review.Confirm.Title">确认与开始</x:String>
+    <x:String x:Key="Review.Confirm.Description">核对安装内容与准备工作检查，确认无误后点击“开始执行”：将跳转到执行中心并自动准备安装环境与部署计划；写入 PE 引导前还会再请你确认一次。</x:String>
+    <x:String x:Key="Review.Confirm.SummaryCard">确认要安装的内容</x:String>
+    <x:String x:Key="Review.Confirm.KeepOthers">除了上面标出的“将清空”的分区外，其他磁盘和分区不会被改动。</x:String>
+    <x:String x:Key="Review.Confirm.CarrierKind">安装环境来源</x:String>
+    <x:String x:Key="Review.Confirm.CarrierPath">自动安装环境（FirPE 来源：解压目录或 ISO 文件）</x:String>
+    <x:String x:Key="Review.Confirm.PreflightCard">准备工作检查</x:String>
+    <x:String x:Key="Review.Confirm.Recheck">重新检查</x:String>
+    <x:String x:Key="Review.Confirm.PreflightPending">正在检查准备工作…</x:String>
+    <x:String x:Key="Review.Confirm.PreflightSummary">共 {Total} 项：{Pass} 项通过，{Warn} 项注意，{Fail} 项需处理。</x:String>
+    <x:String x:Key="Review.Confirm.OutputCard">配置包与部署计划</x:String>
+    <x:String x:Key="Review.Confirm.StartCard">开始执行</x:String>
+    <x:String x:Key="Review.Confirm.StartHint">“开始执行”会跳转到执行中心并自动准备安装环境（生成安装文件与 PE 引导载荷），不会立刻重启；写入引导前会再次确认，重启由你点击“立即重启开始安装”决定。</x:String>
+    <x:String x:Key="Review.Confirm.StartButton">开始执行</x:String>
+    <x:String x:Key="Review.Confirm.BackNovice">上一步：用户名设置</x:String>
+    <x:String x:Key="Review.Confirm.NotReady">预检尚未通过，请先处理“需处理”项后再开始执行：{Message}</x:String>
+    <x:String x:Key="Review.Confirm.NavFailed">无法跳转到执行中心，请从左侧导航“执行中心”进入。</x:String>
+
 </ResourceDictionary>

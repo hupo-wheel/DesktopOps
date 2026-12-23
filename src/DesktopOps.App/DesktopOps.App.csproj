@@ -48,6 +48,11 @@
              Link="manifests\immunity\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <!-- PE 载体清单与钩子资产（firpe.yaml、assets\onBootFinished.cmd），闭环部署执行时必需。 -->
+    <Content Include="..\..\manifests\pe\**\*"
+             Link="manifests\pe\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\assets\oem\**\*"
              Link="assets\oem\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
