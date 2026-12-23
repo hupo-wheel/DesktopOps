@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using DesktopOps.App.ViewModels;
 using Microsoft.UI;
@@ -269,17 +270,114 @@ public sealed partial class OptimizeGroupCard : UserControl
 
     private static void OnItemsSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is OptimizeGroupCard card && card._isLoaded && card.IsExpanded && !card.HasSections)
+        if (d is not OptimizeGroupCard card)
         {
-            card.ItemsHost.ItemsSource = card.ItemsSource;
+            return;
+        }
+
+        if (card._isLoaded)
+        {
+            card.ObserveCollection(e.NewValue as INotifyCollectionChanged, isSections: false);
+            if (card.IsExpanded && !card.HasSections)
+            {
+                card.ItemsHost.ItemsSource = card.ItemsSource;
+            }
         }
     }
 
     private static void OnSectionsSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is OptimizeGroupCard card && card._isLoaded && card.IsExpanded)
+        if (d is not OptimizeGroupCard card)
         {
-            card.ApplyExpandedState(animate: false);
+            return;
+        }
+
+        if (card._isLoaded)
+        {
+            card.ObserveCollection(e.NewValue as INotifyCollectionChanged, isSections: true);
+            if (card.IsExpanded)
+            {
+                card.ApplyExpandedState(animate: false);
+            }
+        }
+    }
+
+    private INotifyCollectionChanged? _observedItems;
+    private INotifyCollectionChanged? _observedSections;
+
+    private void ObserveCollection(INotifyCollectionChanged? newValue, bool isSections)
+    {
+        if (isSections)
+        {
+            if (ReferenceEquals(_observedSections, newValue))
+            {
+                return;
+            }
+
+            if (_observedSections is not null)
+            {
+                _observedSections.CollectionChanged -= OnObservedCollectionChanged;
+            }
+
+            _observedSections = newValue;
+            if (_observedSections is not null)
+            {
+                _observedSections.CollectionChanged += OnObservedCollectionChanged;
+            }
+        }
+        else
+        {
+            if (ReferenceEquals(_observedItems, newValue))
+            {
+                return;
+            }
+
+            if (_observedItems is not null)
+            {
+                _observedItems.CollectionChanged -= OnObservedCollectionChanged;
+            }
+
+            _observedItems = newValue;
+            if (_observedItems is not null)
+            {
+                _observedItems.CollectionChanged += OnObservedCollectionChanged;
+            }
+        }
+    }
+
+    private void AttachObservedCollections()
+    {
+        if (ItemsSource is INotifyCollectionChanged items)
+        {
+            ObserveCollection(items, isSections: false);
+        }
+
+        if (SectionsSource is INotifyCollectionChanged sections)
+        {
+            ObserveCollection(sections, isSections: true);
+        }
+    }
+
+    private void DetachObservedCollections()
+    {
+        if (_observedItems is not null)
+        {
+            _observedItems.CollectionChanged -= OnObservedCollectionChanged;
+            _observedItems = null;
+        }
+
+        if (_observedSections is not null)
+        {
+            _observedSections.CollectionChanged -= OnObservedCollectionChanged;
+            _observedSections = null;
+        }
+    }
+
+    private void OnObservedCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_isLoaded)
+        {
+            ApplyExpandedState(animate: false);
         }
     }
 
@@ -304,6 +402,7 @@ public sealed partial class OptimizeGroupCard : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = true;
+        AttachObservedCollections();
         HeaderTemplateHost.Content = Header;
         ApplyHeaderTemplate();
         ApplyItemTemplate();
@@ -317,6 +416,7 @@ public sealed partial class OptimizeGroupCard : UserControl
     {
         _chevronStoryboard?.Stop();
         _fadeStoryboard?.Stop();
+        DetachObservedCollections();
         _isLoaded = false;
     }
 

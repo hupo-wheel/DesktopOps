@@ -1057,13 +1057,16 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             _session.Optimization.ImmunityEnabled = immunity.IsChecked;
         }
 
-        var summarySelection = selection ?? new DebloatSelection(
-            false,
-            [],
-            optimizeItems.Any(item => item.IsChecked),
-            SelectedGroupKeys(optimizeItems),
-            defenderItems.Any(item => item.IsChecked),
-            SelectedGroupKeys(defenderItems));
+        // 探测完成前（探测中/失败）AppX 条目尚未列出或不可用，汇总不统计任何 AppX 移除数。
+        var summarySelection = selection is not null && _probeState == AppxProbeState.Completed
+            ? selection
+            : new DebloatSelection(
+                false,
+                [],
+                optimizeItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(optimizeItems),
+                defenderItems.Any(item => item.IsChecked),
+                SelectedGroupKeys(defenderItems));
         UpdateSummary(summarySelection, catalogSelection);
     }
 
