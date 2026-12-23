@@ -211,16 +211,44 @@
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminateDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
+            <!-- MD3 单选：未选 Outline 圆环 + 状态层，选中 Primary 实心 + OnPrimary 圆点 -->
+            <SolidColorBrush x:Key="RadioButtonForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonBackground" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="{ThemeResource Md3.Color.Outline}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokeDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFill" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokeDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
             <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillDisabled" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStroke" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokePointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokePressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokeDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+
 
             <!-- MD3 开关：仅覆盖 Brush 类型键；悬浮/按下等 Color 类型键沿用系统中性色，避免动画类型不匹配 -->
             <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{ThemeResource Md3.Color.Primary}" />
@@ -513,16 +541,44 @@
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundIndeterminateDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
 
+            <!-- MD3 单选：未选 Outline 圆环 + 状态层，选中 Primary 实心 + OnPrimary 圆点 -->
+            <SolidColorBrush x:Key="RadioButtonForeground" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundPointerOver" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundPressed" Color="{ThemeResource Md3.Color.OnSurface}" />
+            <SolidColorBrush x:Key="RadioButtonForegroundDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonBackground" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBackgroundDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrush" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushPointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushPressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonBorderBrushDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStroke" Color="{ThemeResource Md3.Color.Outline}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePointerOver" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokePressed" Color="{ThemeResource Md3.Color.OnSurfaceVariant}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseStrokeDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFill" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseFillDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStroke" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokePressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedStrokeDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabled}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFill" Color="{ThemeResource Md3.Color.Primary}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" Color="{ThemeResource Md3.Color.PrimaryHover}" />
             <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillPressed" Color="{ThemeResource Md3.Color.PrimaryPressed}" />
+            <SolidColorBrush x:Key="RadioButtonOuterEllipseCheckedFillDisabled" Color="{ThemeResource Md3.Color.OnSurfaceDisabledContainer}" />
             <SolidColorBrush x:Key="RadioButtonCheckGlyphFill" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPointerOver" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillPressed" Color="{ThemeResource Md3.Color.OnPrimary}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphFillDisabled" Color="{ThemeResource Md3.Color.OnPrimaryDisabled}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStroke" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokePointerOver" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokePressed" Color="{ThemeResource Md3.Color.Transparent}" />
+            <SolidColorBrush x:Key="RadioButtonCheckGlyphStrokeDisabled" Color="{ThemeResource Md3.Color.Transparent}" />
+
 
             <!-- MD3 开关：仅覆盖 Brush 类型键；悬浮/按下等 Color 类型键沿用系统中性色，避免动画类型不匹配 -->
             <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{ThemeResource Md3.Color.Primary}" />
