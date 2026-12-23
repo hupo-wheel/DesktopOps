@@ -16,7 +16,7 @@
 4. **先出计划（dry-run）**：真正动手前，先生成一份“部署计划”给你审核，只写计划文件，不动磁盘。
 5. **进 PE 安装**：通过定制的 WinPE 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活，避免手滑。
 6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，全部由清单驱动，可以反复执行，每项都有回滚说明。
-7. **PE 定制**：用你自己合法获取的 FirPE 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
+7. **PE 定制**：用你自己合法获取的 [FirPE](https://github.com/FirPE-Team) 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
 8. **优化目录工具**：导入和检查 Dism++ 的优化数据（`optimize` 命令族）。
 
 （有些词看不懂没关系，接着往下看“怎么用”就行；想了解细节再回来翻。）
@@ -28,7 +28,7 @@
 | 下载这个 | 适合谁 | 说明 |
 |---|---|---|
 | `DesktopOps-Setup-win-x64.exe` | 大多数人 | **安装版**：按提示下一步，装到 `Program Files\DesktopOps`，开始菜单和桌面都会有图标，也带正常的卸载入口 |
-| `DesktopOps-Portable-win-x64.zip` | 不想安装的人 | **便携版**：解压到一个文件夹，双击里面的 `DesktopOps.App.exe` 就能用，不写安装项 |
+| `DesktopOps-Portable-win-x64.zip` | 不想安装的人 | **便携版**：解压到一个文件夹，双击其中的主启动程序 `DesktopOps.App.exe`（解压出的 `DesktopOps-Portable-win-x64` 文件夹根目录）就能用，不写安装项 |
 
 **用之前请确认：**
 
@@ -53,9 +53,11 @@
 - 密码、域凭据用 Windows DPAPI 加密存在本机，日志和报告会自动脱敏。
 - 主程序启动就要求管理员权限（写死在程序清单里了）。
 
-## 关于 FirPE（本工具以 FirPE 作为 hook 来安装系统）
+## 关于 [FirPE](https://github.com/FirPE-Team)（本工具以 FirPE 作为 hook 来安装系统）
 
-先说明白：这个工具的“PE 安装”不是自己写了一套 PE，而是**借用 FirPE 作为 hook（挂钩）来完成系统安装**——就像共鸣需要合适的媒介一样，只是搭了个顺风车。
+FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://firpe.cn/>）。
+
+先说明白：这个工具的“PE 安装”不是自己写了一套 PE，而是**借用 [FirPE](https://github.com/FirPE-Team) 作为 hook（挂钩）来完成系统安装**——就像共鸣需要合适的媒介一样，只是搭了个顺风车。
 
 大致流程：
 
@@ -67,7 +69,7 @@
 ## 关于 PE 和第三方合规（这条要认真看！）
 
 1. **PE 镜像、Windows 镜像要你自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
-2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
+2. 定制实现只是适配了 [FirPE](https://github.com/FirPE-Team) 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
 3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自己遵守 FirPE 的授权条款（LPL 2.0）以及其中各个第三方组件各自的许可。
 4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MPL 2.0 许可提供。
 
