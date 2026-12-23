@@ -349,6 +349,9 @@
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackground" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackgroundPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseBackgroundPointerOver" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseBackgroundPressed" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseForeground" Color="{ThemeResource Md3.Color.OnError}" />
         </ResourceDictionary>
 
         <!-- 深色词典与浅色词典映射相同：具体色值由 Md3.Color.* 各自的亮/暗词典决定 -->
@@ -693,6 +696,9 @@
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackground" Color="{ThemeResource Md3.Color.Transparent}" />
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackgroundPointerOver" Color="{ThemeResource Md3.Color.OnSurfaceHover}" />
             <SolidColorBrush x:Key="Gnome.SubtleButtonBackgroundPressed" Color="{ThemeResource Md3.Color.OnSurfacePressed}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseBackgroundPointerOver" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseBackgroundPressed" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.CaptionCloseForeground" Color="{ThemeResource Md3.Color.OnError}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -908,6 +914,64 @@
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- MD3 标题栏按钮：36×32 胶囊状态层，关闭按钮悬浮/按下以 Error 容器强调 -->
+    <Style
+        x:Key="Gnome.CaptionButtonStyle"
+        BasedOn="{StaticResource Gnome.IconButtonStyle}"
+        TargetType="Button">
+        <Setter Property="Width" Value="36" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource Md3.Shape.Full}" />
+    </Style>
+    <ControlTemplate x:Key="Gnome.CaptionCloseButtonTemplate" TargetType="Button">
+        <ContentPresenter
+            x:Name="ContentPresenter"
+            Padding="{TemplateBinding Padding}"
+            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+            AutomationProperties.AccessibilityView="Raw"
+            Background="{TemplateBinding Background}"
+            BorderThickness="0"
+            Content="{TemplateBinding Content}"
+            ContentTemplate="{TemplateBinding ContentTemplate}"
+            CornerRadius="{TemplateBinding CornerRadius}"
+            Foreground="{TemplateBinding Foreground}">
+            <ContentPresenter.BackgroundTransition>
+                <BrushTransition Duration="0:0:0.083" />
+            </ContentPresenter.BackgroundTransition>
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Background" Value="{ThemeResource Gnome.CaptionCloseBackgroundPointerOver}" />
+                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource Gnome.CaptionCloseForeground}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Background" Value="{ThemeResource Gnome.CaptionCloseBackgroundPressed}" />
+                            <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource Gnome.CaptionCloseForeground}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Opacity" Value="0.38" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </ContentPresenter>
+    </ControlTemplate>
+    <Style
+        x:Key="Gnome.CaptionCloseButtonStyle"
+        BasedOn="{StaticResource Gnome.CaptionButtonStyle}"
+        TargetType="Button">
+        <Setter Property="Template" Value="{StaticResource Gnome.CaptionCloseButtonTemplate}" />
     </Style>
 
     <!-- MD3 Elevated 卡片：SurfaceContainerLow + OutlineVariant 细边 + Large 圆角 -->

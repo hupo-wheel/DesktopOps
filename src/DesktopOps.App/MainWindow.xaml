@@ -11,6 +11,7 @@
         <!-- 自绘 HeaderBar：空白区域作为窗口拖拽区 -->
         <Border x:Name="DragRegion" Grid.Row="0" Background="Transparent">
             <StackPanel
+                x:Name="HeaderTitle"
                 Margin="18,0,0,0"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
@@ -20,6 +21,7 @@
                     Foreground="{ThemeResource AccentFillColorDefaultBrush}"
                     Glyph="&#xE7F4;" />
                 <TextBlock
+                    x:Name="HeaderTitleText"
                     VerticalAlignment="Center"
                     FontSize="14"
                     FontWeight="SemiBold"
@@ -27,9 +29,46 @@
             </StackPanel>
         </Border>
 
+        <!-- MD3 胶囊标题栏按钮：最小化 / 最大化（还原） / 关闭 -->
+        <StackPanel
+            Grid.Row="0"
+            Margin="0,0,8,0"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Center"
+            Orientation="Horizontal"
+            Spacing="2">
+            <Button
+                x:Name="MinimizeButton"
+                AutomationProperties.Name="最小化"
+                Click="OnMinimizeClick"
+                Style="{StaticResource Gnome.CaptionButtonStyle}"
+                ToolTipService.ToolTip="最小化">
+                <FontIcon FontSize="10" Glyph="&#xE921;" />
+            </Button>
+            <Button
+                x:Name="MaximizeButton"
+                AutomationProperties.Name="最大化"
+                Click="OnMaximizeClick"
+                Style="{StaticResource Gnome.CaptionButtonStyle}"
+                ToolTipService.ToolTip="最大化">
+                <FontIcon
+                    x:Name="MaximizeGlyph"
+                    FontSize="10"
+                    Glyph="&#xE922;" />
+            </Button>
+            <Button
+                x:Name="CloseButton"
+                AutomationProperties.Name="关闭"
+                Click="OnCloseClick"
+                Style="{StaticResource Gnome.CaptionCloseButtonStyle}"
+                ToolTipService.ToolTip="关闭">
+                <FontIcon FontSize="10" Glyph="&#xE8BB;" />
+            </Button>
+        </StackPanel>
+
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="230" />
+                <ColumnDefinition x:Name="SidebarColumn" Width="230" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -45,7 +84,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <StackPanel Margin="10,12" Spacing="3">
+                    <StackPanel x:Name="NavPanel" Margin="10,12" Spacing="3">
                         <Button
                             x:Name="NavExecution"
                             AutomationProperties.Name="执行"
@@ -54,7 +93,7 @@
                             Tag="execution">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE768;" />
-                                <TextBlock Text="执行" />
+                                <TextBlock x:Name="NavExecutionText" Text="执行" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -65,7 +104,7 @@
                             Tag="wizard">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE8F1;" />
-                                <TextBlock Text="部署向导" />
+                                <TextBlock x:Name="NavWizardText" Text="部署向导" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -76,7 +115,7 @@
                             Tag="deploycenter">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE8B7;" />
-                                <TextBlock Text="执行中心" />
+                                <TextBlock x:Name="NavDeployCenterText" Text="执行中心" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -87,7 +126,7 @@
                             Tag="logs">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE8A5;" />
-                                <TextBlock Text="日志" />
+                                <TextBlock x:Name="NavLogsText" Text="日志" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -98,7 +137,7 @@
                             Tag="appearance">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE790;" />
-                                <TextBlock Text="外观" />
+                                <TextBlock x:Name="NavAppearanceText" Text="外观" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -114,13 +153,7 @@
             <Frame
                 x:Name="ContentFrame"
                 Grid.Column="1"
-                IsNavigationStackEnabled="False">
-                <Frame.ContentTransitions>
-                    <TransitionCollection>
-                        <NavigationThemeTransition />
-                    </TransitionCollection>
-                </Frame.ContentTransitions>
-            </Frame>
+                IsNavigationStackEnabled="False" />
         </Grid>
     </Grid>
 </Window>
