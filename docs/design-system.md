@@ -81,7 +81,7 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 
 定位：**GNOME 骨架 × MD3 调色**。窗口装饰、控件形态、键盘约定按 GNOME HIG；颜色仍全部来自 MD3 调色板（`Md3.Color.*` 与 `Md3BrushAliases` 不新增键，调色层零漂移）。
 
-- **HeaderBar（S1）**：48px 三段式——左侧栏折叠按钮；中居中标题（`IsHitTestVisible=false`，不挡拖拽）；右主菜单（`快捷键 Ctrl+?` / `外观 Ctrl+,` / `关于`）+ 32×32 圆形扁平窗控（关闭悬停以 `Error` 圆强调）。拖拽区仍由底层 `DragRegion` 承担。
+- **HeaderBar（S1）**：48px 三段式——左侧栏折叠按钮；中居中标题（`IsHitTestVisible=false`，不挡拖拽）；右主菜单（`快捷键 Ctrl+?` / `外观 Ctrl+,` / `关于`）+ 32×32 圆形扁平窗控（关闭悬停以 `Error` 圆强调）。拖拽区仍由底层 `DragRegion` 承担；系统窗控经 `OverlappedPresenter.SetBorderAndTitleBar(true, false)` 隐藏，避免与自绘窗控重叠（双击标题区最大化/还原、拖动与自绘窗控点击均由真实鼠标验证）。
 - **形态（S2）**：新增 `Gnome.Shape.Control(8)` / `Gnome.Shape.Card(12)`；按钮、输入框、下拉、侧栏项、切换器统一 8px 圆角矩形，卡片 12px；图标按钮与窗控保留圆形。单视图至多一个主行动（确认页「生成」、镜像源页「获取并校验」降级为描边）；「高级设置」切换芯片纯文字，遵循图标/文字二选一。
 - **快捷键（S3）**：`Ctrl+1..5` 切页、`F9` 折叠/展开侧栏、`Ctrl+,` 外观、`F10` 主菜单、`Ctrl+?` 快捷键总览对话框（分组：导航/窗口/视图，`Controls/ShortcutsDialog.xaml`，文案 `Strings/ShortcutStrings.xaml`）、`Ctrl+Q` 退出、`Ctrl+W` 关闭窗口。说明：当前无全局作业运行态，`Ctrl+Q/W` 与点击关闭按钮等价，直接关闭；`Alt+F4` 由 Windows 处理。
 - **刻意取舍**：破坏性操作（格式化/写引导/DISM 变更）保留二次确认，不采用 HIG 的“可撤销优先”，依据产品安全底线。

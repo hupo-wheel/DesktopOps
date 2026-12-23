@@ -79,6 +79,8 @@ public sealed partial class MainWindow : Window
             _presenter = presenter;
             presenter.PreferredMinimumWidth = 760;
             presenter.PreferredMinimumHeight = 560;
+            // 隐藏系统窗控，避免与自绘 HeaderBar 的圆形窗控重叠。
+            presenter.SetBorderAndTitleBar(true, false);
         }
 
         AppWindow.Changed += OnAppWindowChanged;
