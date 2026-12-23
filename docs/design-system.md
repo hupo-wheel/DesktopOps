@@ -1,0 +1,60 @@
+# 界面设计系统（GNOME × Material 3 融合）
+
+本文档记录 DesktopOps Assistant 的界面设计决策与实现约束。界面 100% 使用 WinUI 3（Windows App SDK 2.7.0）实现，"GNOME 观感"由 WinUI 3 自身的资源字典、模板与动效能力组合而成，不引入任何额外 UI 框架。
+
+## 1. 分层裁决
+
+| 维度 | 归属 | 落地方式 |
+|---|---|---|
+| 外壳与骨架 | GNOME / libadwaita | 自绘 HeaderBar、左侧导航侧栏、页面最大宽度居中、步骤分段切换器（AdwViewSwitcher 式） |
+| 布局与文案 | GNOME | 留白节奏、卡片分组、直白文案、键盘可达 |
+| 色彩与质感 | Material 3 | 由种子色生成的 tonal 角色（Primary / Surface / Container 系列）、胶囊按钮、填充式文本字段、MD3 圆角（12 / 16 / Full） |
+| 动效 | GNOME | 页面交叉淡化（160–180ms，CubicEase EaseOut）、分段渐隐圆环加载动画、无涟漪、无共享轴转场 |
+
+原则：两者冲突时，**行为与节奏按 GNOME，颜色与层次按 MD3**；不追求像素级复刻任何一方。
+
+## 2. 资源体系
+
+```text
+Design/Tokens/Md3ColorTokens.xaml   运行时可变的 Md3.Color.*（默认值 = 默认蓝种子生成）
+Design/Tokens/Md3ShapeTokens.xaml   圆角：ExtraSmall / Small / Medium / Large / Full
+Design/Tokens/Md3TypographyTokens.xaml
+Design/Tokens/Md3SpacingTokens.xaml
+Themes/GnomeTheme.xaml              Light / Dark 两份词典（键集合必须完全一致）
+Themes/Step8OptimizeStyles.xaml     优化步骤专用样式
+Strings/*.xaml                      用户可见中文文案（CS 代码中不写中文界面文案）
+```
+
+- `GnomeTheme.xaml` 的 `Light` / `Dark` 词典通过 `ThemeResource Md3.Color.*` 做语义映射：覆盖 WinUI 2.7.0 `generic.xaml` 的 Fluent 资源键（`TextFillColor*`、`ControlFillColor*`、`SubtleFillColor*`、`AccentFillColor*`、`ProgressBar*`、`InfoBar*`、`ListViewItem*`、弹层 `ContentDialog*` / `Flyout*` / `MenuFlyout*` / `ToolTip*` / `AutoSuggestBox*` 等），并定义 `Gnome.*` 自有键（窗口、侧栏、卡片、状态层按钮、标题栏关闭按钮）。
+- 覆盖 Fluent 资源键时必须核对 `generic.xaml` 中的**类型**：模板的 `ColorAnimation` 目标要求 `Color` 型键，覆盖为 `SolidColorBrush` 会运行时报错；只有 `Brush` 型键才可覆盖为画刷。
+- 视图层（`Views/`、`Controls/`、`MainWindow.xaml`）禁止出现 `#RRGGBB` 颜色字面量，颜色一律引用主题资源。
+
+## 3. 动态取色
+
+1. **壁纸取色（默认）**：`DesktopWallpaperSampler` 读取当前壁纸（`HKCU\Control Panel\Desktop\WallPaper`，回退 `TranscodedWallpaper`），缩放到 ≤64×64 解码为像素；`WallpaperSeedExtractor` 在 HCT 空间过滤过低彩度 / 过暗 / 过亮的像素，按 `彩度 × 明度权重`（明度 60 附近权重最高，下限 0.35）选出种子色。
+2. **回退链**：壁纸种子 → 系统强调色（`UISettings`）→ 默认蓝 `0xFF00639B`。用户可在「外观」页改为"系统强调色"或"自定义种子"（6 位十六进制，强制不透明）。
+3. **运行时刷新**：`ThemeService` 生成 `Md3Scheme.FromSeed(seed, isDark)` → `Md3Tokens.Build` 写入 `Md3.Color.*` 资源；窗口激活时按壁纸文件指纹（`LastWriteTicks ^ (Length << 17)`）判断是否需要重新采样；系统强调色变化与外观设置变化即时重算。
+
+## 4. 控件与动效规范
+
+- **按钮**：全胶囊（`Md3.Shape.Full`）；Accent（填充主色）、Outlined、Text（透明 + 状态层）、Icon（32×32 圆形状态层）。状态层：悬浮 8%（`OnSurfaceHover`）、按下 12%（`OnSurfacePressed`）、禁用 38% 不透明度。自定义背景按钮使用 `Gnome.SubtleButtonTemplate`，避免 Fluent 模板硬编码全局状态键。
+- **输入**：TextBox / PasswordBox / ComboBox 填充式，底部指示线常态 1px、聚焦 2px 主色；圆角 ExtraSmall。
+- **选择**：CheckBox / RadioButton 选中态主色；ToggleSwitch 主色轨道；ListView 行圆角 12，选中态 SecondaryContainer。
+- **浮层**：对话框 / Flyout / MenuFlyout / ToolTip / AutoSuggestBox 下拉统一 SurfaceContainerHigh 容器 + OutlineVariant 细描边，圆角 12（`OverlayCornerRadius`）。
+- **反馈**：InfoBar 语义色（Primary / Success / Warning / Error 容器）；进度条为 `GnomeProgressBar`（8px 胶囊，不确定态滑动胶囊）；加载指示器为 `GnomeSpinner`（12 段渐隐圆环，1s 匀速旋转），替代全部 Fluent `ProgressRing`。
+- **页面转场**：主框架与向导子框架均为内容淡入（主框架 180ms，向导 160ms，CubicEase EaseOut），不使用 Fluent 的 `NavigationThemeTransition`。
+- **外壳**：自绘 48px HeaderBar + 窗口拖拽区；右侧最小化 / 最大化（还原）/ 关闭为 36×32 胶囊状态层按钮，关闭按钮悬浮/按下为 Error 底 + OnError 图标。窗口最小 900×620；宽度小于 900 时侧栏收窄为 64px 图标栏。侧栏快捷键 `Ctrl+1..5`（执行 / 部署向导 / 执行中心 / 日志 / 外观）。
+- **字体**：全局 `Gnome.DisplayFont`（JetBrains Mono NF + 文鼎方新书 + Segoe UI 回退）；终端 `Gnome.TerminalFont`；图标使用系统 `SymbolThemeFontFamily`。
+- **焦点环**：`FocusVisualPrimaryBrush` = 主色，`FocusVisualSecondaryBrush` = Surface。
+
+## 5. 可访问性
+
+- 导航按钮、标题栏按钮、关键列表均设置 `AutomationProperties.Name`（标题栏最大化/还原随状态更新），导航项提供 `AutomationProperties.AcceleratorKey`。
+- 文本对比由 MD3 tonal 角色保证（On* 配对）；禁用态用 38% 不透明度而非低对比灰。
+
+## 6. 守卫测试
+
+`tests/DesktopOps.Core.Tests` 固化以下约束：
+
+- `Ui/ThemeGuardTests`：App 全部 XAML 的 `StaticResource` / `ThemeResource` 引用必须在项目或 WinUI `generic.xaml` 中可解析；`GnomeTheme.xaml` 的 Light / Dark 词典键集合一致；视图/控件 XAML 不含硬编码色值。
+- `Design/MaterialColor/WallpaperSeedExtractorTests`、`Md3AppearanceResolverTests`、`Md3SchemeTests`、`Md3TokensTests`、`HctEngineTests`：取色、回退链与调色板生成。

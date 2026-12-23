@@ -102,6 +102,8 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 | 清单 | YAML（YamlDotNet 16.3.0），策略、软件、驱动、OEM 等全部由 `manifests/` 驱动 |
 | 测试 | xUnit 2.9.3 + FluentAssertions 7.2.0 + Moq 4.18.4 |
 
+界面风格为 GNOME 骨架 × Material 3 色彩（壁纸取色 + 系统强调色回退，独立「外观」页可切换明暗与取色来源），全部用 WinUI 3 原生资源字典与模板实现；设计裁决、资源体系、动效规范与守卫测试见 [docs/design-system.md](docs/design-system.md)。
+
 ### 仓库结构
 
 ```text
@@ -116,6 +118,7 @@ manifests/                  全部清单（p4b、p4c、p5、oem、optimize…）
 scripts/                    bootstrap、打包、测试报告、凭据登记
 tests/                      单元与集成测试
 docs/testing/               测试报告与证据
+docs/design-system.md       界面设计系统（GNOME × MD3）
 ```
 
 ## 许可证
