@@ -9,16 +9,21 @@ namespace DesktopOps.Infrastructure.Deployment;
 /// <param name="ImageDir">已应用映像目录（如 W:\）。</param>
 /// <param name="Format">映像格式。</param>
 /// <param name="SourceAvailable">sources\sxs 是否存在。</param>
+/// <param name="ImageBuild">目标映像内部版本号（无法读取时为 null）。</param>
 public sealed record FeatureRequest(
     string FeatureName,
     string MediaRoot,
     string ImageDir,
     ImageFileFormat Format,
-    bool SourceAvailable);
+    bool SourceAvailable,
+    int? ImageBuild = null);
 
 /// <summary>feature 执行器：esd 跳过离线挂载、缺源跳过、严禁联网。</summary>
 public static class FeatureExecutor
 {
+    /// <summary>Windows 11 26H1（Build 28000）起 .NET Framework 3.5 不再是 Windows 组件，无法离线启用。</summary>
+    public const int NetFx3StandaloneOnlyBuild = 28000;
+
     /// <summary>步骤编号。</summary>
     public const string StepId = "D11.feature";
 
@@ -75,6 +80,20 @@ public static class FeatureExecutor
                 StageStepOutcome.Skipped,
                 null,
                 "跳过-缺源：sources\\sxs 不存在；进入人工待办（严禁联网下载），不阻断部署。"));
+        }
+
+        if (string.Equals(request.FeatureName, "NetFx3", StringComparison.OrdinalIgnoreCase)
+            && request.ImageBuild >= NetFx3StandaloneOnlyBuild)
+        {
+            return Task.FromResult(new StageStepResult(
+                StepId,
+                "离线启用 " + request.FeatureName,
+                "（跳过）",
+                StageStepOutcome.Skipped,
+                null,
+                "跳过-目标映像为 Windows 11 26H1（Build " + request.ImageBuild
+                + "）及以上：.NET Framework 3.5 已不再是 Windows 可选组件，仅提供独立安装程序且不支持离线启用；"
+                + "如需该运行时请进入系统后使用对应版本的独立安装包，不阻断部署。"));
         }
 
         return StageRunner.RunAsync(

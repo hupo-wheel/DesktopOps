@@ -109,13 +109,14 @@ public sealed class UnattendBuilderTests
     }
 
     [Fact]
-    public void Password_Is_Base64_Utf16_With_PlainText_False()
+    public void Password_Is_Base64_Utf16_With_Password_Suffix_And_PlainText_False()
     {
         var passwordElement = Build(CreateBaseline()).Descendants(Ns + "LocalAccount").Single()
             .Element(Ns + "Password")!;
 
-        passwordElement.Element(Ns + "Value")!.Value
-            .Should().Be(Convert.ToBase64String(Encoding.Unicode.GetBytes("P@ssw0rd!")));
+        var encoded = passwordElement.Element(Ns + "Value")!.Value;
+        encoded.Should().Be(Convert.ToBase64String(Encoding.Unicode.GetBytes("P@ssw0rd!Password")));
+        Encoding.Unicode.GetString(Convert.FromBase64String(encoded)).Should().Be("P@ssw0rd!Password");
         passwordElement.Element(Ns + "PlainText")!.Value.Should().Be("false");
     }
 

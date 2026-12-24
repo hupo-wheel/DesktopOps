@@ -631,19 +631,20 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
-        // D11 feature（NetFx3；esd/缺源跳过，不阻断）
+        // D11 feature（NetFx3；esd/缺源/26H1+ 跳过，不阻断）
         var sxsAvailable = mediaResolved
             && Directory.Exists(ApplyImageExecutor.CombineMedia(mediaRoot, "sources\\sxs"));
+        var imageBuild = mediaResolved ? TryReadMediaOsInfo(mediaRoot, mediaFormat)?.Build : null;
         var featureStep = await FeatureExecutor.RunAsync(
             _runner,
-            new FeatureRequest("NetFx3", mediaDisplay, applyDir, mediaFormat, mediaResolved ? sxsAvailable : true),
+            new FeatureRequest("NetFx3", mediaDisplay, applyDir, mediaFormat, mediaResolved ? sxsAvailable : true, imageBuild),
             options,
             cancellationToken).ConfigureAwait(false);
         if (!mediaResolved)
         {
             featureStep = featureStep with
             {
-                Message = "dry-run 未解析介质：真实执行按 sources\\sxs 存在性决定；esd 记跳过（不阻断）。"
+                Message = "dry-run 未解析介质：真实执行按 sources\\sxs 存在性与目标映像版本决定；esd 记跳过（不阻断）。"
             };
         }
 
@@ -676,11 +677,14 @@ public sealed class DeployStageExecutor
     }
 
     private static bool IsWin7Media(string mediaRoot, ImageFileFormat format)
+        => TryReadMediaOsInfo(mediaRoot, format) is { IsWin7: true };
+
+    private static ImageOsInfo? TryReadMediaOsInfo(string mediaRoot, ImageFileFormat format)
     {
         var relative = format == ImageFileFormat.Esd
             ? MediaLocator.EsdRelativePath
             : MediaLocator.WimRelativePath;
-        return WimOsVersionReader.TryRead(ApplyImageExecutor.CombineMedia(mediaRoot, relative)) is { IsWin7: true };
+        return WimOsVersionReader.TryRead(ApplyImageExecutor.CombineMedia(mediaRoot, relative));
     }
 
     private static void CopyDirectoryRecursive(string source, string destination)
