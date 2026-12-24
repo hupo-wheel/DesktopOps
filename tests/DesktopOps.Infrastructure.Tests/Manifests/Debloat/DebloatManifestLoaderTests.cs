@@ -18,9 +18,13 @@ public sealed class DebloatManifestLoaderTests
             "Microsoft.Windows.Photos",
             "Microsoft.WindowsCalculator",
             "Microsoft.WindowsNotepad",
-            "Microsoft.ScreenSketch");
-        set.AppxSelection.Packages.Should().HaveCount(46);
-        set.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(38);
+            "Microsoft.ScreenSketch",
+            "Microsoft.Paint",
+            "Microsoft.MSPaint",
+            "Microsoft.WindowsTerminal",
+            "Microsoft.WindowsTerminalPreview");
+        set.AppxSelection.Packages.Should().HaveCount(48);
+        set.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(36);
         set.AppxSelection.Packages
             .Where(package => package.Remove == true)
             .Should().OnlyContain(package => !string.IsNullOrWhiteSpace(package.Group));

@@ -1,4 +1,5 @@
 using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 
 namespace DesktopOps.Infrastructure.Pe.Guided;
@@ -336,6 +337,9 @@ public sealed record DeploymentPlanPrepareRequest
 
     /// <summary>真实 unattend XML 全文（可选；缺省不写，PE 侧用内置默认）。</summary>
     public string? UnattendContent { get; init; }
+
+    /// <summary>外置首登脚本（随暂存目录写入 firstlogon\ 子目录，PE 侧在格式化前读入并落盘到目标系统）。</summary>
+    public IReadOnlyList<FirstLogonScriptFile> FirstLogonScripts { get; init; } = [];
 }
 
 /// <summary>主机端 prepare（v2 闭环计划）结果。</summary>

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Pe.Guided;
 using DesktopOps.Infrastructure.Processes;
@@ -159,6 +160,8 @@ public sealed class PeGuidedOrchestratorTests
 
         public StageExecutionOptions? Options { get; private set; }
 
+        public Action<DeployStageRequest>? OnRun { get; set; }
+
         public Task<StageReport> Run(
             DeployStageRequest request,
             StageExecutionOptions options,
@@ -167,6 +170,7 @@ public sealed class PeGuidedOrchestratorTests
             Calls++;
             Request = request;
             Options = options;
+            OnRun?.Invoke(request);
             var report = new StageReport(
                 "deploy",
                 "p4c-stage-deploy-test" + (options.DryRun ? "-dryrun" : "-exec"),
@@ -708,6 +712,121 @@ public sealed class PeGuidedOrchestratorTests
     }
 
     [Fact]
+    public async Task V2_Manual_Plan_Preloads_Unattend_Content_Before_Formatting()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var unattendPath = workspace.CreateFile("unattend.xml", "<unattend>staged</unattend>");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Unattend = new DeploymentUnattend("unattend.xml", null, true)
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture
+            {
+                // 模拟 D08 格式化目标分区：暂存目录里的 unattend.xml 在部署链执行期间被清除。
+                OnRun = _ => File.Delete(unattendPath)
+            };
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+            capture.Request!.UnattendContent.Should().Be("<unattend>staged</unattend>");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Manual_Plan_Preloads_External_FirstLogon_Scripts_Before_Formatting()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            workspace.CreateFile("unattend.xml", "<unattend>staged</unattend>");
+            var scriptPath = workspace.CreateFile(
+                Path.Combine(PeGuidedOrchestrator.FirstLogonScriptsDirectoryName, "desktopops-firstlogon-001.ps1"),
+                "Write-Output 'from-script'");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Unattend = new DeploymentUnattend("unattend.xml", null, true)
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture
+            {
+                OnRun = _ =>
+                {
+                    File.Delete(scriptPath);
+                    File.Delete(Path.Combine(workspace.Root, "unattend.xml"));
+                }
+            };
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            capture.Calls.Should().Be(1);
+            capture.Request!.FirstLogonScripts.Should().ContainSingle()
+                .Which.FileName.Should().Be("desktopops-firstlogon-001.ps1");
+            capture.Request!.FirstLogonScripts.Single().Content.Should().Be("Write-Output 'from-script'");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task V2_Manual_Plan_Missing_Unattend_Source_Is_Blocked_Before_Deploy()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            var plan = DeploymentPlanHasher.WithComputedHash(V2Plan(DeploymentPlanMode.Manual) with
+            {
+                Unattend = new DeploymentUnattend("unattend.xml", null, true)
+            });
+            DeploymentPlanStore.Save(plan, workspace.Root);
+
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("unattend 源文件不存在"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task V2_Tampered_Plan_After_Authorization_Is_Rejected()
     {
         var workspace = new TestWorkspace();
@@ -932,6 +1051,53 @@ public sealed class PeGuidedOrchestratorTests
 
             var json = File.ReadAllText(outcome.PlanFile);
             json.Should().Contain("\"schemaVersion\": 2");
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task PrepareV2_Writes_External_FirstLogon_Scripts()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var source = workspace.CreateDirectory("src-templates");
+            File.WriteAllText(Path.Combine(source, "assign-letters.tpl"), "a");
+            var staging = Path.Combine(workspace.Root, "staging");
+            var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
+            {
+                Base = new PeGuidedPlanInput
+                {
+                    Mode = PeGuidedMode.Manual,
+                    DiskNumber = 0,
+                    WindowsPartitionNumber = 3,
+                    EspPartitionNumber = 1,
+                    WindowsPartitionSizeBytes = 63L * 1024 * 1024 * 1024,
+                    InstallIndex = 2
+                },
+                JobId = "job-scripts",
+                Unattend = new DeploymentUnattend("unattend.xml", null, true)
+            });
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true));
+
+            var outcome = await orchestrator.PrepareDeploymentPlanAsync(new DeploymentPlanPrepareRequest
+            {
+                StagingDirectory = staging,
+                TemplatesRoot = source,
+                Plan = plan,
+                UnattendContent = "<unattend>custom</unattend>",
+                FirstLogonScripts = [new FirstLogonScriptFile("desktopops-firstlogon-001.ps1", "Write-Output '中文'")]
+            });
+
+            outcome.Succeeded.Should().BeTrue();
+            var scriptPath = Path.Combine(staging, PeGuidedOrchestrator.FirstLogonScriptsDirectoryName, "desktopops-firstlogon-001.ps1");
+            File.Exists(scriptPath).Should().BeTrue();
+            File.ReadAllText(scriptPath).Should().Be("Write-Output '中文'");
+            (await File.ReadAllBytesAsync(scriptPath)).Take(3).Should().Equal(0xEF, 0xBB, 0xBF);
         }
         finally
         {

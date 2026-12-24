@@ -62,6 +62,8 @@ public sealed class UnattendValidatorTests
     [InlineData("ops:admin")]
     [InlineData("ops|admin")]
     [InlineData("ops\"admin")]
+    [InlineData("ops%admin")]
+    [InlineData("NONE")]
     public void ValidateAccount_Rejects_Invalid_Characters(string name)
     {
         var account = new AccountConfig { UserName = name };

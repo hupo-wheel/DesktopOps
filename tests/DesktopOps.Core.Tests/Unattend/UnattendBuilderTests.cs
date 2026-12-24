@@ -298,14 +298,69 @@ public sealed class UnattendBuilderTests
     [Fact]
     public void Oversized_FirstLogonCommand_Throws()
     {
-        var commandLine = new string('A', 32001);
+        var commandLine = new string('A', UnattendBuilder.MaxFirstLogonCommandLength + 1);
 
         var act = () => UnattendBuilder.Build(new UnattendBuildInput(
             CreateBaseline(),
             null,
             [new FirstLogonCommandSpec("big", commandLine)]));
 
-        act.Should().Throw<InvalidOperationException>().WithMessage("*32000*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*1024*");
+    }
+
+    [Fact]
+    public void Long_Encoded_FirstLogonCommand_Is_Externalized_To_Script_File()
+    {
+        var script = "$ErrorActionPreference = 'Continue'\nWrite-Output '" + new string('x', 2000) + "'\n";
+        var commandLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "
+            + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+
+        var result = UnattendBuilder.BuildWithScripts(new UnattendBuildInput(
+            CreateBaseline(),
+            null,
+            [new FirstLogonCommandSpec("optimize big", commandLine)]));
+
+        var command = result.Document.Descendants(Ns + "SynchronousCommand").Single();
+        var line = command.Element(Ns + "CommandLine")!.Value;
+        line.Length.Should().BeLessThanOrEqualTo(UnattendBuilder.MaxFirstLogonCommandLength);
+        line.Should().Contain("-File \"");
+        line.Should().Contain(UnattendBuilder.ScriptDirectoryInOs + "\\desktopops-firstlogon-001.ps1");
+        command.Element(Ns + "Description")!.Value.Should().Be("optimize big");
+
+        var file = result.Scripts.Should().ContainSingle().Subject;
+        file.FileName.Should().Be("desktopops-firstlogon-001.ps1");
+        file.Content.Should().Be(script);
+    }
+
+    [Fact]
+    public void Long_External_Script_Keeps_Order_After_Dns_Fallback()
+    {
+        var configuration = CreateBaseline();
+        configuration.Network.IsStaticIpEnabled = true;
+        var script = "Write-Output '" + new string('y', 400) + "'";
+        var commandLine = "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "
+            + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+
+        var result = UnattendBuilder.BuildWithScripts(new UnattendBuildInput(
+            configuration,
+            StaticDnsServers,
+            [new FirstLogonCommandSpec("debloat", commandLine)]));
+
+        var orders = result.Document.Descendants(Ns + "SynchronousCommand")
+            .Select(element => element.Element(Ns + "Order")!.Value)
+            .ToList();
+        orders.Should().Equal("1", "2");
+        result.Scripts.Should().ContainSingle()
+            .Which.FileName.Should().Be("desktopops-firstlogon-002.ps1");
+    }
+
+    [Fact]
+    public void Build_Without_Scripts_Externalization_Still_Works()
+    {
+        var result = UnattendBuilder.BuildWithScripts(new UnattendBuildInput(CreateBaseline(), null));
+
+        result.Scripts.Should().BeEmpty();
+        result.Document.Descendants(Ns + "FirstLogonCommands").Should().BeEmpty();
     }
 
     [Fact]

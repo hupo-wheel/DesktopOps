@@ -36,6 +36,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     private readonly string _deployDirectory;
     private XDocument? _lastDocument;
     private string? _lastFullXml;
+    private IReadOnlyList<FirstLogonScriptFile> _lastScripts = [];
     private DebloatManifestSet? _lastDebloatSet;
     private List<OptimizeCatalog> _lastCatalogs = [];
     private OptimizeCatalogSelection? _lastCatalogSelection;
@@ -268,7 +269,9 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         IReadOnlyList<FirstLogonCommandSpec> catalogCommands;
         IReadOnlyList<FirstLogonCommandSpec> oemCommands;
         IReadOnlyList<FirstLogonCommandSpec> immunityCommands;
+        UnattendBuildResult built;
         XDocument document;
+        _lastScripts = [];
         try
         {
             debloatCommands = BuildDebloatCommands();
@@ -280,8 +283,10 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 catalogCommands,
                 oemCommands,
                 immunityCommands);
-            document = UnattendBuilder.Build(
+            built = UnattendBuilder.BuildWithScripts(
                 new UnattendBuildInput(configuration, servers, firstLogon));
+            document = built.Document;
+            _lastScripts = built.Scripts;
         }
         catch (DebloatManifestException exception)
         {
@@ -327,6 +332,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         _session.LastGeneratedXml = _lastFullXml;
+        _session.LastGeneratedScripts = _lastScripts;
         PreviewText = BuildPreview(document);
         PlanLines.Clear();
         foreach (var item in InjectionPlanBuilder.Build(configuration, servers))
@@ -365,6 +371,19 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             var xmlPath = Path.Combine(directory, "unattend.xml");
             await File.WriteAllTextAsync(xmlPath, _lastFullXml, new UTF8Encoding(false), CancellationToken.None)
                 .ConfigureAwait(true);
+            if (_lastScripts.Count > 0)
+            {
+                var scriptsDirectory = Path.Combine(directory, "scripts");
+                Directory.CreateDirectory(scriptsDirectory);
+                foreach (var script in _lastScripts)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(scriptsDirectory, script.FileName),
+                        script.Content,
+                        new UTF8Encoding(true),
+                        CancellationToken.None).ConfigureAwait(true);
+                }
+            }
             await File.WriteAllTextAsync(
                 Path.Combine(directory, "preview.diff.txt"),
                 string.Join("\r\n", DiffLines),

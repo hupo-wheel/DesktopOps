@@ -31,6 +31,15 @@ public sealed record DesktopOpsPaths(
             Path.Combine(root, "cache", "images"));
     }
 
+    /// <summary>本地离线包收件箱：由用户自行放入官方/授权安装包，不由程序内置或下载。</summary>
+    public string InboxDirectory => Path.Combine(RootDirectory, "inbox");
+
+    /// <summary>软件下载缓存目录（仅存放运行时下载的安装包，不随程序内置）。</summary>
+    public string SoftwareCacheDirectory => Path.Combine(RootDirectory, "cache", "software");
+
+    /// <summary>便携工具解压目录（如 Android Platform-Tools）。</summary>
+    public string SoftwareToolsDirectory => Path.Combine(RootDirectory, "software-tools");
+
     /// <summary>设置文件路径。</summary>
     public string SettingsFilePath => Path.Combine(RootDirectory, "settings.json");
 

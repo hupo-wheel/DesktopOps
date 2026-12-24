@@ -5,6 +5,7 @@ using System.Text.Json;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Drivers;
 using DesktopOps.Infrastructure.Imaging;
@@ -391,7 +392,12 @@ public sealed class PeDeployService
             }
         }
 
-        var unattendContent = _session.LastGeneratedXml;
+        var unattendContent = string.IsNullOrWhiteSpace(_session.LastGeneratedXml)
+            ? null
+            : _session.LastGeneratedXml;
+        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts = unattendContent is null
+            ? []
+            : _session.LastGeneratedScripts;
         var jobId = "deploy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         var stagingDirectory = Path.GetFullPath(options.StagingDirectory.Trim());
         var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
@@ -403,7 +409,7 @@ public sealed class PeDeployService
                 ? null
                 : new DeploymentUnattend("unattend.xml", null, HasSecrets: true),
             PeCarrier = BuildPeCarrierNode(options),
-            Staging = new DeploymentStaging(stagingDirectory, BuildExpectedFiles(unattendContent is not null)),
+            Staging = new DeploymentStaging(stagingDirectory, BuildExpectedFiles(unattendContent is not null, firstLogonScripts)),
             Boot = new DeploymentBoot(
                 string.IsNullOrWhiteSpace(options.Description) ? DefaultBootDescription : options.Description!.Trim(),
                 OneShot: true,
@@ -421,7 +427,8 @@ public sealed class PeDeployService
                 StagingDirectory = options.StagingDirectory.Trim(),
                 TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
                 Plan = plan,
-                UnattendContent = unattendContent
+                UnattendContent = unattendContent,
+                FirstLogonScripts = firstLogonScripts
             },
             cancellationToken).ConfigureAwait(false);
         if (outcome.Succeeded)
@@ -633,7 +640,9 @@ public sealed class PeDeployService
             null);
     }
 
-    private static List<DeploymentExpectedFile> BuildExpectedFiles(bool hasUnattend)
+    private static List<DeploymentExpectedFile> BuildExpectedFiles(
+        bool hasUnattend,
+        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts)
     {
         var files = new List<DeploymentExpectedFile>
         {
@@ -642,6 +651,11 @@ public sealed class PeDeployService
         if (hasUnattend)
         {
             files.Add(new("unattend.xml", null, 0));
+        }
+
+        foreach (var script in firstLogonScripts)
+        {
+            files.Add(new(PeGuidedOrchestrator.FirstLogonScriptsDirectoryName + "\\" + script.FileName, null, 0));
         }
 
         var templatesDirectory = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart");

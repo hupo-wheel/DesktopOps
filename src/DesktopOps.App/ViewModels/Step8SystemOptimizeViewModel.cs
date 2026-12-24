@@ -129,9 +129,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
     /// <summary>创建第 8 步显示模型。</summary>
     /// <param name="session">向导共享状态。</param>
-    /// <param name="mode">当前向导模式（决定初始信息密度）。</param>
     /// <param name="appxProbe">镜像预装 AppX 探测器。</param>
-    public Step8SystemOptimizeViewModel(WizardSession session, WizardMode mode, IAppxImageProbe appxProbe)
+    public Step8SystemOptimizeViewModel(WizardSession session, IAppxImageProbe appxProbe)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(appxProbe);
@@ -148,7 +147,6 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         CatalogSourcesDetail = string.Empty;
         AppxProbeMessage = string.Empty;
         Load();
-        IsExpertMode = mode == WizardMode.Expert;
     }
 
     /// <summary>分组卡片（五个阶段按顺序，可选“其他”）。</summary>
@@ -205,10 +203,6 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     /// <summary>搜索文本（实时过滤各阶段条目）。</summary>
     [ObservableProperty]
     public partial string SearchText { get; set; }
-
-    /// <summary>专家模式：显示说明、注册表键名与服务名等技术细节。</summary>
-    [ObservableProperty]
-    public partial bool IsExpertMode { get; set; }
 
     /// <summary>吸底汇总文案。</summary>
     [ObservableProperty]
@@ -308,14 +302,6 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     }
 
     partial void OnSearchTextChanged(string value) => ApplySearch(value);
-
-    partial void OnIsExpertModeChanged(bool value)
-    {
-        foreach (var item in Groups.SelectMany(group => group.Items))
-        {
-            item.IsExpertMode = value;
-        }
-    }
 
     private void Load()
     {
@@ -605,7 +591,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         IsAppxProbeOpen = true;
         AppxProbeSeverity = InfoBarSeverity.Informational;
         AppxRetryVisibility = Visibility.Collapsed;
-        AppxProbeMessage = "正在读取镜像解析阶段已启动的预装应用扫描结果（只读挂载，约 1–2 分钟）；完成后立即列出条目…";
+        AppxProbeMessage = "正在读取预装应用扫描结果（直接读取镜像清单，通常数秒）；完成后立即列出条目…";
         _suppressSync = true;
         _appxGroup?.ClearItems();
         _suppressSync = false;
@@ -1478,8 +1464,8 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             OptimizeItemSource.Oem,
             groupKey: null,
             isCombo: false,
-            string.Join("\n", manifest.Brands.Take(8).Select(brand => "匹配厂商 → " + brand.Manufacturer))
-                + (manifest.Brands.Count > 8 ? $"\n…另 {manifest.Brands.Count - 8} 个品牌" : string.Empty),
+            "匹配厂商：" + string.Join(" · ", manifest.Brands.Take(24).Select(brand => brand.Manufacturer))
+                + (manifest.Brands.Count > 24 ? $" · …另 {manifest.Brands.Count - 24} 个品牌" : string.Empty),
             section: category,
             impact: "仅在“关于”页写入 OEM 品牌与支持信息；不改任何系统文件，取消勾选即不写入。");
 
@@ -2081,13 +2067,6 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DetailVisibility))]
     public partial OptimizeItemOptionViewModel? SelectedOption { get; set; }
 
-    /// <summary>专家模式：显示说明与技术细节。</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DetailVisibility))]
-    [NotifyPropertyChangedFor(nameof(CategoryVisibility))]
-    [NotifyPropertyChangedFor(nameof(BeginnerImpactVisibility))]
-    public partial bool IsExpertMode { get; set; }
-
     /// <summary>组合框选项（首项为“不修改”）。</summary>
     public ObservableCollection<OptimizeItemOptionViewModel> Options { get; } = [];
 
@@ -2107,20 +2086,17 @@ public sealed partial class OptimizeItemViewModel : ObservableObject
     public Visibility ComboVisibility
         => IsCombo ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>说明可见性（专家模式）。</summary>
-    public Visibility DetailVisibility
-        => IsExpertMode
-            && (Description.Length > 0 || TechnicalDetail.Length > 0)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+#pragma warning disable CA1822 // XAML 绑定要求实例成员
+    /// <summary>说明可见性（统一简化显示：不展开技术细节）。</summary>
+    public Visibility DetailVisibility => Visibility.Collapsed;
 
-    /// <summary>来源分组可见性（专家模式）。</summary>
-    public Visibility CategoryVisibility
-        => IsExpertMode && Category.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>来源分组可见性（统一简化显示：不显示）。</summary>
+    public Visibility CategoryVisibility => Visibility.Collapsed;
+#pragma warning restore CA1822
 
-    /// <summary>新手解析可见性（新手模式且有解析文案）。</summary>
+    /// <summary>简化解析可见性。</summary>
     public Visibility BeginnerImpactVisibility
-        => !IsExpertMode && Impact.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        => Impact.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>影响徽标可见性。</summary>
     public Visibility ImpactVisibility

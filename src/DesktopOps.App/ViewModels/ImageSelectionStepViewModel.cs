@@ -21,6 +21,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     private readonly IStructuredLogger? _logger;
     private readonly ServerHardwareProbe? _hardwareProbe;
     private readonly IAppxImageProbe? _appxProbe;
+    private readonly IHostEditionProbe? _hostEditionProbe;
     private int _scanGeneration;
     private bool _suppressSelectionScan;
     private bool _disposed;
@@ -54,6 +55,18 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsAppxScanOpen { get; set; }
 
+    /// <summary>版本推荐与主机探测结果提示。</summary>
+    [ObservableProperty]
+    public partial string RecommendationMessage { get; set; }
+
+    /// <summary>版本推荐提示条是否显示。</summary>
+    [ObservableProperty]
+    public partial bool IsRecommendationOpen { get; set; }
+
+    /// <summary>版本推荐提示级别。</summary>
+    [ObservableProperty]
+    public partial InfoBarSeverity RecommendationSeverity { get; set; } = InfoBarSeverity.Informational;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStatusOpen))]
     public partial string StatusMessage { get; set; }
@@ -72,13 +85,15 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <param name="session">向导共享状态。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
     /// <param name="hardwareProbe">本机硬件平台探针（可选；用于服务器镜像的平台复核）。</param>
-    /// <param name="appxProbe">预装 AppX 探测器（可选；提供的镜像解析阶段同步扫描预装应用并缓存）。</param>
+    /// <param name="appxProbe">预装 AppX 探测器（可选；用户确认版本后只读扫描预装应用并缓存）。</param>
+    /// <param name="hostEditionProbe">本机主板/固件许可证探测器（可选；用于默认版本推荐）。</param>
     public ImageSelectionStepViewModel(
         IImageIndexService indexService,
         WizardSession session,
         IStructuredLogger? logger = null,
         ServerHardwareProbe? hardwareProbe = null,
-        IAppxImageProbe? appxProbe = null)
+        IAppxImageProbe? appxProbe = null,
+        IHostEditionProbe? hostEditionProbe = null)
     {
         ArgumentNullException.ThrowIfNull(indexService);
         ArgumentNullException.ThrowIfNull(session);
@@ -87,11 +102,13 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         _logger = logger;
         _hardwareProbe = hardwareProbe;
         _appxProbe = appxProbe;
+        _hostEditionProbe = hostEditionProbe;
         StatusMessage = string.Empty;
         StatusSeverity = InfoBarSeverity.Informational;
         SelectionSummary = "尚未选择映像索引。";
         IndexCountText = "尚未读取索引。";
         AppxScanMessage = string.Empty;
+        RecommendationMessage = string.Empty;
     }
 
     /// <summary>索引列表。</summary>
@@ -137,7 +154,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <summary>是否可以进入下一步（需已读取索引并完成预装应用扫描）。</summary>
     public bool CanGoNext => !IsBusy && !IsAppxScanning && SelectedIndex is not null;
 
-    /// <summary>读取索引；解析过程中同步扫描所选索引的预装 AppX 并缓存结果。</summary>
+    /// <summary>读取索引并按本机主板/固件许可证给出默认版本推荐；本阶段不扫描预装应用。</summary>
     /// <returns>执行任务。</returns>
     public async Task RefreshAsync()
     {
@@ -153,6 +170,9 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         SelectedIndex = null;
         _session.SelectedIndex = null;
         IsServerImage = false;
+        RecommendationMessage = string.Empty;
+        IsRecommendationOpen = false;
+        RecommendationSeverity = InfoBarSeverity.Informational;
         IndexCountText = "正在读取…";
         OnPropertyChanged(nameof(EmptyVisibility));
 
@@ -207,19 +227,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
                 }
                 else
                 {
-                    SelectedIndex = Indexes[0];
-                    SetStatus(InfoBarSeverity.Success, "索引读取完成；请选择要安装的映像。");
+                    await ApplyEditionRecommendationAsync().ConfigureAwait(true);
                 }
             }
             else
             {
                 SetStatus(InfoBarSeverity.Warning, "镜像中未找到可选择的索引。");
-            }
-
-            if (SelectedIndex is not null)
-            {
-                // 解析阶段的最后一步：对所选索引只读挂载并扫描预装 AppX，结果写入缓存供优化页直接展示。
-                await ScanSelectedAppxAsync(image, SelectedIndex.Info).ConfigureAwait(true);
             }
         }
         catch (OperationCanceledException)
@@ -272,19 +285,127 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
                 value.Info.Index,
                 value.Info.Name);
         OnPropertyChanged(nameof(CanGoNext));
-        if (_suppressSelectionScan || _disposed)
-        {
-            return;
-        }
 
-        if (value is null)
+        var image = _session.AcquiredImage;
+        if (_session.LastAppxProbe is { } snapshot
+            && (image is null || value is null || !snapshot.Matches(image, value.Info.Index)))
         {
             _session.LastAppxProbe = null;
-            ResetAppxScanState();
+        }
+
+        if (_disposed || _suppressSelectionScan)
+        {
             return;
         }
 
-        _ = ScanSelectedAppxAsync();
+        // 切换版本只作废旧扫描结果，不触发扫描；扫描仅在用户点击“下一步”确认版本后执行。
+        _session.LastAppxProbe = null;
+        ResetAppxScanState();
+        if (value is not null)
+        {
+            SetStatus(InfoBarSeverity.Informational, "已选择要安装的版本；点击“下一步”后才会扫描预装应用。");
+        }
+    }
+
+    private async Task ApplyEditionRecommendationAsync()
+    {
+        var snapshot = HostEditionSnapshot.Unknown;
+        if (_hostEditionProbe is not null)
+        {
+            SetStatus(InfoBarSeverity.Informational, "正在检测主板与固件数字许可证，用于推荐默认系统版本…");
+            try
+            {
+                snapshot = await _hostEditionProbe.TryGetAsync(CancellationToken.None).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                    or UnauthorizedAccessException
+                    or System.ComponentModel.Win32Exception)
+            {
+            }
+        }
+
+        var result = EditionRecommendationPolicy.Recommend(
+            Indexes.Select(item => item.Info).ToList(),
+            IsServerImage || _session.ImageOs?.IsServer == true,
+            snapshot);
+        RecommendationMessage = result.Message + " " + result.HostSummary;
+        RecommendationSeverity = result.RequiresManualSelection
+            ? InfoBarSeverity.Warning
+            : InfoBarSeverity.Success;
+        IsRecommendationOpen = true;
+
+        if (result.Index is not null)
+        {
+            var match = Indexes.FirstOrDefault(item => item.Info.Index == result.Index.Index);
+            if (match is not null)
+            {
+                SelectedIndex = match;
+            }
+
+            SetStatus(
+                InfoBarSeverity.Success,
+                "索引读取完成，已按检测结果推荐版本（可手动改选）；点击“下一步”确认后才会扫描预装应用。");
+        }
+        else
+        {
+            SelectedIndex = null;
+            SetStatus(InfoBarSeverity.Warning, result.Message);
+        }
+    }
+
+    /// <summary>
+    /// 用户点击“下一步”确认版本后调用：确保当前镜像+索引完成一次只读预装 AppX 扫描并缓存结果。
+    /// </summary>
+    /// <returns>扫描完成（含失败降级）且版本未变更时返回 true，可进入下一步。</returns>
+    public async Task<bool> ConfirmAndScanAsync()
+    {
+        if (IsBusy || IsAppxScanning || SelectedIndex is null)
+        {
+            return false;
+        }
+
+        if (IsServerImage)
+        {
+            SelectPreferredServerEdition();
+        }
+
+        var image = _session.AcquiredImage;
+        var index = SelectedIndex?.Info;
+        if (image is null || index is null)
+        {
+            return false;
+        }
+
+        if (_appxProbe is null)
+        {
+            return true;
+        }
+
+        if (_session.LastAppxProbe is { } existing && existing.Matches(image, index.Index))
+        {
+            return true;
+        }
+
+        await ScanSelectedAppxAsync(image, index).ConfigureAwait(true);
+
+        // 扫描期间用户改选了版本：不跳转，要求重新确认后再扫描新版本。
+        if (SelectedIndex is null
+            || _session.LastAppxProbe is null
+            || !_session.LastAppxProbe.Matches(image, SelectedIndex.Info.Index))
+        {
+            if (SelectedIndex is not null)
+            {
+                SetStatus(InfoBarSeverity.Warning, "版本已变更，请再次点击“下一步”确认并扫描预装应用。");
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     private void ResetAppxScanState()
@@ -311,7 +432,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         IsAppxScanOpen = true;
         AppxScanSeverity = InfoBarSeverity.Informational;
         AppxScanMessage =
-            "正在解析镜像并扫描预装应用：只读挂载镜像并读取预配包与依赖（约 1–2 分钟）；完成后进入“系统优化”即可直接看到列表。";
+            "已确认要安装的版本，正在直接读取镜像清单并扫描预装应用（通常数秒）；完成后进入“系统优化”即可直接看到列表。";
 
         AppxProbeSnapshot snapshot;
         try

@@ -14,16 +14,9 @@
                 MaxWidth="1000"
                 HorizontalAlignment="Center"
                 Spacing="{StaticResource Md3.Spacing.SectionGap}">
-                <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                    <TextBlock
-                        Style="{StaticResource TitleTextBlockStyle}"
-                        Text="启动自检" />
-                    <TextBlock
-                        Style="{StaticResource BodyTextBlockStyle}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="应用启动时自动检查运行条件；自检不会修改系统设置，只验证目录可写并读取系统信息。"
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                <controls:PageHeader
+                    Description="应用启动时自动检查运行条件；自检不会修改系统设置，只验证目录可写并读取系统信息。"
+                    Title="启动自检" />
 
                 <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
                     <StackPanel Spacing="{StaticResource Md3.Spacing.Lg}">

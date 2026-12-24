@@ -1,0 +1,980 @@
+using System.Collections.ObjectModel;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+using DesktopOps.App.Services;
+using DesktopOps.Core.Software;
+using Microsoft.UI.Xaml;
+
+namespace DesktopOps.App.ViewModels;
+
+/// <summary>软件条目执行状态（先自动下载，再由用户点击安装）。</summary>
+public enum SoftwareItemActionState
+{
+    Idle,
+    Downloaded,
+    Installed,
+    Manual,
+    Failed
+}
+
+/// <summary>软件条目交互状态。</summary>
+public sealed partial class SoftwareItemViewModel : ObservableObject
+{
+    private readonly Action<SoftwareItemViewModel, bool> _onSelectionChanged;
+    private readonly StringResources _strings;
+    private bool _suppress;
+
+    public SoftwareItemViewModel(
+        SoftwareCatalogItem model,
+        StringResources strings,
+        Action<SoftwareItemViewModel, bool> onSelectionChanged)
+    {
+        Model = model;
+        _strings = strings;
+        _onSelectionChanged = onSelectionChanged;
+        IsSelected = model.DefaultSelected;
+    }
+
+    public SoftwareCatalogItem Model { get; }
+
+    public string Id => Model.Id;
+
+    public string Name => Model.Name;
+
+    public string Publisher => Model.Publisher;
+
+    public string Version => Model.Version;
+
+    public string Category => Model.Category;
+
+    public string Group => Model.Group;
+
+    public string PhaseName => Model.PhaseName;
+
+    public string Description => Model.Description;
+
+    public string Source => Model.Source;
+
+    public string CategoryTag => _strings.Format("Software.TagCategoryFormat", Category);
+
+    public string GroupTag => _strings.Format("Software.TagGroupFormat", Group);
+
+    public string PhaseTag => _strings.Format("Software.TagPhaseFormat", PhaseName);
+
+    public string SourceLine => _strings.Format("Software.SourceFormat", Source);
+
+    public string PublisherLine => $"{Publisher} · {Version}";
+
+    public bool IsDeveloperTool => Model.IsDeveloperTool;
+
+    public string? SelectionGroup => Model.SelectionGroup;
+
+    public IReadOnlyList<string> DependsOn => Model.DependsOn;
+
+    public IReadOnlyList<string> AutoSelectWith => Model.AutoSelectWith;
+
+    public bool ManualDownload => Model.ManualDownload;
+
+    public bool IsManualEntry => string.Equals(Model.DownloadKind, "manual", StringComparison.OrdinalIgnoreCase);
+
+    public bool CanOpenManual => IsManualEntry && !string.IsNullOrWhiteSpace(Model.ManualUrl);
+
+    public string ManualUrl => Model.ManualUrl;
+
+    public bool NeedsDownload => Model.DownloadKind is not null
+        && (string.Equals(Model.DownloadKind, "direct", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Model.DownloadKind, "githubRelease", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Model.DownloadKind, "local", StringComparison.OrdinalIgnoreCase));
+
+    public bool RequiresLocalFile => string.Equals(Model.DownloadKind, "local", StringComparison.OrdinalIgnoreCase);
+
+    [ObservableProperty]
+    public partial string? LocalFilePath { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionText))]
+    [NotifyPropertyChangedFor(nameof(ActionVisibility))]
+    public partial SoftwareItemActionState ActionState { get; set; } = SoftwareItemActionState.Idle;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionText))]
+    [NotifyPropertyChangedFor(nameof(ActionVisibility))]
+    public partial string? DownloadedPath { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionStatusVisibility))]
+    public partial string ActionStatus { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActionEnabled))]
+    public partial bool IsItemBusy { get; set; }
+
+    /// <summary>卡片操作按钮文案：下载 / 安装 / 打开官方页面。</summary>
+    public string ActionText
+    {
+        get
+        {
+            if (IsManualEntry)
+            {
+                return _strings.Get("Software.OpenOfficialPage");
+            }
+
+            if (ActionState == SoftwareItemActionState.Installed)
+            {
+                return _strings.Get("Software.AlreadyInstalled");
+            }
+
+            if (ActionState == SoftwareItemActionState.Downloaded
+                || !string.IsNullOrWhiteSpace(DownloadedPath)
+                || !NeedsDownload)
+            {
+                return _strings.Get("Software.InstallButton");
+            }
+
+            return _strings.Get("Software.DownloadButton");
+        }
+    }
+
+    public Visibility ActionVisibility
+    {
+        get
+        {
+            if (IsManualEntry)
+            {
+                return CanOpenManual ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            return ActionState == SoftwareItemActionState.Installed ? Visibility.Collapsed : Visibility.Visible;
+        }
+    }
+
+    public Visibility ActionStatusVisibility
+        => string.IsNullOrWhiteSpace(ActionStatus) ? Visibility.Collapsed : Visibility.Visible;
+
+    public bool ActionEnabled => !IsItemBusy;
+
+    /// <summary>清零下载/安装状态（重新加载目录时使用）。</summary>
+    public void ResetActionState()
+    {
+        DownloadedPath = null;
+        ActionStatus = string.Empty;
+        ActionState = SoftwareItemActionState.Idle;
+        IsItemBusy = false;
+    }
+
+    public string LocalFileHint => RequiresLocalFile
+        ? string.IsNullOrWhiteSpace(LocalFilePath)
+            ? _strings.Get("Software.LocalFileMissingHint")
+            : _strings.Format("Software.LocalFilePathFormat", LocalFilePath)
+        : string.Empty;
+
+    public Visibility LocalFileVisibility => RequiresLocalFile && !string.IsNullOrWhiteSpace(LocalFilePath)
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    partial void OnLocalFilePathChanged(string? value)
+    {
+        OnPropertyChanged(nameof(LocalFileHint));
+        OnPropertyChanged(nameof(LocalFileVisibility));
+    }
+
+    public string BadgeText
+    {
+        get
+        {
+            var badges = new List<string>();
+            if (IsDeveloperTool)
+            {
+                badges.Add(_strings.Get("Software.BadgeDev"));
+            }
+
+            if (Model.SelectionGroup is not null)
+            {
+                badges.Add(_strings.Get("Software.BadgeSingleChoice"));
+            }
+
+            if (ManualDownload)
+            {
+                badges.Add(_strings.Get("Software.BadgeManual"));
+            }
+
+            return string.Join(" · ", badges);
+        }
+    }
+
+    public bool HasBadge => BadgeText.Length > 0;
+
+    public Visibility BadgeVisibility => HasBadge ? Visibility.Visible : Visibility.Collapsed;
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        if (!_suppress)
+        {
+            _onSelectionChanged(this, value);
+        }
+    }
+
+    public void SetSelectedSilently(bool value)
+    {
+        _suppress = true;
+        IsSelected = value;
+        _suppress = false;
+    }
+}
+
+/// <summary>按安装阶段分组的软件列表。</summary>
+public sealed partial class SoftwarePhaseGroupViewModel : ObservableObject
+{
+    private readonly Func<int, int, string> _formatSelected;
+
+    public SoftwarePhaseGroupViewModel(
+        int phase,
+        string phaseName,
+        string hint,
+        Func<int, int, string> formatSelected)
+    {
+        Phase = phase;
+        PhaseName = phaseName;
+        Hint = hint;
+        _formatSelected = formatSelected;
+    }
+
+    public int Phase { get; }
+
+    public string PhaseName { get; }
+
+    public string Hint { get; }
+
+    public ObservableCollection<SoftwareItemViewModel> Items { get; } = [];
+
+    [ObservableProperty]
+    public partial string SelectedSummary { get; set; } = string.Empty;
+
+    /// <summary>阶段卡片展开状态（与系统优化阶段卡片一致的折叠交互）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ChevronGlyph))]
+    [NotifyPropertyChangedFor(nameof(ExpandedVisibility))]
+    public partial bool IsExpanded { get; set; }
+
+    /// <summary>折叠/展开箭头。</summary>
+    public string ChevronGlyph => IsExpanded ? "\uE70D" : "\uE76C";
+
+    /// <summary>条目列表可见性。</summary>
+    public Visibility ExpandedVisibility => IsExpanded ? Visibility.Visible : Visibility.Collapsed;
+
+    public void RefreshSummary()
+    {
+        var selected = Items.Count(item => item.IsSelected);
+        SelectedSummary = _formatSelected(selected, Items.Count);
+    }
+}
+
+/// <summary>软件安装页状态模型。</summary>
+public sealed partial class SoftwareInstallViewModel : ObservableObject
+{
+    private readonly ISoftwareCatalogProvider _catalog;
+    private readonly ISoftwarePlanner _planner;
+    private readonly ISoftwareInstallService _install;
+    private readonly StringResources _strings;
+    private readonly HashSet<string> _autoSelected = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _localFiles = new(StringComparer.Ordinal);
+    private bool _handlingSelection;
+
+    public SoftwareInstallViewModel(
+        ISoftwareCatalogProvider catalog,
+        ISoftwarePlanner planner,
+        ISoftwareInstallService install,
+        StringResources strings)
+    {
+        _catalog = catalog;
+        _planner = planner;
+        _install = install;
+        _strings = strings;
+        StatusText = strings.Get("Software.StatusInitial");
+        ProgressText = strings.Get("Software.ProgressInitial");
+    }
+
+    /// <summary>勾选了需要用户提供本地安装包的软件时触发（如 eNSP）。</summary>
+    public event Action<SoftwareItemViewModel>? LocalFileRequested;
+
+    public ObservableCollection<SoftwareItemViewModel> Items { get; } = [];
+
+    /// <summary>按 P0-P6 阶段分组的软件清单（界面按组展示分类）。</summary>
+    public ObservableCollection<SoftwarePhaseGroupViewModel> Groups { get; } = [];
+
+    [ObservableProperty]
+    public partial string StatusText { get; set; }
+
+    [ObservableProperty]
+    public partial string SummaryText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PlanText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ProgressText { get; set; }
+
+    [ObservableProperty]
+    public partial double ProgressPercent { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsNotBusy { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool HasPlan { get; set; }
+
+    public Visibility PlanVisibility => string.IsNullOrWhiteSpace(PlanText) ? Visibility.Collapsed : Visibility.Visible;
+
+    partial void OnIsBusyChanged(bool value) => IsNotBusy = !value;
+
+    partial void OnPlanTextChanged(string value) => OnPropertyChanged(nameof(PlanVisibility));
+
+    /// <summary>加载软件目录并设置默认勾选（仅 P0 与瓦特工具箱）。</summary>
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
+    {
+        IsBusy = true;
+        try
+        {
+            var result = await _catalog.GetCatalogAsync(cancellationToken);
+            Items.Clear();
+            Groups.Clear();
+            _autoSelected.Clear();
+            _localFiles.Clear();
+            foreach (var item in result.Items)
+            {
+                var vm = new SoftwareItemViewModel(item, _strings, OnItemSelectionChanged);
+                Items.Add(vm);
+            }
+
+            var defaults = Items.Where(item => item.Model.DefaultSelected).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var item in Items)
+            {
+                item.SetSelectedSilently(defaults.Contains(item.Id));
+            }
+
+            BuildGroups();
+            StatusText = result.Available
+                ? _strings.Format("Software.StatusLoadedFormat", result.Message)
+                : result.Message;
+            PlanText = string.Empty;
+            HasPlan = false;
+            ProgressText = _strings.Get("Software.ProgressInitial");
+            ProgressPercent = 0;
+            RefreshSelectionSummary();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>生成 dry-run 计划。</summary>
+    public async Task PlanAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var missing = Items.FirstOrDefault(item => item.IsSelected && item.RequiresLocalFile && string.IsNullOrWhiteSpace(item.LocalFilePath));
+        if (missing is not null)
+        {
+            var message = _strings.Format("Software.MissingLocalFileFormat", missing.Name);
+            PlanText = message;
+            StatusText = message;
+            HasPlan = false;
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var plan = await _planner.PlanAsync(BuildRequest(dryRun: true));
+            PlanText = FormatPlan(plan);
+            HasPlan = plan.Valid && plan.Steps.Count > 0;
+            StatusText = plan.Valid
+                ? _strings.Get("Software.PlanReady")
+                : _strings.Format("Software.PlanInvalidFormat", plan.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>自动下载所有已勾选软件（不安装）；下载完成后由用户点击各卡片的“安装”按钮。</summary>
+    public async Task DownloadSelectedAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var selected = Items.Where(item => item.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            StatusText = _strings.Get("Software.NoSelectionMessage");
+            return;
+        }
+
+        IsBusy = true;
+        HasPlan = false;
+        ProgressPercent = 0;
+        StatusText = _strings.Format("Software.DownloadStartedFormat", selected.Count);
+        ProgressText = StatusText;
+        var succeeded = 0;
+        var failed = 0;
+        var log = new StringBuilder();
+        try
+        {
+            for (var index = 0; index < selected.Count; index++)
+            {
+                var item = selected[index];
+                var slot = index;
+                if (item.IsManualEntry)
+                {
+                    item.ActionState = SoftwareItemActionState.Manual;
+                    item.ActionStatus = item.CanOpenManual
+                        ? _strings.Format("Software.ManualRequiredWithUrlFormat", item.ManualUrl)
+                        : _strings.Get("Software.ManualRequired");
+                    log.Append(item.Name).Append('：').AppendLine(item.ActionStatus);
+                    continue;
+                }
+
+                item.IsItemBusy = true;
+                item.ActionStatus = _strings.Get("Software.Downloading");
+                ProgressText = _strings.Format("Software.ProgressFormat", item.Name, _strings.Get("Software.Downloading"), item.ActionStatus);
+                var progress = new Progress<SoftwareInstallProgress>(value =>
+                {
+                    if (!string.Equals(value.PackageId, item.Id, StringComparison.Ordinal))
+                    {
+                        return;
+                    }
+
+                    item.ActionStatus = value.Message;
+                    var percent = value.Percent is { } p ? Math.Clamp(p, 0, 100) : 0;
+                    ProgressPercent = (slot + percent / 100d) * 100d / selected.Count;
+                    ProgressText = _strings.Format("Software.ProgressFormat", value.PackageName, value.Stage, value.Message);
+                });
+
+                SoftwareDownloadResult result;
+                try
+                {
+                    result = await _install.DownloadPackageAsync(item.Id, item.LocalFilePath, progress);
+                }
+                catch (OperationCanceledException)
+                {
+                    item.ActionState = SoftwareItemActionState.Failed;
+                    item.ActionStatus = _strings.Get("Software.InstallCancelled");
+                    throw;
+                }
+                finally
+                {
+                    item.IsItemBusy = false;
+                }
+
+                if (!result.Succeeded)
+                {
+                    item.ActionState = SoftwareItemActionState.Failed;
+                    item.ActionStatus = result.Message;
+                    failed++;
+                }
+                else if (result.Manual)
+                {
+                    item.ActionState = SoftwareItemActionState.Manual;
+                    item.ActionStatus = result.Message;
+                }
+                else if (!string.IsNullOrWhiteSpace(result.FilePath))
+                {
+                    item.DownloadedPath = result.FilePath;
+                    item.ActionState = SoftwareItemActionState.Downloaded;
+                    item.ActionStatus = _strings.Get("Software.DownloadReady");
+                    succeeded++;
+                }
+                else
+                {
+                    item.ActionState = SoftwareItemActionState.Downloaded;
+                    item.ActionStatus = _strings.Get("Software.InstallReadyNoDownload");
+                    succeeded++;
+                }
+
+                log.Append(item.Name).Append('：').AppendLine(item.ActionStatus);
+                ProgressPercent = (slot + 1) * 100d / selected.Count;
+            }
+
+            StatusText = _strings.Format("Software.DownloadCompletedFormat", succeeded, failed);
+            ProgressText = StatusText;
+            PlanText = log.ToString().TrimEnd();
+            HasPlan = PlanText.Length > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>自动下载单个软件（不安装）；下载完成后卡片按钮变为“安装”。</summary>
+    public async Task DownloadItemAsync(SoftwareItemViewModel item)
+    {
+        if (IsBusy || item.IsItemBusy || item.IsManualEntry)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        item.IsItemBusy = true;
+        HasPlan = false;
+        ProgressPercent = 0;
+        item.ActionState = SoftwareItemActionState.Idle;
+        item.ActionStatus = _strings.Get("Software.Downloading");
+        StatusText = _strings.Format("Software.DownloadSingleStartedFormat", item.Name);
+        ProgressText = StatusText;
+        try
+        {
+            var progress = new Progress<SoftwareInstallProgress>(value =>
+            {
+                if (!string.Equals(value.PackageId, item.Id, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                item.ActionStatus = value.Message;
+                if (value.Percent is { } percent)
+                {
+                    ProgressPercent = Math.Clamp(percent, 0, 100);
+                }
+
+                ProgressText = _strings.Format("Software.ProgressFormat", value.PackageName, value.Stage, value.Message);
+            });
+            var result = await _install.DownloadPackageAsync(item.Id, item.LocalFilePath, progress);
+            if (!result.Succeeded)
+            {
+                item.ActionState = SoftwareItemActionState.Failed;
+                item.ActionStatus = result.Message;
+                StatusText = _strings.Format("Software.DownloadItemFailedFormat", item.Name);
+            }
+            else if (result.Manual)
+            {
+                item.ActionState = SoftwareItemActionState.Manual;
+                item.ActionStatus = result.Message;
+                StatusText = result.Message;
+            }
+            else if (!string.IsNullOrWhiteSpace(result.FilePath))
+            {
+                item.DownloadedPath = result.FilePath;
+                item.ActionState = SoftwareItemActionState.Downloaded;
+                item.ActionStatus = _strings.Get("Software.DownloadReady");
+                StatusText = _strings.Format("Software.DownloadItemDoneFormat", item.Name);
+                ProgressPercent = 100;
+            }
+            else
+            {
+                item.ActionState = SoftwareItemActionState.Downloaded;
+                item.ActionStatus = _strings.Get("Software.InstallReadyNoDownload");
+                StatusText = _strings.Format("Software.DownloadItemDoneFormat", item.Name);
+                ProgressPercent = 100;
+            }
+
+            ProgressText = item.ActionStatus;
+            PlanText = $"{item.Name}：{item.ActionStatus}";
+            HasPlan = true;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+        }
+        finally
+        {
+            item.IsItemBusy = false;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>安装单个软件（由用户点击卡片上的“安装”按钮触发；调用前应已确认）。</summary>
+    public async Task<SoftwareStepResult?> InstallItemAsync(SoftwareItemViewModel item)
+    {
+        if (IsBusy || item.IsItemBusy)
+        {
+            return null;
+        }
+
+        IsBusy = true;
+        item.IsItemBusy = true;
+        item.ActionStatus = _strings.Get("Software.Installing");
+        StatusText = _strings.Format("Software.InstallStartedFormat", item.Name);
+        ProgressPercent = 0;
+        ProgressText = StatusText;
+        try
+        {
+            var progress = new Progress<SoftwareInstallProgress>(value =>
+            {
+                if (!string.Equals(value.PackageId, item.Id, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                item.ActionStatus = value.Message;
+                if (value.Percent is { } percent)
+                {
+                    ProgressPercent = Math.Clamp(percent, 0, 100);
+                }
+
+                ProgressText = _strings.Format("Software.ProgressFormat", value.PackageName, value.Stage, value.Message);
+            });
+            var result = await _install.InstallPackageAsync(item.Id, item.DownloadedPath, progress);
+            if (!result.Succeeded)
+            {
+                item.ActionState = SoftwareItemActionState.Failed;
+                item.ActionStatus = result.Message;
+                StatusText = _strings.Format("Software.InstallItemFailedFormat", item.Name);
+            }
+            else if (result.Skipped)
+            {
+                item.ActionState = SoftwareItemActionState.Manual;
+                item.ActionStatus = result.Message;
+                StatusText = _strings.Format("Software.InstallSkippedFormat", item.Name, result.Message);
+            }
+            else
+            {
+                item.ActionState = SoftwareItemActionState.Installed;
+                item.ActionStatus = result.Message;
+                StatusText = _strings.Format("Software.InstallItemDoneFormat", item.Name);
+                ProgressPercent = 100;
+            }
+
+            ProgressText = item.ActionStatus;
+            PlanText = $"{item.Name}：{result.Message}";
+            HasPlan = true;
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+            return null;
+        }
+        finally
+        {
+            item.IsItemBusy = false;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>执行安装（调用前应已展示确认对话框）。</summary>
+    public async Task InstallAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        HasPlan = false;
+        ProgressPercent = 0;
+        ProgressText = _strings.Get("Software.PreparingInstall");
+        try
+        {
+            var progress = new Progress<SoftwareInstallProgress>(value =>
+            {
+                if (value.Percent is { } percent)
+                {
+                    ProgressPercent = Math.Clamp(percent, 0, 100);
+                }
+
+                ProgressText = _strings.Format("Software.ProgressFormat", value.PackageName, value.Stage, value.Message);
+            });
+            var result = await _install.InstallSelectionAsync(BuildRequest(dryRun: false), progress);
+            PlanText = FormatResult(result);
+            StatusText = result.Succeeded
+                ? _strings.Get("Software.InstallFinished")
+                : _strings.Get("Software.InstallPartial");
+            ProgressText = result.Message;
+            if (result.Succeeded)
+            {
+                ProgressPercent = 100;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>供确认对话框使用的计划摘要。</summary>
+    public string BuildConfirmationSummary()
+    {
+        var selected = Items.Where(item => item.IsSelected).Select(item => item.Name).ToList();
+        var builder = new StringBuilder();
+        builder.AppendLine(_strings.Format("Software.ConfirmListHeader", selected.Count));
+        builder.AppendLine(string.Join(_strings.Get("Software.ListSeparator"), selected));
+        builder.AppendLine();
+        builder.AppendLine(_strings.Get("Software.ConfirmBody"));
+        if (PlanText.Length > 0)
+        {
+            builder.AppendLine();
+            builder.Append(PlanText);
+        }
+
+        foreach (var (id, path) in _localFiles)
+        {
+            var item = Items.FirstOrDefault(candidate => candidate.Id == id && candidate.IsSelected);
+            if (item is not null)
+            {
+                builder.AppendLine();
+                builder.AppendLine(_strings.Format("Software.ConfirmLocalFileFormat", item.Name, path));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>记录用户为本地来源软件选择的安装包路径。</summary>
+    public void SetUserProvidedFile(string id, string path)
+    {
+        _localFiles[id] = path;
+        var item = Items.FirstOrDefault(candidate => candidate.Id == id);
+        if (item is not null)
+        {
+            item.LocalFilePath = path;
+        }
+
+        HasPlan = false;
+        PlanText = _strings.Get("Software.PlanStaleLocal");
+    }
+
+    /// <summary>取消勾选某个软件（例如用户取消选择本地安装包）。</summary>
+    public void UnselectItem(SoftwareItemViewModel item)
+    {
+        if (!item.IsSelected)
+        {
+            return;
+        }
+
+        _handlingSelection = true;
+        item.SetSelectedSilently(false);
+        _autoSelected.Remove(item.Id);
+        _handlingSelection = false;
+        OnItemSelectionChanged(item, false);
+    }
+
+    private SoftwareSelectionRequest BuildRequest(bool dryRun)
+    {
+        var selected = Items.Where(item => item.IsSelected).Select(item => item.Id).ToList();
+        var excluded = Items
+            .Where(item => !item.IsSelected && item.AutoSelectWith.Count > 0)
+            .Select(item => item.Id)
+            .ToList();
+        return new SoftwareSelectionRequest(selected, excluded, dryRun)
+        {
+            UserProvidedFiles = new Dictionary<string, string>(_localFiles, StringComparer.Ordinal)
+        };
+    }
+
+    private void OnItemSelectionChanged(SoftwareItemViewModel item, bool selected)
+    {
+        if (_handlingSelection)
+        {
+            return;
+        }
+
+        _handlingSelection = true;
+        try
+        {
+            if (selected)
+            {
+                _autoSelected.Remove(item.Id);
+                if (!string.IsNullOrWhiteSpace(item.SelectionGroup))
+                {
+                    foreach (var other in Items.Where(other => other != item
+                        && string.Equals(other.SelectionGroup, item.SelectionGroup, StringComparison.Ordinal)
+                        && other.IsSelected))
+                    {
+                        other.SetSelectedSilently(false);
+                        _autoSelected.Remove(other.Id);
+                    }
+                }
+
+                AutoSelectDependents(item.Id);
+            }
+            else
+            {
+                CleanupAutoSelected();
+            }
+        }
+        finally
+        {
+            _handlingSelection = false;
+        }
+
+        HasPlan = false;
+        PlanText = _strings.Get("Software.PlanStaleSelection");
+        RefreshSelectionSummary();
+        if (selected && item.RequiresLocalFile && !_localFiles.ContainsKey(item.Id))
+        {
+            LocalFileRequested?.Invoke(item);
+        }
+    }
+
+    private void BuildGroups()
+    {
+        Groups.Clear();
+        foreach (var phaseGroup in Items.GroupBy(item => item.Model.Phase).OrderBy(group => group.Key))
+        {
+            var first = phaseGroup.First();
+            var group = new SoftwarePhaseGroupViewModel(
+                phaseGroup.Key,
+                first.PhaseName,
+                _strings.Get($"Software.PhaseHint.{phaseGroup.Key}"),
+                (selected, total) => _strings.Format("Software.SelectedCountFormat", new object?[] { selected, total }))
+            {
+                IsExpanded = Groups.Count == 0
+            };
+            foreach (var item in phaseGroup)
+            {
+                group.Items.Add(item);
+            }
+
+            group.RefreshSummary();
+            Groups.Add(group);
+        }
+    }
+
+    private void RefreshSelectionSummary()
+    {
+        foreach (var group in Groups)
+        {
+            group.RefreshSummary();
+        }
+
+        SummaryText = _strings.Format(
+            "Software.OverallSummaryFormat",
+            new object?[] { Items.Count(item => item.IsSelected), Items.Count });
+    }
+
+    private void AutoSelectDependents(string triggerId)
+    {
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var item in Items)
+            {
+                if (item.IsSelected)
+                {
+                    continue;
+                }
+
+                if (item.AutoSelectWith.Contains(triggerId, StringComparer.Ordinal)
+                    || Items.Any(selected => selected.IsSelected && selected.DependsOn.Contains(item.Id, StringComparer.Ordinal)))
+                {
+                    item.SetSelectedSilently(true);
+                    _autoSelected.Add(item.Id);
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    private void CleanupAutoSelected()
+    {
+        var needed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in Items.Where(item => item.IsSelected && !_autoSelected.Contains(item.Id)))
+        {
+            needed.Add(item.Id);
+        }
+
+        var changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var item in Items)
+            {
+                if (needed.Contains(item.Id))
+                {
+                    continue;
+                }
+
+                var triggered = item.AutoSelectWith.Any(trigger => Items.Any(source => source.Id == trigger && source.IsSelected));
+                var required = Items.Any(selected => selected.IsSelected && selected.DependsOn.Contains(item.Id, StringComparer.Ordinal));
+                if ((triggered || required) && item.IsSelected)
+                {
+                    needed.Add(item.Id);
+                    changed = true;
+                }
+            }
+        }
+
+        foreach (var id in _autoSelected.Where(id => !needed.Contains(id)).ToList())
+        {
+            var item = Items.FirstOrDefault(candidate => candidate.Id == id);
+            item?.SetSelectedSilently(false);
+            _autoSelected.Remove(id);
+        }
+    }
+
+    private string FormatPlan(SoftwareInstallPlan plan)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine(plan.Message);
+        foreach (var warning in plan.Warnings)
+        {
+            builder.AppendLine(_strings.Format("Software.WarningPrefix", warning));
+        }
+
+        foreach (var step in plan.Steps)
+        {
+            builder.Append('[')
+                .Append(step.PhaseName)
+                .Append("] ")
+                .Append(step.Name)
+                .Append(" — ")
+                .Append(step.Action switch
+                {
+                    "manual" => _strings.Get("Software.ActionManual"),
+                    "command" => _strings.Get("Software.ActionCommand"),
+                    _ => _strings.Get("Software.ActionDownload")
+                })
+                .Append(" | ")
+                .Append(step.SourceSummary);
+            if (!string.IsNullOrWhiteSpace(step.Note))
+            {
+                builder.Append(" | ").Append(step.Note);
+            }
+
+            builder.AppendLine();
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static string FormatResult(SoftwareInstallResult result)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine(result.Message);
+        foreach (var step in result.Steps)
+        {
+            builder.Append(step.Succeeded ? "✓ " : "✗ ")
+                .Append(step.Name)
+                .Append('：')
+                .AppendLine(step.Message);
+        }
+
+        return builder.ToString().TrimEnd();
+    }}

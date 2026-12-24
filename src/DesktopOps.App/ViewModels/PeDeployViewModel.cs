@@ -8,6 +8,7 @@ using DesktopOps.Infrastructure.Pe;
 using DesktopOps.Infrastructure.Pe.Bcd;
 using DesktopOps.Infrastructure.Pe.Guided;
 using DesktopOps.Infrastructure.Pe.Injection;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -70,6 +71,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     private bool _initializing;
     private CancellationTokenSource? _deployCts;
     private TaskCompletionSource? _deployCompletion;
+    private DispatcherQueueTimer? _autoRebootTimer;
 
     /// <summary>执行轨迹事件：阶段推进、计划输出与错误信息，供执行中心终端显示。</summary>
     public event Action<ExecutionLogLevel, string>? LogEmitted;
@@ -562,14 +564,16 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
     }
 
-    /// <summary>一键部署：预检 → 校验载体 → 注入载荷 → 生成计划 → 停在二次确认；准备期间可取消并更换镜像。</summary>
-    public async Task StartDeploymentAsync()
+    /// <summary>一键部署：预检 → 校验载体 → 注入载荷 → 生成计划 →（自动模式）写 BCD → 10 秒后自动重启。</summary>
+    /// <param name="autoAdvance">true 时将自动写入一次性 PE 引导并在 10 秒后自动重启，无需人工确认。</param>
+    public async Task StartDeploymentAsync(bool autoAdvance = false)
     {
         if (!IsLoopIdle)
         {
             return;
         }
 
+        StopAutoRebootCountdown();
         var cts = new CancellationTokenSource();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _deployCts = cts;
@@ -592,6 +596,13 @@ public sealed partial class PeDeployViewModel : ObservableObject
             }
 
             Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TracePreflightPassed", preflight.Count));
+            var payloadDirectory = ResolvePayloadDirectory(out var payloadError);
+            if (payloadError is not null)
+            {
+                FailLoop(payloadError);
+                return;
+            }
+
             var source = BuildCarrierSource(out var error);
             if (source is null)
             {
@@ -635,7 +646,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
             var inject = await _service.InjectCarrierAsync(
                 new InjectRequest(
                     source,
-                    ResolvePayloadDirectory(),
+                    payloadDirectory,
                     PeDeployService.PeManifestDirectory,
                     _service.PeBuildsDirectory,
                     ReuseIfValid: true,
@@ -673,6 +684,12 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 },
                 progress: new Progress<string>(text =>
                 {
+                    // Progress<T> 可能在失败后异步回调到 UI 线程，避免覆盖已显示的错误状态。
+                    if (!IsLoopRunning || LoopStage != ClosedLoopStage.PreparePlan)
+                    {
+                        return;
+                    }
+
                     LoopStatusText = text;
                     Emit(ExecutionLogLevel.Info, text);
                 }),
@@ -691,6 +708,15 @@ public sealed partial class PeDeployViewModel : ObservableObject
             LoopStatusSeverity = InfoBarSeverity.Warning;
             LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
             Emit(ExecutionLogLevel.Warning, LoopStatusText);
+
+            if (autoAdvance)
+            {
+                await ConfirmRegisterAsync().ConfigureAwait(true);
+                if (LoopState == ClosedLoopState.RebootPending)
+                {
+                    StartAutoRebootCountdown();
+                }
+            }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
@@ -735,6 +761,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <returns>已回到未准备状态时返回 true；取消失败返回 false。</returns>
     public async Task<bool> CancelDeploymentForImageChangeAsync()
     {
+        StopAutoRebootCountdown();
         if (IsBusy)
         {
             return false;
@@ -810,6 +837,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
     private void ResetToDraftState()
     {
+        StopAutoRebootCountdown();
         LoopStage = ClosedLoopStage.None;
         LoopState = ClosedLoopState.Idle;
         CenterState = DeploymentCenterState.Draft;
@@ -889,6 +917,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>立即重启进入自动安装环境（调用方须先完成人工确认；重启失败仅显示错误，不改状态）。</summary>
     public async Task RebootNowAsync()
     {
+        StopAutoRebootCountdown();
         if (IsBusy)
         {
             return;
@@ -920,6 +949,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>取消本次一次性引导（按归属卸载并回到“已就绪未注册”）。</summary>
     public async Task CancelBootAsync()
     {
+        StopAutoRebootCountdown();
         if (IsBusy)
         {
             return;
@@ -958,6 +988,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
     /// <summary>失败/待重启后重置回未开始（供重试）。</summary>
     public void ResetLoop()
     {
+        StopAutoRebootCountdown();
         if (IsLoopRunning || (IsLoopIdle && CenterState != DeploymentCenterState.Failed))
         {
             return;
@@ -1157,8 +1188,61 @@ public sealed partial class PeDeployViewModel : ObservableObject
         return new FirpeCarrierSource(kind, CarrierPath.Trim());
     }
 
-    private string? ResolvePayloadDirectory()
-        => string.IsNullOrWhiteSpace(PayloadDirectory) ? null : PayloadDirectory.Trim();
+    private void StartAutoRebootCountdown()
+    {
+        StopAutoRebootCountdown();
+        var queue = DispatcherQueue.GetForCurrentThread();
+        if (queue is null)
+        {
+            return;
+        }
+
+        var remaining = 10;
+        LoopStatusSeverity = InfoBarSeverity.Warning;
+        LoopStatusText = _strings.Format("PeDeploy.AutoRebootIn", remaining);
+        Emit(ExecutionLogLevel.Warning, LoopStatusText);
+
+        var timer = queue.CreateTimer();
+        timer.Interval = TimeSpan.FromSeconds(1);
+        timer.IsRepeating = true;
+        timer.Tick += async (_, _) =>
+        {
+            if (!ReferenceEquals(_autoRebootTimer, timer))
+            {
+                return;
+            }
+
+            remaining--;
+            if (remaining > 0)
+            {
+                LoopStatusText = _strings.Format("PeDeploy.AutoRebootIn", remaining);
+                return;
+            }
+
+            StopAutoRebootCountdown();
+            await RebootNowAsync().ConfigureAwait(true);
+        };
+        _autoRebootTimer = timer;
+        timer.Start();
+    }
+
+    /// <summary>停止自动重启倒计时（离开页面、手动重启、取消引导或重置时调用）。</summary>
+    public void StopAutoRebootCountdown()
+    {
+        var timer = _autoRebootTimer;
+        _autoRebootTimer = null;
+        timer?.Stop();
+    }
+
+    private string? ResolvePayloadDirectory(out string? error)
+    {
+        var resolution = PePayloadLocator.Resolve(
+            PayloadDirectory,
+            AppContext.BaseDirectory,
+            requirePayload: SelectedMode != PeGuidedMode.Probe);
+        error = resolution.Error;
+        return resolution.Directory;
+    }
 
     private void OnInjectProgress(InjectProgress progress)
     {
@@ -1191,6 +1275,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
     private void FailLoop(string message)
     {
+        StopAutoRebootCountdown();
         Emit(ExecutionLogLevel.Error, message);
         LoopStage = ClosedLoopStage.None;
         LoopState = ClosedLoopState.Failed;

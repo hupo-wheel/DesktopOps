@@ -59,9 +59,121 @@ public sealed class AppxImageProbeTests
 
         manifests.Should().HaveCount(3);
         manifests["ShellExperienceHost"].Dependencies.Should().Equal("Dep.One");
+        manifests["ShellExperienceHost"].Version.Should().Be("1.0.0.0");
         manifests["Dep.One"].IsFramework.Should().BeTrue();
         manifests["Res.Pack"].IsResourcePackage.Should().BeTrue();
         manifests["Res.Pack"].DisplayName.Should().Be("Resources");
+    }
+
+    [Fact]
+    public void BuildPackagesFromManifests_Uses_WindowsApps_As_Candidates_And_All_For_Dependencies()
+    {
+        var windowsApps = new Dictionary<string, AppxManifestInfo>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["App.One"] = new("App.One", "App One", false, false, ["Dep.Framework", "Shell.Dep"], "2.3.4.5"),
+            ["Dep.Framework"] = new("Dep.Framework", "Framework", true, false, [], "1.0"),
+            ["Microsoft.VCLibs.140.00"] = new("Microsoft.VCLibs.140.00", null, false, false, [], "14.0")
+        };
+        var all = new Dictionary<string, AppxManifestInfo>(windowsApps, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Shell.Dep"] = new("Shell.Dep", "Shell Dep", false, false, ["Dep.Framework"], "1.0")
+        };
+
+        var packages = DismAppxImageProbe.BuildPackagesFromManifests(windowsApps, all);
+
+        packages.Select(package => package.Name).Should().Equal(
+            "App.One", "Dep.Framework", "Microsoft.VCLibs.140.00");
+        var app = packages.Single(package => package.Name == "App.One");
+        app.Version.Should().Be("2.3.4.5");
+        app.IsDependency.Should().BeFalse();
+        packages.Single(package => package.Name == "Dep.Framework").IsDependency.Should().BeTrue();
+        packages.Single(package => package.Name == "Microsoft.VCLibs.140.00").IsDependency.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Probe_Prefers_Direct_Scanner_Without_Calling_Dism()
+    {
+        using var workspace = new TestWorkspace();
+        var image = workspace.CreateFile("install.wim", "fixture");
+        var workRoot = workspace.CreateDirectory("work");
+        var cacheDir = workspace.CreateDirectory("cache");
+        var runner = new FakeRunner(_ => throw new InvalidOperationException("直读成功时不应调用 DISM"));
+        var windowsApps = new Dictionary<string, AppxManifestInfo>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["App.One"] = new("App.One", "App One", false, false, ["Dep.Framework"], "1.2.3.4"),
+            ["Dep.Framework"] = new("Dep.Framework", "Framework", true, false, [], "1.0.0.0")
+        };
+        var all = new Dictionary<string, AppxManifestInfo>(windowsApps, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Shell.Host"] = new("Shell.Host", "Shell", false, false, ["Dep.Framework"], "1.0.0.0")
+        };
+        var scanner = new FakeDirectScanner(
+            work => new AppxDirectScanOutcome(new AppxDirectScanResult(all, windowsApps), null));
+        var probe = new DismAppxImageProbe(runner, cacheDir, workRoot, logger: null, scanner);
+
+        var first = await probe.ProbeAsync(image, 2, "KEY123");
+
+        first.Succeeded.Should().BeTrue();
+        first.FromCache.Should().BeFalse();
+        first.Packages.Select(package => package.Name).Should().Equal("App.One", "Dep.Framework");
+        first.Packages.Single(package => package.Name == "App.One").Version.Should().Be("1.2.3.4");
+        first.Packages.Single(package => package.Name == "Dep.Framework").IsDependency.Should().BeTrue();
+        runner.Calls.Should().BeEmpty();
+        scanner.Calls.Should().Be(1);
+        Directory.GetDirectories(workRoot).Should().BeEmpty();
+
+        var second = await probe.ProbeAsync(image, 2, "KEY123");
+        second.FromCache.Should().BeTrue();
+        scanner.Calls.Should().Be(1, "命中缓存后不再执行直读");
+    }
+
+    [Fact]
+    public async Task Probe_Falls_Back_To_Dism_When_Direct_Scanner_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        var image = workspace.CreateFile("install.wim", "fixture");
+        var workRoot = workspace.CreateDirectory("work");
+        var runner = new FakeRunner(request =>
+        {
+            var args = request.Arguments;
+            if (args.Contains("/Mount-Image"))
+            {
+                var mountDir = ArgValue(args, "/MountDir:");
+                WriteManifest(mountDir, Path.Combine("Program Files", "WindowsApps", "AppOne_1.0_x64__p"), ManifestXml("App.One", "App One", false, false));
+                return Success();
+            }
+
+            if (args.Contains("/Get-ProvisionedAppxPackages"))
+            {
+                return Success("""
+                    PackageName : App.One_1.0_x64__p
+                    DisplayName : App.One
+                    Version : 1.0
+                    """);
+            }
+
+            if (args.Contains("/Unmount-Image"))
+            {
+                var mountDir = ArgValue(args, "/MountDir:");
+                if (Directory.Exists(mountDir))
+                {
+                    Directory.Delete(mountDir, recursive: true);
+                }
+
+                return Success();
+            }
+
+            throw new InvalidOperationException("unexpected args: " + string.Join(' ', args));
+        });
+        var scanner = new FakeDirectScanner(_ => new AppxDirectScanOutcome(null, "不支持的镜像格式"));
+        var probe = new DismAppxImageProbe(runner, null, workRoot, null, scanner);
+
+        var result = await probe.ProbeAsync(image, 1, "KEY");
+
+        result.Succeeded.Should().BeTrue();
+        result.Packages.Select(package => package.Name).Should().Equal("App.One");
+        scanner.Calls.Should().Be(1);
+        runner.Calls.Should().HaveCount(3);
     }
 
     [Fact]
@@ -194,6 +306,21 @@ public sealed class AppxImageProbeTests
         result.Succeeded.Should().BeFalse();
         result.ErrorMessage.Should().Contain("镜像文件不存在");
         runner.Calls.Should().BeEmpty();
+    }
+
+    private sealed class FakeDirectScanner(Func<string, AppxDirectScanOutcome> handler) : IAppxDirectScanner
+    {
+        public int Calls { get; private set; }
+
+        public AppxDirectScanOutcome TryScan(
+            string imagePath,
+            int imageIndex,
+            string workRoot,
+            CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return handler(workRoot);
+        }
     }
 
     private static string ManifestXml(string name, string displayName, bool framework, bool resource, params string[] dependencies)

@@ -152,7 +152,8 @@ public sealed record AppxManifestInfo(
     string? DisplayName,
     bool IsFramework,
     bool IsResourcePackage,
-    IReadOnlyList<string> Dependencies);
+    IReadOnlyList<string> Dependencies,
+    string? Version = null);
 
 /// <summary>扫描挂载镜像中 SystemApps 与 WindowsApps 的 AppxManifest.xml。</summary>
 public static class AppxManifestScanner
@@ -233,13 +234,15 @@ public static class AppxManifestScanner
             return null;
         }
 
-        var name = root.Elements()
-            .FirstOrDefault(element => string.Equals(element.Name.LocalName, "Identity", StringComparison.Ordinal))
-            ?.Attribute("Name")?.Value;
+        var identity = root.Elements()
+            .FirstOrDefault(element => string.Equals(element.Name.LocalName, "Identity", StringComparison.Ordinal));
+        var name = identity?.Attribute("Name")?.Value;
         if (string.IsNullOrWhiteSpace(name))
         {
             return null;
         }
+
+        var version = identity?.Attribute("Version")?.Value;
 
         var properties = root.Elements()
             .FirstOrDefault(element => string.Equals(element.Name.LocalName, "Properties", StringComparison.Ordinal));
@@ -259,7 +262,13 @@ public static class AppxManifestScanner
             .Select(value => value!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray() ?? [];
-        return new AppxManifestInfo(name.Trim(), displayName?.Trim(), isFramework, isResource, dependencies);
+        return new AppxManifestInfo(
+            name.Trim(),
+            displayName?.Trim(),
+            isFramework,
+            isResource,
+            dependencies,
+            string.IsNullOrWhiteSpace(version) ? null : version.Trim());
     }
 }
 
@@ -267,7 +276,7 @@ public static class AppxManifestScanner
 public sealed class DismAppxImageProbe : IAppxImageProbe
 {
     private const string DismExecutable = "dism.exe";
-    private const int CacheSchemaVersion = 1;
+    private const int CacheSchemaVersion = 2;
 
     private static readonly string[] KnownDependencyPrefixes =
     [
@@ -276,7 +285,8 @@ public sealed class DismAppxImageProbe : IAppxImageProbe
         "Microsoft.UI.Xaml",
         "Microsoft.Services.Store.Engagement",
         "Microsoft.WindowsAppRuntime",
-        "Microsoft.DirectXRuntime"
+        "Microsoft.DirectXRuntime",
+        "Microsoft.Winget.Source"
     ];
 
     private static readonly TimeSpan MountTimeout = TimeSpan.FromMinutes(20);
@@ -292,23 +302,27 @@ public sealed class DismAppxImageProbe : IAppxImageProbe
     private readonly string? _cacheDirectory;
     private readonly string _workRoot;
     private readonly IStructuredLogger? _logger;
+    private readonly IAppxDirectScanner? _directScanner;
 
     /// <summary>创建探测器。</summary>
     /// <param name="runner">进程执行器。</param>
     /// <param name="cacheDirectory">缓存目录（为空时不缓存）。</param>
     /// <param name="workRoot">临时挂载根目录（为空时用系统临时目录）。</param>
     /// <param name="logger">结构化日志器。</param>
+    /// <param name="directScanner">WIMGAPI 直读扫描器（为空时直接走 DISM 挂载）。</param>
     public DismAppxImageProbe(
         IProcessRunner runner,
         string? cacheDirectory = null,
         string? workRoot = null,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        IAppxDirectScanner? directScanner = null)
     {
         ArgumentNullException.ThrowIfNull(runner);
         _runner = runner;
         _cacheDirectory = cacheDirectory;
         _workRoot = workRoot ?? Path.GetTempPath();
         _logger = logger;
+        _directScanner = directScanner;
     }
 
     /// <inheritdoc />
@@ -346,6 +360,13 @@ public sealed class DismAppxImageProbe : IAppxImageProbe
                 "appx-probe.cache-hit",
                 new Dictionary<string, object?> { ["image"] = fullPath, ["index"] = imageIndex }).ConfigureAwait(false);
             return cached!;
+        }
+
+        var direct = await TryProbeDirectAsync(fullPath, imageIndex, cachePath, cacheKey, cancellationToken)
+            .ConfigureAwait(false);
+        if (direct is not null)
+        {
+            return direct;
         }
 
         var mountDirectory = Path.Combine(_workRoot, "DesktopOps-appxprobe-" + Guid.NewGuid().ToString("N"));
@@ -507,6 +528,142 @@ public sealed class DismAppxImageProbe : IAppxImageProbe
         }
 
         return packages;
+    }
+
+    /// <summary>由 WIMGAPI 直读得到的 WindowsApps 清单构建探测包（不挂载镜像）。</summary>
+    /// <param name="windowsAppsManifests">WindowsApps 根下的清单（仅这些包进入候选列表）。</param>
+    /// <param name="allManifests">WindowsApps 与 SystemApps 的全部清单（用于依赖引用判定）。</param>
+    /// <returns>按包名排序的探测包列表。</returns>
+    public static IReadOnlyList<AppxProbePackage> BuildPackagesFromManifests(
+        IReadOnlyDictionary<string, AppxManifestInfo> windowsAppsManifests,
+        IReadOnlyDictionary<string, AppxManifestInfo> allManifests)
+    {
+        ArgumentNullException.ThrowIfNull(windowsAppsManifests);
+        ArgumentNullException.ThrowIfNull(allManifests);
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var manifest in allManifests.Values)
+        {
+            foreach (var dependency in manifest.Dependencies)
+            {
+                referenced.Add(dependency);
+            }
+        }
+
+        var packages = new List<AppxProbePackage>(windowsAppsManifests.Count);
+        foreach (var manifest in windowsAppsManifests.Values.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var displayName = manifest.DisplayName;
+            if (string.IsNullOrWhiteSpace(displayName)
+                || displayName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+            {
+                displayName = null;
+            }
+
+            packages.Add(new AppxProbePackage(
+                manifest.Name,
+                displayName,
+                manifest.Version,
+                IsDependencyPackage(manifest, referenced),
+                manifest.IsFramework,
+                manifest.IsResourcePackage,
+                manifest.Dependencies));
+        }
+
+        return packages;
+    }
+
+    private static bool IsDependencyPackage(AppxManifestInfo manifest, HashSet<string> referenced)
+        => manifest.IsFramework
+            || manifest.IsResourcePackage
+            || referenced.Contains(manifest.Name)
+            || KnownDependencyPrefixes.Any(prefix =>
+                manifest.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+    private async Task<AppxProbeResult?> TryProbeDirectAsync(
+        string fullPath,
+        int imageIndex,
+        string? cachePath,
+        string? cacheKey,
+        CancellationToken cancellationToken)
+    {
+        if (_directScanner is null)
+        {
+            return null;
+        }
+
+        var scanRoot = Path.Combine(_workRoot, "DesktopOps-appxwim-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(scanRoot);
+            var outcome = await Task.Run(
+                () => _directScanner.TryScan(fullPath, imageIndex, scanRoot, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
+            if (outcome.Result is not { } scan || scan.WindowsAppsManifests.Count == 0)
+            {
+                await LogAsync(
+                    LogLevel.Information,
+                    "appx-probe.direct-fallback",
+                    new Dictionary<string, object?>
+                    {
+                        ["image"] = fullPath,
+                        ["index"] = imageIndex,
+                        ["reason"] = outcome.Error ?? "empty-manifests"
+                    }).ConfigureAwait(false);
+                return null;
+            }
+
+            var packages = BuildPackagesFromManifests(scan.WindowsAppsManifests, scan.AllManifests);
+            var result = new AppxProbeResult(true, null, packages, false, DateTimeOffset.UtcNow);
+            if (cachePath is not null)
+            {
+                TryWriteCache(cachePath, fullPath, imageIndex, cacheKey, result);
+            }
+
+            await LogAsync(
+                LogLevel.Information,
+                "appx-probe.completed",
+                new Dictionary<string, object?>
+                {
+                    ["image"] = fullPath,
+                    ["index"] = imageIndex,
+                    ["route"] = "wimapi",
+                    ["provisioned"] = packages.Count,
+                    ["manifestScanned"] = scan.AllManifests.Count
+                }).ConfigureAwait(false);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or DllNotFoundException
+                or EntryPointNotFoundException
+                or InvalidOperationException)
+        {
+            await LogAsync(
+                LogLevel.Warning,
+                "appx-probe.direct-error",
+                new Dictionary<string, object?> { ["image"] = fullPath, ["index"] = imageIndex },
+                exception.Message).ConfigureAwait(false);
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(scanRoot))
+                {
+                    Directory.Delete(scanRoot, recursive: true);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // 临时目录清理失败不影响探测结果。
+            }
+        }
     }
 
     private string? BuildCachePath(string fullPath, int imageIndex, string? cacheKey)

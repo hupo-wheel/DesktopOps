@@ -1,0 +1,26 @@
+<Page
+    x:Class="DesktopOps.App.Views.SystemCleanupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls">
+    <ScrollViewer Padding="24">
+        <StackPanel
+            MaxWidth="1000"
+            HorizontalAlignment="Center"
+            Spacing="{StaticResource Md3.Spacing.SectionGap}">
+            <controls:PageHeader
+                Description="{StaticResource Cleanup.Description}"
+                Title="{StaticResource Cleanup.Title}" />
+            <controls:StatusPanel
+                Description="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                Glyph="&#xE8C8;"
+                Title="{StaticResource Cleanup.StatusTitle}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="True"
+                Message="{StaticResource Cleanup.BoundaryMessage}"
+                Severity="Informational"
+                Title="{StaticResource Cleanup.BoundaryTitle}" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

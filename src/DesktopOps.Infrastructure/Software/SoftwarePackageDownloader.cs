@@ -1,0 +1,523 @@
+using System.Buffers;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using DesktopOps.Core.Images;
+using DesktopOps.Core.Logging;
+using DesktopOps.Core.Software;
+using DesktopOps.Infrastructure.Images;
+using DesktopOps.Infrastructure.Images.P2P;
+
+namespace DesktopOps.Infrastructure.Software;
+
+/// <summary>软件包下载失败。</summary>
+public sealed class SoftwareDownloadException : Exception
+{
+    public SoftwareDownloadException(string message)
+        : base(message)
+    {
+    }
+
+    public SoftwareDownloadException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>下载结果。</summary>
+public sealed record SoftwareDownloadOutcome(
+    string PackageId,
+    string FilePath,
+    string Message,
+    string RouteReason,
+    bool FromCache);
+
+/// <summary>软件包下载接口（仅 githubRelease / direct 需要下载文件）。</summary>
+public interface ISoftwarePackageDownloader
+{
+    Task<SoftwareDownloadOutcome> DownloadAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? policy,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>清单驱动的软件下载器：解析 GitHub Release 或直链，经加权选路后复用内嵌分段下载器下载并校验。</summary>
+public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
+{
+    private readonly HttpClient _httpClient;
+    private readonly IDownloadRouteSelector _routeSelector;
+    private readonly string _cacheRoot;
+    private readonly IStructuredLogger? _logger;
+    private readonly HttpSegmentedDownloader _segmented;
+
+    /// <summary>创建下载器。</summary>
+    public SoftwarePackageDownloader(
+        HttpClient httpClient,
+        IDownloadRouteSelector routeSelector,
+        string cacheRoot,
+        IStructuredLogger? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(routeSelector);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
+        _httpClient = httpClient;
+        _routeSelector = routeSelector;
+        _cacheRoot = Path.GetFullPath(cacheRoot);
+        _logger = logger;
+        _segmented = new HttpSegmentedDownloader(httpClient);
+    }
+
+    /// <inheritdoc />
+    public async Task<SoftwareDownloadOutcome> DownloadAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? policy,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var download = item.Download ?? throw new SoftwareDownloadException($"“{item.Name}”未配置下载来源。");
+        var type = download.Type?.ToLowerInvariant();
+        if (type is not ("githubrelease" or "direct"))
+        {
+            throw new SoftwareDownloadException($"“{item.Name}”的下载类型 {download.Type} 不需要文件下载器处理。");
+        }
+
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解析下载线路", null, "正在解析官方/镜像下载地址…"));
+        var resolved = type == "githubrelease"
+            ? await ResolveGitHubReleaseAsync(item, download, policy, cancellationToken).ConfigureAwait(false)
+            : ResolveDirect(item, download);
+        var candidates = resolved.Candidates;
+        var choice = await _routeSelector.SelectAsync(candidates, policy, cancellationToken).ConfigureAwait(false);
+        await LogAsync(LogLevel.Information, "software.download.route", new Dictionary<string, object?>
+        {
+            ["packageId"] = item.Id,
+            ["reason"] = choice.Reason,
+            ["winner"] = choice.RankedCandidates[0].Id,
+            ["candidateCount"] = choice.RankedCandidates.Count
+        }).ConfigureAwait(false);
+
+        var fileName = ResolveFileName(item, resolved.FileName, download, choice.RankedCandidates[0].Uri);
+        var directory = Path.Combine(_cacheRoot, item.Id!);
+        Directory.CreateDirectory(directory);
+        var finalPath = Path.Combine(directory, fileName);
+        var existing = new FileInfo(finalPath);
+        if (existing.Exists && existing.Length > 0)
+        {
+            if (string.IsNullOrWhiteSpace(resolved.Sha256)
+                || string.Equals(
+                    await ComputeSha256Async(finalPath, cancellationToken).ConfigureAwait(false),
+                    resolved.Sha256,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "下载", 100, "复用已校验的本地缓存。"));
+                return new SoftwareDownloadOutcome(item.Id!, finalPath, "复用本地缓存。", choice.Reason, true);
+            }
+
+            TryDelete(finalPath);
+        }
+
+        Exception? lastError = null;
+        foreach (var candidate in choice.RankedCandidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new SoftwareInstallProgress(
+                item.Id!,
+                item.Name!,
+                "下载",
+                0,
+                $"准备从 {candidate.Id} 下载…"));
+            try
+            {
+                var partPath = finalPath + ".part";
+                TryDelete(partPath);
+                await DownloadCandidateAsync(
+                    partPath,
+                    fileName,
+                    candidate.Uri,
+                    item,
+                    progress,
+                    cancellationToken).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(resolved.Sha256))
+                {
+                    var actual = await ComputeSha256Async(partPath, cancellationToken).ConfigureAwait(false);
+                    if (!string.Equals(actual, resolved.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        TryDelete(partPath);
+                        throw new SoftwareDownloadException(
+                            $"下载文件 SHA256 校验失败：期望 {resolved.Sha256}，实际 {actual}。");
+                    }
+                }
+
+                File.Move(partPath, finalPath, overwrite: true);
+                progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "下载", 100, "下载完成并通过校验。"));
+                await LogAsync(LogLevel.Information, "software.download.completed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["route"] = candidate.Id,
+                    ["file"] = fileName
+                }).ConfigureAwait(false);
+                return new SoftwareDownloadOutcome(item.Id!, finalPath, $"已从 {candidate.Id} 下载。", choice.Reason, false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or SoftwareDownloadException or UnauthorizedAccessException)
+            {
+                lastError = exception;
+                await LogAsync(LogLevel.Warning, "software.download.candidateFailed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["route"] = candidate.Id,
+                    ["error"] = exception.Message
+                }).ConfigureAwait(false);
+            }
+        }
+
+        throw new SoftwareDownloadException(
+            $"“{item.Name}”全部下载线路失败：{lastError?.Message ?? "未知错误"}",
+            lastError ?? new IOException("下载失败"));
+    }
+
+    private static ResolvedDownload ResolveDirect(
+        SoftwareItemDefinition item,
+        DownloadDefinition download)
+    {
+        var urls = new List<string>();
+        if (!string.IsNullOrWhiteSpace(download.Url))
+        {
+            urls.Add(download.Url!);
+        }
+
+        urls.AddRange(download.Urls);
+        var candidates = urls
+            .Select((url, index) => new DownloadCandidate(
+                index == 0 ? "official" : "official-" + (index + 1),
+                new Uri(url, UriKind.Absolute),
+                IsMirror: false))
+            .ToList();
+        return new ResolvedDownload(candidates, download.FileName, null);
+    }
+
+    private async Task<ResolvedDownload> ResolveGitHubReleaseAsync(
+        SoftwareItemDefinition item,
+        DownloadDefinition download,
+        RoutePolicySection? policy,
+        CancellationToken cancellationToken)
+    {
+        var repo = download.Repo!;
+        var regex = new Regex(download.AssetRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var api = new Uri($"https://api.github.com/repos/{repo}/releases?per_page=30", UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, api);
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+        string json;
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new SoftwareDownloadException(
+                    $"GitHub Release 查询失败（{repo}）：HTTP {(int)response.StatusCode}，可能触发匿名 API 限流。");
+            }
+
+            json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new SoftwareDownloadException($"GitHub Release 查询失败（{repo}）：{exception.Message}", exception);
+        }
+
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new SoftwareDownloadException($"GitHub Release 返回格式异常（{repo}）。");
+        }
+
+        var includePrerelease = download.IncludePrerelease == true;
+        foreach (var release in document.RootElement.EnumerateArray())
+        {
+            if (GetBool(release, "draft"))
+            {
+                continue;
+            }
+
+            if (!includePrerelease && GetBool(release, "prerelease"))
+            {
+                continue;
+            }
+
+            if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.TryGetProperty("name", out var nameElement) ? nameElement.GetString() : null;
+                var url = asset.TryGetProperty("browser_download_url", out var urlElement) ? urlElement.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url) || !regex.IsMatch(name!))
+                {
+                    continue;
+                }
+
+                string? sha256 = null;
+                if (asset.TryGetProperty("digest", out var digestElement)
+                    && digestElement.GetString() is { } digest
+                    && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                {
+                    sha256 = digest["sha256:".Length..];
+                }
+
+                var original = new Uri(url!, UriKind.Absolute);
+                var candidates = new List<DownloadCandidate>
+                {
+                    new("github-direct", original, IsMirror: false)
+                };
+                var mirrors = policy?.GithubMirrors ?? [];
+                foreach (var mirror in mirrors)
+                {
+                    if (string.IsNullOrWhiteSpace(mirror.Prefix))
+                    {
+                        continue;
+                    }
+
+                    var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
+                    if (Uri.TryCreate(prefix + url, UriKind.Absolute, out var mirrorUri))
+                    {
+                        candidates.Add(new DownloadCandidate("mirror-" + mirror.Id, mirrorUri, IsMirror: true));
+                    }
+                }
+
+                await LogAsync(LogLevel.Information, "software.download.resolved", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["repo"] = repo,
+                    ["asset"] = name,
+                    ["candidates"] = candidates.Count
+                }).ConfigureAwait(false);
+                return new ResolvedDownload(candidates, name, sha256);
+            }
+        }
+
+        throw new SoftwareDownloadException(
+            $"GitHub Release 未找到匹配资源（{repo}，assetRegex={download.AssetRegex}）。");
+    }
+
+    private async Task DownloadCandidateAsync(
+        string partPath,
+        string fileName,
+        Uri uri,
+        SoftwareItemDefinition item,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var imageProgress = new ActionProgress<ImageTransferProgress>(value => progress?.Report(new SoftwareInstallProgress(
+            item.Id!,
+            item.Name!,
+            "下载",
+            value.Percent,
+            value.Message ?? $"已下载 {value.BytesTransferred / 1024d / 1024d:0.0} MB")));
+
+        using var firstRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+        firstRequest.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+        HttpResponseMessage? firstResponse = null;
+        try
+        {
+            firstResponse = await _httpClient.SendAsync(
+                firstRequest,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+            if (!firstResponse.IsSuccessStatusCode)
+            {
+                throw new SoftwareDownloadException($"下载失败：HTTP {(int)firstResponse.StatusCode}（{uri.Host}）。");
+            }
+
+            var totalBytes = firstResponse.Content.Headers.ContentLength;
+            if (totalBytes is >= DownloadConcurrency.HttpSegmentThresholdBytes)
+            {
+                var etag = firstResponse.Headers.ETag?.ToString();
+                var lastModified = firstResponse.Content.Headers.LastModified?.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                firstResponse.Dispose();
+                firstResponse = null;
+                var directory = Path.GetDirectoryName(partPath);
+                if (await _segmented.TryDownloadAsync(
+                        partPath,
+                        directory,
+                        uri,
+                        totalBytes.Value,
+                        etag,
+                        lastModified,
+                        imageProgress,
+                        cancellationToken).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                using var retryRequest = new HttpRequestMessage(HttpMethod.Get, uri);
+                retryRequest.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+                firstResponse = await _httpClient.SendAsync(
+                    retryRequest,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken).ConfigureAwait(false);
+                if (!firstResponse.IsSuccessStatusCode)
+                {
+                    throw new SoftwareDownloadException($"下载失败：HTTP {(int)firstResponse.StatusCode}（{uri.Host}）。");
+                }
+            }
+
+            await using var source = await firstResponse.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var length = firstResponse.Content.Headers.ContentLength;
+            await CopyToFileAsync(source, partPath, length, item, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new SoftwareDownloadException($"下载失败（{uri.Host}）：{exception.Message}", exception);
+        }
+        finally
+        {
+            firstResponse?.Dispose();
+        }
+    }
+
+    private static async Task CopyToFileAsync(
+        Stream source,
+        string path,
+        long? totalBytes,
+        SoftwareItemDefinition item,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(DownloadConcurrency.StreamBufferBytes);
+        await using var destination = new FileStream(
+            path,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            DownloadConcurrency.StreamBufferBytes,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var written = 0L;
+        var lastReport = 0L;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (true)
+            {
+                var read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                written += read;
+                var now = stopwatch.ElapsedMilliseconds;
+                if (progress is not null && (now - lastReport >= 250 || written == totalBytes))
+                {
+                    lastReport = now;
+                    var percent = totalBytes is > 0
+                        ? Math.Clamp(written / (double)totalBytes.Value * 100d, 0, 100)
+                        : (double?)null;
+                    progress.Report(new SoftwareInstallProgress(
+                        item.Id!,
+                        item.Name!,
+                        "下载",
+                        percent,
+                        totalBytes is > 0
+                            ? $"{written / 1024d / 1024d:0.0} / {totalBytes.Value / 1024d / 1024d:0.0} MB"
+                            : $"{written / 1024d / 1024d:0.0} MB"));
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static string ResolveFileName(
+        SoftwareItemDefinition item,
+        string? resolvedName,
+        DownloadDefinition download,
+        Uri winner)
+    {
+        var candidate = !string.IsNullOrWhiteSpace(resolvedName)
+            ? resolvedName!
+            : !string.IsNullOrWhiteSpace(download.FileName)
+                ? download.FileName!
+                : Path.GetFileName(winner.AbsolutePath);
+        if (string.IsNullOrWhiteSpace(candidate) || candidate.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            var extension = item.Install?.Kind?.ToLowerInvariant() switch
+            {
+                "msi" => ".msi",
+                "zip" => ".zip",
+                "exe" => ".exe",
+                _ => ".bin"
+            };
+            candidate = item.Id + extension;
+        }
+
+        return candidate;
+    }
+
+    private static bool GetBool(JsonElement element, string property)
+        => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            1024 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // 清理临时文件失败不阻断。
+        }
+    }
+
+    private Task LogAsync(LogLevel level, string message, IReadOnlyDictionary<string, object?> properties)
+        => _logger?.LogAsync(LogEntry.Create(level, message, null, properties), CancellationToken.None)
+            ?? Task.CompletedTask;
+
+    private sealed record ResolvedDownload(
+        IReadOnlyList<DownloadCandidate> Candidates,
+        string? FileName,
+        string? Sha256);
+
+    private sealed class ActionProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _action;
+
+        public ActionProgress(Action<T> action) => _action = action;
+
+        public void Report(T value) => _action(value);
+    }
+}

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Processes;
 
@@ -25,7 +26,12 @@ public sealed class PeGuidedOrchestrator
     private const long BytesPerGb = 1024L * 1024 * 1024;
     private const string RamLogDirectory = @"X:\DesktopOps";
     private const string UnattendFileName = "unattend.xml";
+
+    /// <summary>暂存目录内外置首登脚本的子目录名。</summary>
+    public const string FirstLogonScriptsDirectoryName = "firstlogon";
+
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private static readonly Encoding Utf8Bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
 
     private readonly IProcessRunner _runner;
     private readonly IEnvironmentProbe _probe;
@@ -112,6 +118,31 @@ public sealed class PeGuidedOrchestrator
         if (!string.IsNullOrWhiteSpace(request.UnattendContent))
         {
             File.WriteAllText(Path.Combine(staging, UnattendFileName), request.UnattendContent, Utf8NoBom);
+        }
+
+        var scriptsDirectory = Path.Combine(staging, FirstLogonScriptsDirectoryName);
+        if (Directory.Exists(scriptsDirectory))
+        {
+            Directory.Delete(scriptsDirectory, recursive: true);
+        }
+
+        if (request.FirstLogonScripts.Count > 0)
+        {
+            foreach (var script in request.FirstLogonScripts)
+            {
+                if (string.IsNullOrWhiteSpace(script.FileName)
+                    || !string.Equals(Path.GetFileName(script.FileName), script.FileName, StringComparison.Ordinal))
+                {
+                    return new DeploymentPlanPrepareOutcome(
+                        false, string.Empty, string.Empty, 0, ["首登脚本文件名非法：" + script.FileName]);
+                }
+            }
+
+            Directory.CreateDirectory(scriptsDirectory);
+            foreach (var script in request.FirstLogonScripts)
+            {
+                File.WriteAllText(Path.Combine(scriptsDirectory, script.FileName), script.Content, Utf8Bom);
+            }
         }
 
         var (copied, templatesDirectory) = CopyTemplates(request.TemplatesRoot, staging);
@@ -304,7 +335,68 @@ public sealed class PeGuidedOrchestrator
         var evidenceShareUnc = string.IsNullOrWhiteSpace(runRequest.FirstBootEvidenceShareUnc)
             ? null
             : runRequest.FirstBootEvidenceShareUnc!.Trim();
-        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId);
+
+        // unattend 源通常位于目标系统分区的暂存目录，会在 D08 格式化时被清除；
+        // 真实执行前先读入内存并随请求传入，同时在任何磁盘变更前校验存在性。
+        string? unattendContent = null;
+        if (!dryRun && !string.IsNullOrWhiteSpace(unattendSourcePath))
+        {
+            if (!File.Exists(unattendSourcePath))
+            {
+                var missingUnattend = "unattend 源文件不存在：" + unattendSourcePath + "（已在任何磁盘变更前阻断）。";
+                return Fail(
+                    StageExitCodes.Guard,
+                    missingUnattend,
+                    plan,
+                    planFile,
+                    [missingUnattend]);
+            }
+
+            try
+            {
+                unattendContent = await File.ReadAllTextAsync(unattendSourcePath, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                var readError = "读取 unattend 源文件失败：" + unattendSourcePath + "：" + exception.Message;
+                return Fail(
+                    StageExitCodes.Environment,
+                    readError,
+                    plan,
+                    planFile,
+                    [readError]);
+            }
+        }
+
+        // 外置首登脚本同样位于暂存目录（可能位于将被格式化的目标分区），在磁盘变更前读入内存。
+        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts = [];
+        if (!dryRun && unattendContent is not null && !string.IsNullOrWhiteSpace(planDirectory))
+        {
+            var scriptsDirectory = Path.Combine(planDirectory, FirstLogonScriptsDirectoryName);
+            if (Directory.Exists(scriptsDirectory))
+            {
+                try
+                {
+                    var loaded = new List<FirstLogonScriptFile>();
+                    foreach (var file in Directory.EnumerateFiles(scriptsDirectory, "*.ps1")
+                                 .OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+                    {
+                        loaded.Add(new FirstLogonScriptFile(
+                            Path.GetFileName(file),
+                            await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false)));
+                    }
+
+                    firstLogonScripts = loaded;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    var readError = "读取外置首登脚本失败：" + scriptsDirectory + "：" + exception.Message;
+                    return Fail(StageExitCodes.Environment, readError, plan, planFile, [readError]);
+                }
+            }
+        }
+
+        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, unattendContent, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId, firstLogonScripts);
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
@@ -420,10 +512,12 @@ public sealed class PeGuidedOrchestrator
         string? confirmToken,
         string? bcdToken,
         string? unattendSourcePath,
+        string? unattendContent,
         bool emitFirstBootEvidence,
         string? evidenceShareUnc,
         DeploymentCleanup? cleanup,
-        string? jobId)
+        string? jobId,
+        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts)
         => new()
         {
             MediaRoot = plan.MediaRoot,
@@ -443,6 +537,8 @@ public sealed class PeGuidedOrchestrator
             BcdToken = bcdToken,
             TemplatesRoot = templatesRoot,
             UnattendSourcePath = unattendSourcePath,
+            UnattendContent = unattendContent,
+            FirstLogonScripts = firstLogonScripts,
             EmitFirstBootEvidence = emitFirstBootEvidence,
             FirstBootEvidenceShareUnc = evidenceShareUnc,
             FirstLogonCleanup = cleanup,

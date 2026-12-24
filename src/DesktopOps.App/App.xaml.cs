@@ -45,6 +45,11 @@ public partial class App : Application
     /// <param name="args">启动参数。</param>
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        if (!AdministratorGuard.EnsureElevatedOrExit())
+        {
+            return;
+        }
+
         Services = new AppServices(DispatcherQueue.GetForCurrentThread());
         Services.Theme.ApplyInitial(Resources);
         _window = new MainWindow();

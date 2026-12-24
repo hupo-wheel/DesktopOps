@@ -1,12 +1,16 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using DesktopOps.App.Controls;
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Pe;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace DesktopOps.App.Views;
 
@@ -127,6 +131,38 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         await RefreshPreflightAsync();
     }
 
+    private async void OnCarrierBrowseClick(object sender, RoutedEventArgs e)
+    {
+        var window = ((App)Application.Current).MainWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        var windowId = Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(window));
+        if (Pe.CarrierKindIndex == 0)
+        {
+            var folderPicker = new FolderPicker(windowId);
+            var folder = await folderPicker.PickSingleFolderAsync();
+            if (folder is not null)
+            {
+                Pe.CarrierPath = folder.Path;
+            }
+        }
+        else
+        {
+            var filePicker = new FileOpenPicker(windowId);
+            filePicker.FileTypeFilter.Add(".iso");
+            var file = await filePicker.PickSingleFileAsync();
+            if (file is not null)
+            {
+                Pe.CarrierPath = file.Path;
+            }
+        }
+
+        await RefreshPreflightAsync();
+    }
+
     private void OnGenerateClick(object sender, RoutedEventArgs e)
     {
         Review.Generate();
@@ -196,36 +232,19 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
 
     private async Task<bool> ConfirmStartAsync()
     {
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(new TextBlock
-        {
-            Text = _strings.Get("Review.FinalConfirmWarning"),
-            TextWrapping = TextWrapping.Wrap
-        });
-        foreach (var line in Review.BuildFinalConfirmItems())
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Margin = new Thickness(12, 0, 0, 0),
-                Text = "• " + line,
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
+        const int countdownSeconds = 10;
+        var remaining = countdownSeconds;
+        var content = new ReinstallConfirmContent();
+        content.SetActionItems(Review.BuildFinalConfirmItems());
+        content.SetCountdown(countdownSeconds, remaining);
 
-        panel.Children.Add(new TextBlock
-        {
-            Margin = new Thickness(0, 8, 0, 0),
-            Text = _strings.Get("Review.FinalWaitHint"),
-            TextWrapping = TextWrapping.Wrap
-        });
-
-        var remaining = 10;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = _strings.Get("Review.FinalConfirmTitle"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 420 },
+            Content = new ScrollViewer { Content = content, MaxHeight = 460 },
             PrimaryButtonText = _strings.Format("Review.FinalPrimaryWait", remaining),
+            PrimaryButtonStyle = Application.Current.Resources["Gnome.DangerButtonStyle"] as Style,
             CloseButtonText = _strings.Get("Review.FinalCancel"),
             DefaultButton = ContentDialogButton.Close,
             IsPrimaryButtonEnabled = false
@@ -237,6 +256,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         timer.Tick += (_, _) =>
         {
             remaining--;
+            content.SetCountdown(countdownSeconds, Math.Max(0, remaining));
             if (remaining > 0)
             {
                 dialog.PrimaryButtonText = _strings.Format("Review.FinalPrimaryWait", remaining);

@@ -9,13 +9,15 @@
     <x:String x:Key="Shortcut.NavExecution">执行</x:String>
     <x:String x:Key="Shortcut.NavWizard">部署向导</x:String>
     <x:String x:Key="Shortcut.NavDeployCenter">执行中心</x:String>
+    <x:String x:Key="Shortcut.NavSoftware">软件安装</x:String>
+    <x:String x:Key="Shortcut.NavCleanup">系统清理</x:String>
     <x:String x:Key="Shortcut.NavLogs">日志</x:String>
-    <x:String x:Key="Shortcut.NavAppearance">外观</x:String>
+    <x:String x:Key="Shortcut.NavSettings">设置</x:String>
     <x:String x:Key="Shortcut.ToggleSidebar">折叠 / 展开侧栏</x:String>
     <x:String x:Key="Shortcut.Quit">退出应用</x:String>
     <x:String x:Key="Shortcut.CloseWindow">关闭窗口</x:String>
     <x:String x:Key="Shortcut.MainMenu">打开主菜单</x:String>
-    <x:String x:Key="Shortcut.Appearance">外观设置</x:String>
+    <x:String x:Key="Shortcut.Settings">打开设置</x:String>
     <x:String x:Key="Shortcut.Overview">显示快捷键总览</x:String>
     <x:String x:Key="Shortcut.Hint">未列出的系统窗口操作（如 Alt+F4）由 Windows 处理。</x:String>
 </ResourceDictionary>

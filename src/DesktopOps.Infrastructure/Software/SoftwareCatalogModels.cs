@@ -1,0 +1,428 @@
+using System.Text.RegularExpressions;
+
+namespace DesktopOps.Infrastructure.Software;
+
+/// <summary>软件目录清单加载失败（fail-closed）。</summary>
+public sealed class SoftwareCatalogException : Exception
+{
+    /// <summary>创建异常。</summary>
+    public SoftwareCatalogException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>创建异常。</summary>
+    public SoftwareCatalogException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>manifests/software/catalog.yaml 的根模型。</summary>
+public sealed class SoftwareCatalogDocument
+{
+    public int? SchemaVersion { get; set; }
+
+    public string? Kind { get; set; }
+
+    public CatalogMetadata? Metadata { get; set; }
+
+    public RoutePolicySection? RoutePolicy { get; set; }
+
+    public List<PhaseDefinition> Phases { get; set; } = [];
+
+    public List<SoftwareItemDefinition> Items { get; set; } = [];
+}
+
+/// <summary>清单元数据。</summary>
+public sealed class CatalogMetadata
+{
+    public string? Id { get; set; }
+
+    public string? DisplayName { get; set; }
+
+    public string? Description { get; set; }
+
+    public bool? RequiresApproval { get; set; }
+
+    public bool? RebootMayBeRequired { get; set; }
+}
+
+/// <summary>下载线路探测与评分策略。</summary>
+public sealed class RoutePolicySection
+{
+    public int? ProbeTimeoutMilliseconds { get; set; }
+
+    public int? ProbeBytes { get; set; }
+
+    public double? LatencyWeight { get; set; }
+
+    public double? ThroughputWeight { get; set; }
+
+    public int? CacheMinutes { get; set; }
+
+    public List<GitHubMirrorDefinition> GithubMirrors { get; set; } = [];
+}
+
+/// <summary>GitHub 下载线路定义：空前缀表示直连 GitHub。</summary>
+public sealed class GitHubMirrorDefinition
+{
+    public string? Id { get; set; }
+
+    public string? Prefix { get; set; }
+}
+
+/// <summary>安装阶段定义。</summary>
+public sealed class PhaseDefinition
+{
+    public int? Phase { get; set; }
+
+    public string? Name { get; set; }
+}
+
+/// <summary>软件条目定义。</summary>
+public sealed class SoftwareItemDefinition
+{
+    public string? Id { get; set; }
+
+    public string? Name { get; set; }
+
+    public string? Publisher { get; set; }
+
+    public string? Version { get; set; }
+
+    public string? Category { get; set; }
+
+    public string? Group { get; set; }
+
+    public string? Description { get; set; }
+
+    public int? Phase { get; set; }
+
+    public int? Order { get; set; }
+
+    public bool? DefaultSelected { get; set; }
+
+    public string? SelectionGroup { get; set; }
+
+    public List<string> DependsOn { get; set; } = [];
+
+    public List<string> AutoSelectWith { get; set; } = [];
+
+    public bool? RequiresAdmin { get; set; }
+
+    public bool? IsDeveloperTool { get; set; }
+
+    public string? Note { get; set; }
+
+    public DownloadDefinition? Download { get; set; }
+
+    public InstallDefinition? Install { get; set; }
+}
+
+/// <summary>下载来源定义。</summary>
+public sealed class DownloadDefinition
+{
+    /// <summary>githubRelease / direct / winget / command / manual。</summary>
+    public string? Type { get; set; }
+
+    public string? Url { get; set; }
+
+    public List<string> Urls { get; set; } = [];
+
+    public string? Repo { get; set; }
+
+    public string? AssetRegex { get; set; }
+
+    public bool? IncludePrerelease { get; set; }
+
+    public string? PackageId { get; set; }
+
+    public string? FileName { get; set; }
+
+    public string? FileNameRegex { get; set; }
+
+    public string? Command { get; set; }
+
+    public string? FallbackCommand { get; set; }
+
+    public List<string> Args { get; set; } = [];
+
+    public List<string> FallbackArgs { get; set; } = [];
+}
+
+/// <summary>安装器定义。</summary>
+public sealed class InstallDefinition
+{
+    /// <summary>exe / msi / winget / command / uvTool / zip / manual / interactive。</summary>
+    public string? Kind { get; set; }
+
+    public string? Args { get; set; }
+
+    public List<string> Arguments { get; set; } = [];
+
+    public List<int> SuccessExitCodes { get; set; } = [];
+
+    public int? TimeoutMinutes { get; set; }
+}
+
+/// <summary>加载、校验并索引软件目录清单。</summary>
+public static class SoftwareCatalogManifestLoader
+{
+    private static readonly Regex IdRegex = new("^[a-z0-9][a-z0-9._-]{0,63}$", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> DownloadTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "githubRelease", "direct", "winget", "command", "manual", "local"
+    };
+
+    private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "exe", "msi", "winget", "command", "uvTool", "zip", "manual", "interactive"
+    };
+
+    /// <summary>加载并校验清单。</summary>
+    public static SoftwareCatalogDocument Load(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!File.Exists(path))
+        {
+            throw new SoftwareCatalogException($"软件目录清单不存在：{path}");
+        }
+
+        SoftwareCatalogDocument? document;
+        try
+        {
+            var deserializer = new YamlDotNet.Serialization.DeserializerBuilder()
+                .WithNamingConvention(YamlDotNet.Serialization.NamingConventions.CamelCaseNamingConvention.Instance)
+                .WithDuplicateKeyChecking()
+                .Build();
+            using var reader = File.OpenText(path);
+            document = deserializer.Deserialize<SoftwareCatalogDocument>(reader);
+        }
+        catch (YamlDotNet.Core.YamlException exception)
+        {
+            throw new SoftwareCatalogException($"软件目录清单 YAML 解析失败：{exception.Message}", exception);
+        }
+
+        if (document is null)
+        {
+            throw new SoftwareCatalogException("软件目录清单内容为空。");
+        }
+
+        Validate(document);
+        return document;
+    }
+
+    private static void Validate(SoftwareCatalogDocument document)
+    {
+        Require(document.SchemaVersion == 1, "schemaVersion 必须为 1。");
+        Require(string.Equals(document.Kind, "desktopops.software-catalog", StringComparison.Ordinal), "kind 必须为 desktopops.software-catalog。");
+        Require(document.Metadata is not null, "metadata 不能为空。");
+        Require(!string.IsNullOrWhiteSpace(document.Metadata!.Id), "metadata.id 不能为空。");
+        Require(document.Metadata.RequiresApproval == true, "metadata.requiresApproval 必须为 true。");
+        Require(document.Items.Count > 0, "items 不能为空。");
+
+        if (document.RoutePolicy is { } policy)
+        {
+            Require(policy.ProbeTimeoutMilliseconds is > 100 and <= 60000, "routePolicy.probeTimeoutMilliseconds 必须在 101-60000。");
+            Require(policy.ProbeBytes is null or (>= 1024 and <= 1048576), "routePolicy.probeBytes 必须在 1024-1048576。");
+            Require(policy.LatencyWeight is >= 0 and <= 1, "routePolicy.latencyWeight 必须在 0-1。");
+            Require(policy.ThroughputWeight is >= 0 and <= 1, "routePolicy.throughputWeight 必须在 0-1。");
+            Require(policy.LatencyWeight is not null && policy.ThroughputWeight is not null
+                && Math.Abs(policy.LatencyWeight.Value + policy.ThroughputWeight.Value - 1) < 0.0001
+                || policy.LatencyWeight is null && policy.ThroughputWeight is null,
+                "routePolicy.latencyWeight 与 throughputWeight 之和必须为 1。");
+            Require(policy.CacheMinutes is null or (>= 0 and <= 1440), "routePolicy.cacheMinutes 必须在 0-1440。");
+            var mirrorIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var mirror in policy.GithubMirrors)
+            {
+                Require(IsId(mirror.Id), "routePolicy.githubMirrors.id 非法：" + mirror.Id);
+                Require(mirrorIds.Add(mirror.Id!), "routePolicy.githubMirrors.id 重复：" + mirror.Id);
+                Require(mirror.Prefix is not null, "routePolicy.githubMirrors.prefix 不能为空：" + mirror.Id);
+                if (mirror.Prefix!.Length > 0)
+                {
+                    Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
+                        "routePolicy.githubMirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
+                }
+            }
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, SoftwareItemDefinition>(StringComparer.Ordinal);
+        foreach (var item in document.Items)
+        {
+            Require(IsId(item.Id), "items.id 非法：" + item.Id);
+            Require(ids.Add(item.Id!), "items.id 重复：" + item.Id);
+            byId[item.Id!] = item;
+            Require(!string.IsNullOrWhiteSpace(item.Name), "items.name 不能为空：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(item.Publisher), "items.publisher 不能为空：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(item.Version), "items.version 不能为空：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(item.Category), "items.category 不能为空：" + item.Id);
+            Require(item.Phase is >= 0 and <= 7, "items.phase 必须在 0-7：" + item.Id);
+            Require(item.Order is null or >= 0, "items.order 必须为非负整数：" + item.Id);
+
+            var isDev = item.IsDeveloperTool == true;
+            if (isDev)
+            {
+                Require(item.Phase >= 6, "开发工具必须排在 P5 开发大类或更后：" + item.Id);
+                Require(item.DefaultSelected != true, "开发工具不能默认勾选：" + item.Id);
+            }
+
+            ValidateDownload(item);
+        }
+
+        foreach (var item in document.Items)
+        {
+            foreach (var dependency in item.DependsOn)
+            {
+                Require(byId.ContainsKey(dependency), $"items.dependsOn 引用了不存在的软件：{item.Id} -> {dependency}");
+                Require(!string.Equals(dependency, item.Id, StringComparison.Ordinal), "items.dependsOn 不能依赖自身：" + item.Id);
+            }
+
+            foreach (var trigger in item.AutoSelectWith)
+            {
+                Require(byId.ContainsKey(trigger), $"items.autoSelectWith 引用了不存在的软件：{item.Id} <- {trigger}");
+            }
+
+            RequireRelationsPhaseOrder(item, byId);
+        }
+
+        ValidateAcyclic(document.Items, byId);
+    }
+
+    private static void ValidateDownload(SoftwareItemDefinition item)
+    {
+        var download = item.Download;
+        Require(download is not null && download.Type is not null && DownloadTypes.Contains(download.Type),
+            "items.download.type 非法：" + item.Id);
+        var type = download!.Type!;
+        switch (type.ToLowerInvariant())
+        {
+            case "githubrelease":
+                Require(!string.IsNullOrWhiteSpace(download.Repo) && download.Repo!.Count(c => c == '/') == 1,
+                    "githubRelease.repo 必须为 owner/repo：" + item.Id);
+                Require(!string.IsNullOrWhiteSpace(download.AssetRegex), "githubRelease.assetRegex 不能为空：" + item.Id);
+                try
+                {
+                    _ = new Regex(download.AssetRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                }
+                catch (ArgumentException)
+                {
+                    throw new SoftwareCatalogException("githubRelease.assetRegex 非法：" + item.Id);
+                }
+
+                break;
+            case "direct":
+                var urls = new List<string>();
+                if (!string.IsNullOrWhiteSpace(download.Url))
+                {
+                    urls.Add(download.Url!);
+                }
+
+                urls.AddRange(download.Urls);
+                Require(urls.Count > 0, "direct 来源至少需要一个 url：" + item.Id);
+                foreach (var url in urls)
+                {
+                    Require(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
+                        "direct 来源 url 必须为 HTTPS：" + item.Id);
+                }
+
+                break;
+            case "winget":
+                Require(!string.IsNullOrWhiteSpace(download.PackageId), "winget.packageId 不能为空：" + item.Id);
+                break;
+            case "command":
+                Require(!string.IsNullOrWhiteSpace(download.Command), "command.command 不能为空：" + item.Id);
+                break;
+            case "manual":
+                if (!string.IsNullOrWhiteSpace(download.Url))
+                {
+                    Require(Uri.TryCreate(download.Url, UriKind.Absolute, out var uri)
+                        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp),
+                        "manual.url 必须为绝对 HTTP(S) 地址：" + item.Id);
+                }
+
+                break;
+            case "local":
+                Require(!string.IsNullOrWhiteSpace(download.FileNameRegex), "local.fileNameRegex 不能为空：" + item.Id);
+                try
+                {
+                    _ = new Regex(download.FileNameRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                }
+                catch (ArgumentException)
+                {
+                    throw new SoftwareCatalogException("local.fileNameRegex 非法：" + item.Id);
+                }
+
+                break;
+        }
+
+        var install = item.Install;
+        Require(install is not null && install.Kind is not null && InstallKinds.Contains(install.Kind),
+            "items.install.kind 非法：" + item.Id);
+        Require(install!.SuccessExitCodes.Count > 0, "items.install.successExitCodes 不能为空：" + item.Id);
+        Require(install.SuccessExitCodes.All(code => code is >= 0 and <= 2_147_483_647),
+            "items.install.successExitCodes 非法：" + item.Id);
+        Require(install.TimeoutMinutes is null or (> 0 and <= 24 * 60), "items.install.timeoutMinutes 必须在 1-1440：" + item.Id);
+    }
+
+    private static void RequireRelationsPhaseOrder(
+        SoftwareItemDefinition item,
+        Dictionary<string, SoftwareItemDefinition> byId)
+    {
+        foreach (var dependency in item.DependsOn)
+        {
+            if (byId.TryGetValue(dependency, out var target) && target.Phase is { } targetPhase && item.Phase is { } phase)
+            {
+                Require(targetPhase <= phase,
+                    $"依赖项阶段不能晚于被依赖项：{item.Id}(P{phase}) 依赖 {dependency}(P{targetPhase})");
+            }
+        }
+    }
+
+    private static void ValidateAcyclic(
+        IReadOnlyList<SoftwareItemDefinition> items,
+        Dictionary<string, SoftwareItemDefinition> byId)
+    {
+        var state = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            Visit(item.Id!);
+        }
+
+        void Visit(string id)
+        {
+            if (state.TryGetValue(id, out var value))
+            {
+                if (value == 1)
+                {
+                    throw new SoftwareCatalogException("items.dependsOn 存在循环依赖：" + id);
+                }
+
+                return;
+            }
+
+            state[id] = 1;
+            if (byId.TryGetValue(id, out var current))
+            {
+                foreach (var dependency in current.DependsOn)
+                {
+                    Visit(dependency);
+                }
+            }
+
+            state[id] = 2;
+        }
+    }
+
+    private static bool IsId(string? value) => value is not null && IdRegex.IsMatch(value);
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new SoftwareCatalogException(message);
+        }
+    }
+}

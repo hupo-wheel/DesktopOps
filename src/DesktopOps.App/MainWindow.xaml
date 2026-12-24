@@ -25,16 +25,22 @@
                 Key="Number5"
                 Invoked="OnNavAcceleratorInvoked"
                 Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="Number6"
+                Invoked="OnNavAcceleratorInvoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="Number7"
+                Invoked="OnNavAcceleratorInvoked"
+                Modifiers="Control" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 自绘 HeaderBar：空白区域作为窗口拖拽区 -->
         <Border x:Name="DragRegion" Grid.Row="0" Background="Transparent" />
 
-        <!-- GNOME 三段式：左=侧栏切换，中=窗口标题，右=主菜单 + 窗控 -->
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -94,9 +100,9 @@
                                 Text="{StaticResource AppShell.Menu.Shortcuts}" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
-                                Click="OnAppearanceMenuClick"
+                                Click="OnSettingsMenuClick"
                                 KeyboardAcceleratorTextOverride="Ctrl+,"
-                                Text="{StaticResource AppShell.Menu.Appearance}" />
+                                Text="{StaticResource AppShell.Menu.Settings}" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 Click="OnAboutMenuClick"
@@ -145,7 +151,6 @@
                 Grid.Column="1"
                 IsNavigationStackEnabled="False" />
 
-            <!-- 抽屉遮罩：窄窗以覆盖方式展开侧栏时显示 -->
             <Border
                 x:Name="DrawerScrim"
                 Grid.ColumnSpan="2"
@@ -154,7 +159,6 @@
                 Tapped="OnDrawerScrimTapped"
                 Visibility="Collapsed" />
 
-            <!-- 侧栏：宽窗停靠在左列；窄窗以 230px 抽屉覆盖内容 -->
             <Border
                 x:Name="SidebarPanel"
                 Grid.ColumnSpan="2"
@@ -169,7 +173,13 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <StackPanel x:Name="NavPanel" Margin="10,12" Spacing="3">
+                    <StackPanel x:Name="NavPanel" Margin="10,14,10,8" Spacing="4">
+                        <TextBlock
+                            Margin="12,0,0,4"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{StaticResource AppShell.Section.SystemDeploy}" />
+
                         <Button
                             x:Name="NavExecution"
                             AutomationProperties.AcceleratorKey="Ctrl+1"
@@ -180,7 +190,7 @@
                             ToolTipService.ToolTip="执行 (Ctrl+1)">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE768;" />
-                                <TextBlock x:Name="NavExecutionText" Text="执行" />
+                                <TextBlock x:Name="NavExecutionText" Text="{StaticResource AppShell.Nav.Execution}" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -193,7 +203,7 @@
                             ToolTipService.ToolTip="部署向导 (Ctrl+2)">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE8F1;" />
-                                <TextBlock x:Name="NavWizardText" Text="部署向导" />
+                                <TextBlock x:Name="NavWizardText" Text="{StaticResource AppShell.Nav.Wizard}" />
                             </StackPanel>
                         </Button>
                         <Button
@@ -206,36 +216,79 @@
                             ToolTipService.ToolTip="执行中心 (Ctrl+3)">
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon FontSize="15" Glyph="&#xE8B7;" />
-                                <TextBlock x:Name="NavDeployCenterText" Text="执行中心" />
+                                <TextBlock x:Name="NavDeployCenterText" Text="{StaticResource AppShell.Nav.DeployCenter}" />
                             </StackPanel>
                         </Button>
+
+                        <TextBlock
+                            Margin="12,14,0,4"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{StaticResource AppShell.Section.PostDeploy}" />
+
                         <Button
-                            x:Name="NavLogs"
+                            x:Name="NavSoftwareInstall"
                             AutomationProperties.AcceleratorKey="Ctrl+4"
-                            AutomationProperties.Name="日志"
+                            AutomationProperties.Name="软件安装"
                             Click="OnNavClick"
                             Style="{StaticResource Gnome.SidebarItemStyle}"
-                            Tag="logs"
-                            ToolTipService.ToolTip="日志 (Ctrl+4)">
+                            Tag="software"
+                            ToolTipService.ToolTip="软件安装 (Ctrl+4)">
                             <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon FontSize="15" Glyph="&#xE8A5;" />
-                                <TextBlock x:Name="NavLogsText" Text="日志" />
+                                <FontIcon FontSize="15" Glyph="&#xE896;" />
+                                <TextBlock Text="{StaticResource AppShell.Nav.Software}" />
                             </StackPanel>
                         </Button>
                         <Button
-                            x:Name="NavAppearance"
+                            x:Name="NavSystemCleanup"
                             AutomationProperties.AcceleratorKey="Ctrl+5"
-                            AutomationProperties.Name="外观"
+                            AutomationProperties.Name="系统清理"
                             Click="OnNavClick"
                             Style="{StaticResource Gnome.SidebarItemStyle}"
-                            Tag="appearance"
-                            ToolTipService.ToolTip="外观 (Ctrl+5)">
+                            Tag="cleanup"
+                            ToolTipService.ToolTip="系统清理 (Ctrl+5)">
                             <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon FontSize="15" Glyph="&#xE790;" />
-                                <TextBlock x:Name="NavAppearanceText" Text="外观" />
+                                <FontIcon FontSize="15" Glyph="&#xE8C8;" />
+                                <TextBlock Text="{StaticResource AppShell.Nav.Cleanup}" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
+
+                    <Border
+                        Grid.Row="1"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                        BorderThickness="0,1,0,0"
+                        Margin="10,0"
+                        Padding="0,10,0,12">
+                        <StackPanel Spacing="4">
+                            <Button
+                                x:Name="NavLogs"
+                                AutomationProperties.AcceleratorKey="Ctrl+6"
+                                AutomationProperties.Name="日志"
+                                Click="OnNavClick"
+                                Style="{StaticResource Gnome.SidebarItemStyle}"
+                                Tag="logs"
+                                ToolTipService.ToolTip="日志 (Ctrl+6)">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon FontSize="15" Glyph="&#xE8A5;" />
+                                    <TextBlock x:Name="NavLogsText" Text="{StaticResource AppShell.Nav.Logs}" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="NavSettings"
+                                AutomationProperties.AcceleratorKey="Ctrl+7"
+                                AutomationProperties.Name="设置"
+                                Click="OnNavClick"
+                                Style="{StaticResource Gnome.SidebarItemStyle}"
+                                Tag="settings"
+                                ToolTipService.ToolTip="设置 (Ctrl+7)">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon FontSize="15" Glyph="&#xE790;" />
+                                    <TextBlock Text="{StaticResource AppShell.Nav.Settings}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
 
                     <Border
                         x:Name="SidebarSelectedProbe"

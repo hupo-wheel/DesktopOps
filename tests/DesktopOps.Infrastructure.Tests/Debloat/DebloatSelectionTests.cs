@@ -63,12 +63,11 @@ public sealed class DebloatSelectionTests
     {
         var removals = DebloatCatalog.AppxRemovals(LoadSet());
 
-        removals.Should().HaveCount(38);
+        removals.Should().HaveCount(36);
         removals.Should().OnlyContain(package =>
             !string.IsNullOrWhiteSpace(package.DisplayName) && !string.IsNullOrWhiteSpace(package.Group));
         removals.Select(package => package.DisplayName)
             .Should().OnlyHaveUniqueItems("显示名重复会让逐应用勾选产生歧义");
-        removals.Should().Contain(package => package.Name == "Microsoft.Paint");
         removals.Select(package => package.Name).Should().NotContain(
             "Microsoft.WindowsStore",
             "Microsoft.StorePurchaseApp",
@@ -77,7 +76,36 @@ public sealed class DebloatSelectionTests
             "Microsoft.Windows.Photos",
             "Microsoft.WindowsCalculator",
             "Microsoft.WindowsNotepad",
-            "Microsoft.ScreenSketch");
+            "Microsoft.ScreenSketch",
+            "Microsoft.Paint",
+            "Microsoft.MSPaint",
+            "Microsoft.WindowsTerminal",
+            "Microsoft.WindowsTerminalPreview");
+    }
+
+    [Fact]
+    public void Protected_Appx_Cannot_Be_Forced_Into_Removal_Selection()
+    {
+        var set = LoadSet();
+        set.AppxSelection.Protected.Should().Contain(
+            "Microsoft.Paint",
+            "Microsoft.MSPaint",
+            "Microsoft.WindowsTerminal");
+
+        var filtered = DebloatCatalog.Apply(
+            set,
+            Selection(
+                appx: true,
+                appxPackages:
+                [
+                    "Microsoft.Paint",
+                    "Microsoft.MSPaint",
+                    "Microsoft.WindowsTerminal",
+                    "Microsoft.BingSearch"
+                ]));
+
+        var targets = filtered.AppxSelection.Packages.Select(package => package.Name).ToArray();
+        targets.Should().Equal("Microsoft.BingSearch");
     }
 
     [Fact]
@@ -132,7 +160,7 @@ public sealed class DebloatSelectionTests
                 true,
                 DebloatCatalog.DefenderGroups));
 
-        filtered.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(38);
+        filtered.AppxSelection.Packages.Count(package => package.Remove == true).Should().Be(36);
         filtered.Optimizations.RegistryValues.Should().HaveCount(4);
         filtered.Optimizations.ScheduledTasks.Should().HaveCount(4);
         filtered.Optimizations.DefenderPolicy.Should().NotBeNull();

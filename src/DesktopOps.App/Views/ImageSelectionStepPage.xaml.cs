@@ -16,7 +16,8 @@ public sealed partial class ImageSelectionStepPage : Page
             services.Wizard,
             services.Logger,
             services.ServerHardware,
-            services.AppxProbe);
+            services.AppxProbe,
+            services.HostEdition);
         ViewModel.ServerHardwareWarningRequested += OnServerHardwareWarningRequested;
         InitializeComponent();
         Loaded += OnLoaded;
@@ -37,16 +38,15 @@ public sealed partial class ImageSelectionStepPage : Page
         Frame?.Navigate(typeof(ImageSourceStepPage));
     }
 
-    private void OnNextClick(object sender, RoutedEventArgs e)
+    private async void OnNextClick(object sender, RoutedEventArgs e)
     {
         if (!ViewModel.CanGoNext)
         {
             return;
         }
 
-        // 服务器镜像点击下一步时自动选择“数据中心版（含桌面体验）”；若因此切换了索引则等待新索引扫描完成。
-        ViewModel.SelectPreferredServerEdition();
-        if (!ViewModel.CanGoNext)
+        // 用户确认要安装的版本后，才执行一次只读预装应用扫描并缓存结果。
+        if (!await ViewModel.ConfirmAndScanAsync())
         {
             return;
         }

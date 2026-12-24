@@ -18,9 +18,29 @@ internal sealed class HttpSegmentedDownloader
         _httpClient = httpClient;
     }
 
-    /// <summary>尝试多线程分段下载；服务器不支持 Range 时返回 false 并保留原响应供单线程回退。</summary>
-    public async Task<bool> TryDownloadAsync(
+    /// <summary>镜像下载入口：兼容原有 ImageCacheLayout 调用。</summary>
+    public Task<bool> TryDownloadAsync(
         ImageCacheLayout layout,
+        Uri uri,
+        long totalBytes,
+        string? etag,
+        string? lastModified,
+        IProgress<ImageTransferProgress>? progress,
+        CancellationToken cancellationToken)
+        => TryDownloadAsync(
+            layout.PartPath,
+            layout.IncomingDirectory,
+            uri,
+            totalBytes,
+            etag,
+            lastModified,
+            progress,
+            cancellationToken);
+
+    /// <summary>尝试多线程分段下载任意文件；服务器不支持 Range 时返回 false 并保留原响应供单线程回退。</summary>
+    public async Task<bool> TryDownloadAsync(
+        string partPath,
+        string? directory,
         Uri uri,
         long totalBytes,
         string? etag,
@@ -40,7 +60,11 @@ internal sealed class HttpSegmentedDownloader
             return false;
         }
 
-        Directory.CreateDirectory(layout.IncomingDirectory);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
         var segmentLength = totalBytes / segmentCount;
         var segmentFiles = new List<string>(segmentCount);
         var segmentBytes = new long[segmentCount];
@@ -77,7 +101,7 @@ internal sealed class HttpSegmentedDownloader
 
         for (var i = 0; i < segmentCount; i++)
         {
-            segmentFiles.Add(layout.PartPath + ".seg" + i.ToString(CultureInfo.InvariantCulture));
+            segmentFiles.Add(partPath + ".seg" + i.ToString(CultureInfo.InvariantCulture));
             TryDelete(segmentFiles[i]);
         }
 
@@ -124,7 +148,7 @@ internal sealed class HttpSegmentedDownloader
                 return false;
             }
 
-            await MergeSegmentsAsync(segmentFiles, layout.PartPath, totalBytes, progress, cancellationToken)
+            await MergeSegmentsAsync(segmentFiles, partPath, totalBytes, progress, cancellationToken)
                 .ConfigureAwait(false);
             Report(true, "多线程分段下载完成。");
             foreach (var file in segmentFiles)

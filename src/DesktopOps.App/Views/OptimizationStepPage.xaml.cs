@@ -12,7 +12,6 @@ public sealed partial class OptimizationStepPage : Page
 {
     private readonly WizardSession _session;
     private readonly StringResources _strings;
-    private bool _syncingMode;
 
     /// <summary>创建页面；优先复用向导会话中缓存的显示模型。</summary>
     public OptimizationStepPage()
@@ -29,7 +28,6 @@ public sealed partial class OptimizationStepPage : Page
         {
             ViewModel = new Step8SystemOptimizeViewModel(
                 _session,
-                services.Settings.WizardMode,
                 services.AppxProbe);
             _session.OptimizationStepViewModel = ViewModel;
         }
@@ -44,28 +42,13 @@ public sealed partial class OptimizationStepPage : Page
     public Step8SystemOptimizeViewModel ViewModel { get; }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        _syncingMode = true;
-        ModeButtons.SelectedIndex = ViewModel.IsExpertMode ? 1 : 0;
-        _syncingMode = false;
-        _ = ViewModel.EnsureAppxProbedAsync();
-    }
+        => _ = ViewModel.EnsureAppxProbedAsync();
 
     private void OnRetryAppxProbeClick(object sender, RoutedEventArgs e)
         => _ = ViewModel.RetryAppxProbeAsync();
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
         => ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-
-    private void OnModeSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_syncingMode || ModeButtons.SelectedIndex < 0)
-        {
-            return;
-        }
-
-        ViewModel.IsExpertMode = ModeButtons.SelectedIndex == 1;
-    }
 
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
         => ViewModel.SearchText = sender.Text;

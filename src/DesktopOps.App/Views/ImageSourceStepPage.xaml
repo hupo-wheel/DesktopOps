@@ -1,22 +1,15 @@
 <Page
     x:Class="DesktopOps.App.Views.ImageSourceStepPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls">
     <ScrollViewer Padding="0,0,0,24">
         <StackPanel
-            MaxWidth="1000"
-            HorizontalAlignment="Center"
+            HorizontalAlignment="Stretch"
             Spacing="{StaticResource Md3.Spacing.SectionGap}">
-            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                <TextBlock
-                    Style="{StaticResource SubtitleTextBlockStyle}"
-                    Text="第 1 步：系统镜像（1/2 选择来源）" />
-                <TextBlock
-                    Style="{StaticResource BodyTextBlockStyle}"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="支持本地文件、SMB/UNC 共享、匿名 HTTP(S)、ED2K 链接与 BitTorrent 磁力链接。粘贴或导入 ED2K / 磁力链接后会自动识别并直接开始下载；本地选择 ISO 后会自动挂载、定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验。复制完成后在下一步解析系统版本并同步扫描预装应用。仅支持 Windows 镜像。"
-                    TextWrapping="Wrap" />
-            </StackPanel>
+            <controls:PageHeader
+                Description="支持本地文件、SMB/UNC 共享、匿名 HTTP(S)、ED2K 链接与 BitTorrent 磁力链接。粘贴或导入 ED2K / 磁力链接后会自动识别并直接开始下载；本地选择 ISO 后会自动挂载、定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验。复制完成后在下一步解析系统版本并同步扫描预装应用。仅支持 Windows 镜像。"
+                Title="第 1 步：系统镜像（1/2 选择来源）" />
 
             <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
                 <StackPanel Spacing="{StaticResource Md3.Spacing.Lg}">

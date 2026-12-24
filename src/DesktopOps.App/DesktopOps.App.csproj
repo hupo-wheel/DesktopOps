@@ -65,6 +65,12 @@
              Link="manifests\ed2k\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+
+    <!-- 软件安装目录清单：全部软件、阶段顺序、来源与线路策略均由清单驱动。 -->
+    <Content Include="..\..\manifests\software\**\*.yaml"
+             Link="manifests\software\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\assets\oem\**\*"
              Link="assets\oem\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
@@ -91,5 +97,18 @@
     <Copy SourceFiles="@(_WinUIResourceToPublish)"
           DestinationFiles="@(_WinUIResourceToPublish->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
           SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- PE 端 CLI 单文件载荷随应用发布，保证界面一键部署默认能注入 Program Files\DesktopOps\DesktopOps.Cli.exe。 -->
+  <Target Name="PublishPePayload"
+          AfterTargets="Publish"
+          Condition="'$(WindowsPackageType)' == 'None'">
+    <PropertyGroup>
+      <_PePayloadDir>$([MSBuild]::NormalizePath('$(PublishDir)', 'payload'))</_PePayloadDir>
+      <_PeCliProject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', 'DesktopOps.Cli', 'DesktopOps.Cli.csproj'))</_PeCliProject>
+    </PropertyGroup>
+    <Exec Command="dotnet publish &quot;$(_PeCliProject)&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o &quot;$(_PePayloadDir)&quot; --no-restore" />
+    <Error Condition="!Exists('$(_PePayloadDir)\DesktopOps.Cli.exe')"
+           Text="PE 载荷发布失败：未生成 payload\DesktopOps.Cli.exe" />
   </Target>
 </Project>

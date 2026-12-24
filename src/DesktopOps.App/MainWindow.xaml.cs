@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
     private const int OemCommaKey = 188;
     private const int OemQuestionKey = 191;
     private const double PageSlideDistance = 16;
-    private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "logs", "appearance"];
+    private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "software", "cleanup", "logs", "settings"];
 
     private readonly Dictionary<string, Button> _navButtons = new();
     private OverlappedPresenter? _presenter;
@@ -49,8 +49,10 @@ public sealed partial class MainWindow : Window
         _navButtons["execution"] = NavExecution;
         _navButtons["wizard"] = NavWizard;
         _navButtons["deploycenter"] = NavDeployCenter;
+        _navButtons["software"] = NavSoftwareInstall;
+        _navButtons["cleanup"] = NavSystemCleanup;
         _navButtons["logs"] = NavLogs;
-        _navButtons["appearance"] = NavAppearance;
+        _navButtons["settings"] = NavSettings;
 
         ConfigureWindow();
         RegisterShortcuts();
@@ -141,7 +143,7 @@ public sealed partial class MainWindow : Window
     {
         AddAccelerator(VirtualKey.Q, VirtualKeyModifiers.Control, _ => Close());
         AddAccelerator(VirtualKey.W, VirtualKeyModifiers.Control, _ => Close());
-        AddAccelerator((VirtualKey)OemCommaKey, VirtualKeyModifiers.Control, _ => NavigateToTag("appearance"));
+        AddAccelerator((VirtualKey)OemCommaKey, VirtualKeyModifiers.Control, _ => NavigateToTag("settings"));
         AddAccelerator(VirtualKey.F9, VirtualKeyModifiers.None, _ => ToggleSidebar());
         AddAccelerator(VirtualKey.F10, VirtualKeyModifiers.None, _ => MainMenuFlyout.ShowAt(MainMenuButton));
         AddAccelerator(
@@ -178,7 +180,7 @@ public sealed partial class MainWindow : Window
 
     private void OnShortcutsMenuClick(object sender, RoutedEventArgs e) => _ = ShowShortcutsAsync();
 
-    private void OnAppearanceMenuClick(object sender, RoutedEventArgs e) => NavigateToTag("appearance");
+    private void OnSettingsMenuClick(object sender, RoutedEventArgs e) => NavigateToTag("settings");
 
     private async void OnAboutMenuClick(object sender, RoutedEventArgs e)
     {
@@ -285,8 +287,10 @@ public sealed partial class MainWindow : Window
             VirtualKey.Number1 => "execution",
             VirtualKey.Number2 => "wizard",
             VirtualKey.Number3 => "deploycenter",
-            VirtualKey.Number4 => "logs",
-            VirtualKey.Number5 => "appearance",
+            VirtualKey.Number4 => "software",
+            VirtualKey.Number5 => "cleanup",
+            VirtualKey.Number6 => "logs",
+            VirtualKey.Number7 => "settings",
             _ => null
         };
 
@@ -304,8 +308,10 @@ public sealed partial class MainWindow : Window
             "execution" => typeof(ExecutionPage),
             "wizard" => typeof(WizardPage),
             "deploycenter" => typeof(DeployCenterPage),
+            "software" => typeof(SoftwareInstallPage),
+            "cleanup" => typeof(SystemCleanupPage),
             "logs" => typeof(LogsPage),
-            "appearance" => typeof(AppearancePage),
+            "settings" => typeof(SettingsPage),
             _ => null
         };
 
@@ -327,22 +333,17 @@ public sealed partial class MainWindow : Window
         _ when pageType == typeof(ExecutionPage) => "execution",
         _ when pageType == typeof(WizardPage) => "wizard",
         _ when pageType == typeof(DeployCenterPage) => "deploycenter",
+        _ when pageType == typeof(SoftwareInstallPage) => "software",
+        _ when pageType == typeof(SystemCleanupPage) => "cleanup",
         _ when pageType == typeof(LogsPage) => "logs",
-        _ when pageType == typeof(AppearancePage) => "appearance",
+        _ when pageType == typeof(SettingsPage) => "settings",
         _ => null
     };
 
     private void UpdateNavSelection(Type pageType)
     {
-        var selectedTag = pageType switch
-        {
-            _ when pageType == typeof(ExecutionPage) => "execution",
-            _ when pageType == typeof(WizardPage) => "wizard",
-            _ when pageType == typeof(DeployCenterPage) => "deploycenter",
-            _ when pageType == typeof(LogsPage) => "logs",
-            _ when pageType == typeof(AppearancePage) => "appearance",
-            _ => null
-        };
+        var selectedTag = CurrentNavTag(pageType);
+        HeaderTitleText.Text = ResolveHeaderTitle(selectedTag);
 
         var selectedBrush = SidebarSelectedProbe.Background is Brush probe
             ? probe
@@ -350,6 +351,20 @@ public sealed partial class MainWindow : Window
         var transparentBrush = new SolidColorBrush(Colors.Transparent);
         var selectedForeground = Application.Current.Resources["Gnome.SidebarItemSelectedForegroundBrush"] as Brush;
         var normalForeground = Application.Current.Resources["Gnome.SidebarItemForegroundBrush"] as Brush;
+
+        static string ResolveHeaderTitle(string? tag) => (tag switch
+        {
+            "execution" => "AppShell.Nav.Execution",
+            "wizard" => "AppShell.Nav.Wizard",
+            "deploycenter" => "AppShell.Nav.DeployCenter",
+            "software" => "AppShell.Nav.Software",
+            "cleanup" => "AppShell.Nav.Cleanup",
+            "logs" => "AppShell.Nav.Logs",
+            "settings" => "AppShell.Nav.Settings",
+            _ => null
+        } is { } key
+            ? Application.Current.Resources[key] as string
+            : null) ?? (Application.Current.Resources["AppShell.Title"] as string ?? string.Empty);
 
         foreach (var (tag, button) in _navButtons)
         {

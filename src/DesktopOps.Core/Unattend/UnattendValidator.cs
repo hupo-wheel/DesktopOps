@@ -20,7 +20,7 @@ public static class UnattendValidator
     /// <summary>加域时必须提供确定名称。</summary>
     public const string DeviceJoinRequiresNameKey = "Device.JoinRequiresName";
 
-    private static readonly SearchValues<char> UserNameInvalidChars = SearchValues.Create("\\/[]:;|=,+*?<>@\"");
+    private static readonly SearchValues<char> UserNameInvalidChars = SearchValues.Create("\\/[]:;|=,+*?%<>@\"");
 
     private static readonly SearchValues<char> ComputerNameInvalidChars = SearchValues.Create("\\/:*?\"<>|");
 
@@ -54,7 +54,9 @@ public static class UnattendValidator
         }
 
         var name = account.UserName.Trim();
-        if (name.Length > 20 || name.AsSpan().IndexOfAny(UserNameInvalidChars) >= 0)
+        if (name.Length > 20
+            || name.AsSpan().IndexOfAny(UserNameInvalidChars) >= 0
+            || string.Equals(name, "NONE", StringComparison.OrdinalIgnoreCase))
         {
             issues.Add(new UnattendValidationIssue("Account.UserName", AccountUserNameInvalidKey));
         }

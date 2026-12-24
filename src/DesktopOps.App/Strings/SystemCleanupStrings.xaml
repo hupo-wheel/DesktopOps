@@ -1,0 +1,10 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <x:String x:Key="Cleanup.Title">系统清理</x:String>
+    <x:String x:Key="Cleanup.Description">面向重装后新系统的垃圾文件与临时项目清理入口，遵循先只读扫描、人工确认、再执行的流程。</x:String>
+    <x:String x:Key="Cleanup.StatusTitle">清理引擎尚未接入</x:String>
+    <x:String x:Key="Cleanup.StatusInitial">正在检查清理引擎对接状态…</x:String>
+    <x:String x:Key="Cleanup.BoundaryTitle">清理安全边界</x:String>
+    <x:String x:Key="Cleanup.BoundaryMessage">本阶段仅预留只读扫描与执行接口（ISystemCleanupService），默认 dry-run，不触碰磁盘与注册表。后续接入后必须明确列出清理范围并二次确认。</x:String>
+</ResourceDictionary>

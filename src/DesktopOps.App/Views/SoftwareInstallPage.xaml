@@ -1,0 +1,252 @@
+<Page
+    x:Class="DesktopOps.App.Views.SoftwareInstallPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls"
+    xmlns:viewModels="using:DesktopOps.App.ViewModels">
+    <ScrollViewer Padding="24">
+        <StackPanel
+            HorizontalAlignment="Stretch"
+            Spacing="{StaticResource Md3.Spacing.SectionGap}">
+            <controls:PageHeader
+                Description="{StaticResource Software.Description}"
+                Title="{StaticResource Software.Title}" />
+
+            <Border Padding="16" Style="{StaticResource Gnome.CardStyle}">
+                <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
+                    <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{StaticResource Software.OverviewTitle}" />
+                            <TextBlock
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="{StaticResource Md3.Spacing.Sm}">
+                            <Button
+                                Click="OnPlanClick"
+                                Content="{StaticResource Software.PlanButton}"
+                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            <Button
+                                Click="OnDownloadClick"
+                                Content="{StaticResource Software.DownloadSelectedButton}"
+                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </Grid>
+                    <ProgressBar
+                        Maximum="100"
+                        Value="{x:Bind ViewModel.ProgressPercent, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind ViewModel.ProgressText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <InfoBar
+                IsClosable="False"
+                IsOpen="True"
+                Message="{StaticResource Software.BoundaryMessage}"
+                Severity="Informational"
+                Title="{StaticResource Software.BoundaryTitle}" />
+
+            <StackPanel
+                Spacing="{StaticResource Md3.Spacing.Sm}"
+                Visibility="{x:Bind ViewModel.PlanVisibility, Mode=OneWay}">
+                <TextBlock
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="{StaticResource Software.PlanHeader}" />
+                <Border Padding="16" Style="{StaticResource Gnome.CardStyle}">
+                    <TextBlock
+                        IsTextSelectionEnabled="True"
+                        Text="{x:Bind ViewModel.PlanText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Groups}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="viewModels:SoftwarePhaseGroupViewModel">
+                        <Border Padding="0" Style="{StaticResource Gnome.CardStyle}">
+                            <StackPanel>
+                                <Grid
+                                    Padding="12,10"
+                                    Background="Transparent"
+                                    Tapped="OnGroupHeaderTapped">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon
+                                        Margin="0,2,0,0"
+                                        VerticalAlignment="Top"
+                                        FontSize="12"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="{x:Bind ChevronGlyph, Mode=OneWay}" />
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        Margin="8,0,8,0"
+                                        Spacing="2">
+                                        <TextBlock
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="{x:Bind PhaseName}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{x:Bind Hint}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Border
+                                        Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Padding="10,3"
+                                        Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
+                                        CornerRadius="{StaticResource Md3.Shape.Full}">
+                                        <TextBlock
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource Gnome.SwitcherForegroundBrush}"
+                                            Text="{x:Bind SelectedSummary, Mode=OneWay}" />
+                                    </Border>
+                                </Grid>
+
+                                <ItemsControl
+                                    Margin="10,0,10,8"
+                                    ItemsSource="{x:Bind Items}"
+                                    Visibility="{x:Bind ExpandedVisibility, Mode=OneWay}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="viewModels:SoftwareItemViewModel">
+                                            <Grid
+                                                Padding="12,8"
+                                                Background="Transparent"
+                                                ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox
+                                                    Grid.Column="0"
+                                                    MinWidth="0"
+                                                    VerticalAlignment="Top"
+                                                    AutomationProperties.Name="{x:Bind Name}"
+                                                    IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Spacing="{StaticResource Md3.Spacing.Sm}">
+                                                    <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                                        <TextBlock
+                                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                            Text="{x:Bind Name}"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock
+                                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                            Text="{x:Bind PublisherLine}"
+                                                            TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                    <StackPanel
+                                                        Orientation="Horizontal"
+                                                        Spacing="{StaticResource Md3.Spacing.Sm}">
+                                                        <Border
+                                                            Padding="8,2"
+                                                            Background="{ThemeResource Gnome.SwitcherSelectedBrush}"
+                                                            CornerRadius="{StaticResource Md3.Shape.Full}">
+                                                            <TextBlock
+                                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                                Foreground="{ThemeResource Gnome.SwitcherSelectedForegroundBrush}"
+                                                                Text="{x:Bind CategoryTag}" />
+                                                        </Border>
+                                                        <Border
+                                                            Padding="8,2"
+                                                            Background="{ThemeResource Gnome.SidebarItemSelectedBrush}"
+                                                            CornerRadius="{StaticResource Md3.Shape.Full}">
+                                                            <TextBlock
+                                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                                Foreground="{ThemeResource Gnome.SidebarItemSelectedForegroundBrush}"
+                                                                Text="{x:Bind GroupTag}" />
+                                                        </Border>
+                                                        <Border
+                                                            Padding="8,2"
+                                                            Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
+                                                            CornerRadius="{StaticResource Md3.Shape.Full}">
+                                                            <TextBlock
+                                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                                Foreground="{ThemeResource Gnome.SwitcherForegroundBrush}"
+                                                                Text="{x:Bind PhaseTag}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        Style="{StaticResource BodyTextBlockStyle}"
+                                                        Text="{x:Bind Description}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind SourceLine}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind BadgeText}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind BadgeVisibility}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                        Text="{x:Bind LocalFileHint, Mode=OneWay}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind LocalFileVisibility, Mode=OneWay}" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind ActionStatus, Mode=OneWay}"
+                                                        TextWrapping="Wrap"
+                                                        Visibility="{x:Bind ActionStatusVisibility, Mode=OneWay}" />
+                                                </StackPanel>
+                                                <Button
+                                                    Grid.Column="2"
+                                                    VerticalAlignment="Top"
+                                                    Click="OnItemActionClick"
+                                                    Content="{x:Bind ActionText, Mode=OneWay}"
+                                                    IsEnabled="{x:Bind ActionEnabled, Mode=OneWay}"
+                                                    Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                                                    Visibility="{x:Bind ActionVisibility, Mode=OneWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

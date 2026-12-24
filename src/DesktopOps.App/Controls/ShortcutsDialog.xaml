@@ -27,7 +27,7 @@
             <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
     </UserControl.Resources>
-    <ScrollViewer MaxHeight="440">
+    <ScrollViewer MaxHeight="420">
         <StackPanel Width="400" Spacing="16">
             <StackPanel>
                 <TextBlock Style="{StaticResource ShortcutGroupHeaderStyle}" Text="{StaticResource Shortcut.Group.Navigation}" />
@@ -50,12 +50,22 @@
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Border Style="{StaticResource ShortcutKeycapStyle}"><TextBlock Style="{StaticResource ShortcutKeyTextStyle}" Text="Ctrl+4" /></Border>
-                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavLogs}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavSoftware}" />
                     </Grid>
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Border Style="{StaticResource ShortcutKeycapStyle}"><TextBlock Style="{StaticResource ShortcutKeyTextStyle}" Text="Ctrl+5" /></Border>
-                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavAppearance}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavCleanup}" />
+                    </Grid>
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource ShortcutKeycapStyle}"><TextBlock Style="{StaticResource ShortcutKeyTextStyle}" Text="Ctrl+6" /></Border>
+                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavLogs}" />
+                    </Grid>
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource ShortcutKeycapStyle}"><TextBlock Style="{StaticResource ShortcutKeyTextStyle}" Text="Ctrl+7" /></Border>
+                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.NavSettings}" />
                     </Grid>
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -92,7 +102,7 @@
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                         <Border Style="{StaticResource ShortcutKeycapStyle}"><TextBlock Style="{StaticResource ShortcutKeyTextStyle}" Text="Ctrl+," /></Border>
-                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.Appearance}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource ShortcutDescStyle}" Text="{StaticResource Shortcut.Settings}" />
                     </Grid>
                     <Grid ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>

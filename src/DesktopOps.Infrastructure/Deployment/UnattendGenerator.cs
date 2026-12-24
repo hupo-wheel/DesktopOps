@@ -1,5 +1,7 @@
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
+using DesktopOps.Core.Unattend;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
@@ -12,6 +14,9 @@ public sealed record UnattendWriteRequest
     /// <summary>unattend 源文件路径（可选；缺省用内置默认 XML）。</summary>
     public string? SourcePath { get; init; }
 
+    /// <summary>unattend 源内容（优先于 SourcePath；用于部署前预读，避免格式化后源文件被删除）。</summary>
+    public string? SourceContent { get; init; }
+
     /// <summary>是否写入首次登录证据标记。</summary>
     public bool EmitFirstBootEvidence { get; init; }
 
@@ -23,6 +28,12 @@ public sealed record UnattendWriteRequest
 
     /// <summary>首登脚本在部署盘的写入路径（如 W:\Windows\Temp\desktopops-firstlogon.ps1；需要首登任务时必填）。</summary>
     public string? FirstLogonScriptPath { get; init; }
+
+    /// <summary>外置首登脚本文件（unattend FirstLogonCommands 引用的脚本，如写入 W:\Windows\Setup\Scripts\DesktopOps）。</summary>
+    public IReadOnlyList<FirstLogonScriptFile> FirstLogonScripts { get; init; } = [];
+
+    /// <summary>外置首登脚本的落盘目录（目标系统 Windows\Setup\Scripts\DesktopOps 在部署盘的对应路径）。</summary>
+    public string? ScriptsDirectory { get; init; }
 
     /// <summary>作业标识（写入清理报告，可选）。</summary>
     public string? JobId { get; init; }
@@ -222,19 +233,29 @@ public static class UnattendGenerator
         ArgumentException.ThrowIfNullOrWhiteSpace(request.TargetPath);
         var targetPath = request.TargetPath;
         var sourcePath = request.SourcePath;
+        var sourceContent = request.SourceContent;
         var needsFirstLogon = FirstLogonScriptBuilder.NeedsScript(request.EmitFirstBootEvidence, request.Cleanup);
-        var commandLine = sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
+        var commandLine = sourceContent is not null
+            ? "写入 " + targetPath + "（使用预读的 unattend 内容）"
+            : sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
         if (needsFirstLogon)
         {
             commandLine += "（含首登任务 " + FirstLogonScriptBuilder.TaskName + "）";
         }
 
+        if (request.FirstLogonScripts.Count > 0)
+        {
+            commandLine += "（含外置首登脚本 " + request.FirstLogonScripts.Count + " 个）";
+        }
+
         if (options.DryRun)
         {
-            var preview = sourcePath is null
-                ? BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup)
-                : "复制 " + sourcePath + " 到 " + targetPath
-                  + (needsFirstLogon ? "（注入首登任务 " + FirstLogonScriptBuilder.TaskName + "）" : string.Empty);
+            var preview = sourceContent is not null
+                ? sourceContent
+                : sourcePath is null
+                    ? BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup)
+                    : "复制 " + sourcePath + " 到 " + targetPath
+                      + (needsFirstLogon ? "（注入首登任务 " + FirstLogonScriptBuilder.TaskName + "）" : string.Empty);
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Planned, null, null, preview);
         }
 
@@ -245,39 +266,77 @@ public static class UnattendGenerator
                 "需要写入首登任务但未提供 FirstLogonScriptPath。");
         }
 
+        if (request.FirstLogonScripts.Count > 0 && string.IsNullOrWhiteSpace(request.ScriptsDirectory))
+        {
+            return new StageStepResult(
+                StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null,
+                "存在外置首登脚本但未提供 ScriptsDirectory。");
+        }
+
+        foreach (var script in request.FirstLogonScripts)
+        {
+            if (string.IsNullOrWhiteSpace(script.FileName)
+                || !string.Equals(Path.GetFileName(script.FileName), script.FileName, StringComparison.Ordinal))
+            {
+                return new StageStepResult(
+                    StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null,
+                    "外置首登脚本文件名非法：" + script.FileName);
+            }
+        }
+
         try
         {
-            var directory = Path.GetDirectoryName(targetPath);
-            if (!string.IsNullOrEmpty(directory))
+            string xml;
+            if (sourceContent is not null)
             {
-                Directory.CreateDirectory(directory);
+                xml = needsFirstLogon ? InjectFirstLogonTask(sourceContent) : sourceContent;
             }
-
-            if (sourcePath is not null)
+            else if (sourcePath is not null)
             {
                 if (!File.Exists(sourcePath))
                 {
                     return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, "unattend 源文件不存在：" + sourcePath);
                 }
 
-                if (!needsFirstLogon)
-                {
-                    File.Copy(sourcePath, targetPath, overwrite: true);
-                }
-                else
-                {
-                    var xml = await File.ReadAllTextAsync(sourcePath, cancellationToken).ConfigureAwait(false);
-                    var injected = InjectFirstLogonTask(xml);
-                    await File.WriteAllTextAsync(targetPath, injected, new UTF8Encoding(false), cancellationToken)
-                        .ConfigureAwait(false);
-                }
+                var text = await File.ReadAllTextAsync(sourcePath, cancellationToken).ConfigureAwait(false);
+                xml = needsFirstLogon ? InjectFirstLogonTask(text) : text;
             }
             else
             {
-                var xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup);
-                await File.WriteAllTextAsync(targetPath, xml, new UTF8Encoding(false), cancellationToken)
-                    .ConfigureAwait(false);
+                xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup);
             }
+
+            // Windows 会按 schema 拒绝 CommandLine 超过 1024 字符的 oobeSystem 应答文件；写入前先阻断，避免部署后无法开机。
+            var invalid = ValidateFirstLogonCommandLines(xml);
+            if (invalid is not null)
+            {
+                return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, invalid);
+            }
+
+            if (request.FirstLogonScripts.Count > 0)
+            {
+                var scriptsDirectory = request.ScriptsDirectory!;
+                Directory.CreateDirectory(scriptsDirectory);
+                // Windows PowerShell 5.1 仅对带 BOM 的 .ps1 按 UTF-8 解析；脚本内含中文，必须写 BOM。
+                var bom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+                foreach (var script in request.FirstLogonScripts)
+                {
+                    await File.WriteAllTextAsync(
+                        Path.Combine(scriptsDirectory, script.FileName),
+                        script.Content,
+                        bom,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            var directory = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            await File.WriteAllTextAsync(targetPath, xml, new UTF8Encoding(false), cancellationToken)
+                .ConfigureAwait(false);
 
             if (needsFirstLogon)
             {
@@ -307,5 +366,38 @@ public static class UnattendGenerator
         {
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, exception.Message);
         }
+    }
+
+    private static string? ValidateFirstLogonCommandLines(string xml)
+    {
+        XDocument document;
+        try
+        {
+            document = XDocument.Parse(xml);
+        }
+        catch (XmlException exception)
+        {
+            return "unattend XML 解析失败：" + exception.Message;
+        }
+
+        if (document.Root is null)
+        {
+            return "unattend XML 缺少根元素。";
+        }
+
+        var ns = document.Root.Name.Namespace;
+        foreach (var command in document.Descendants(ns + "SynchronousCommand"))
+        {
+            var line = command.Element(ns + "CommandLine")?.Value;
+            if (line is not null && line.Length > UnattendBuilder.MaxFirstLogonCommandLength)
+            {
+                var order = command.Element(ns + "Order")?.Value ?? "?";
+                return string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"unattend FirstLogonCommands 第 {order} 条命令行长度为 {line.Length}，超过 Windows 上限 {UnattendBuilder.MaxFirstLogonCommandLength} 字符，oobeSystem 应答文件会被拒绝。");
+            }
+        }
+
+        return null;
     }
 }

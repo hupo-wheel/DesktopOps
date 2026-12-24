@@ -1,0 +1,30 @@
+<UserControl
+    x:Class="DesktopOps.App.Controls.StatusPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource Gnome.CardStyle}" Padding="32">
+        <StackPanel
+            MaxWidth="560"
+            HorizontalAlignment="Center"
+            Spacing="{StaticResource Md3.Spacing.Md}">
+            <FontIcon
+                HorizontalAlignment="Center"
+                FontSize="32"
+                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                Glyph="{x:Bind Glyph, Mode=OneWay}" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                Style="{StaticResource SubtitleTextBlockStyle}"
+                Text="{x:Bind Title, Mode=OneWay}"
+                TextAlignment="Center"
+                TextWrapping="Wrap" />
+            <TextBlock
+                HorizontalAlignment="Center"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind Description, Mode=OneWay}"
+                TextAlignment="Center"
+                TextWrapping="Wrap" />
+        </StackPanel>
+    </Border>
+</UserControl>

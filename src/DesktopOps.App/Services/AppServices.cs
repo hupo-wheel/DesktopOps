@@ -1,8 +1,11 @@
 using System.Net.Http;
 using DesktopOps.App.ViewModels;
+using DesktopOps.Core.Cleanup;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.SelfCheck;
+using DesktopOps.Core.Software;
+using DesktopOps.Infrastructure.Cleanup;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Desktop;
 using DesktopOps.Infrastructure.Drivers;
@@ -19,6 +22,7 @@ using DesktopOps.Infrastructure.Processes;
 using DesktopOps.Infrastructure.Registry;
 using DesktopOps.Infrastructure.SelfCheck;
 using DesktopOps.Infrastructure.Settings;
+using DesktopOps.Infrastructure.Software;
 using Microsoft.UI.Dispatching;
 
 namespace DesktopOps.App.Services;
@@ -53,12 +57,21 @@ public sealed class AppServices : IDisposable
         IsoMedia = new IsoMediaMounter(ProcessRunner);
         Processor = new ProcessorProbe(ProcessRunner);
         ServerHardware = new ServerHardwareProbe(ProcessRunner);
+        var oemDirectory = Path.Combine(AppContext.BaseDirectory, "manifests", "oem");
+        HostEdition = new HostEditionProbe(
+            ServerHardware,
+            new FirmwareLicenseProbe(
+                new WindowsAcpiFirmwareTableSource(),
+                ProcessRunner,
+                LicenseEditionKeyStore.TryLoad(Path.Combine(oemDirectory, "license-edition-keys.yaml"))),
+            OemSystemBuilderLoader.TryLoad(Path.Combine(oemDirectory, "oem-system-builders.yaml")));
         DismService = new DismService(ProcessRunner, logger: Logger);
         AppxProbe = new SharedAppxImageProbe(new DismAppxImageProbe(
             ProcessRunner,
             Path.Combine(Paths.CacheRoot, "appx-probe"),
             Path.Combine(Paths.RootDirectory, "temp"),
-            Logger));
+            Logger,
+            new WimApiAppxDirectScanner()));
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
             _httpClient,
@@ -88,6 +101,25 @@ public sealed class AppServices : IDisposable
             DriverBackup,
             WindowsUpdateDrivers);
         DnsPresets = new DnsPresetStore(Path.Combine(manifestDirectory, "dns-presets.json"), Logger);
+        var softwareCatalogPath = Path.Combine(manifestDirectory, "software", "catalog.yaml");
+        SoftwareCatalog = new ManifestSoftwareCatalogProvider(softwareCatalogPath);
+        SoftwarePlanner = new SoftwarePlanner(softwareCatalogPath);
+        var routeSelector = new DownloadRouteSelector(
+            new HttpDownloadRouteProbe(_httpClient, Logger),
+            Logger);
+        var packageDownloader = new SoftwarePackageDownloader(
+            _httpClient,
+            routeSelector,
+            Path.Combine(Paths.RootDirectory, "cache", "software"),
+            Logger);
+        SoftwareInstall = new SoftwareInstallService(
+            softwareCatalogPath,
+            packageDownloader,
+            ProcessRunner,
+            Paths.SoftwareToolsDirectory,
+            Logger,
+            Paths.InboxDirectory);
+        SystemCleanup = new UnconfiguredSystemCleanupService();
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
         Wizard = new WizardSession();
@@ -139,6 +171,9 @@ public sealed class AppServices : IDisposable
     /// <summary>本机硬件平台探测（服务器镜像安装前的处理器/主板复核）。</summary>
     public ServerHardwareProbe ServerHardware { get; }
 
+    /// <summary>本机主板/OEM 判定与固件数字许可证探测（系统版本默认推荐）。</summary>
+    public IHostEditionProbe HostEdition { get; }
+
     /// <summary>DISM 服务。</summary>
     public IDismService DismService { get; }
 
@@ -183,6 +218,18 @@ public sealed class AppServices : IDisposable
 
     /// <summary>DNS 预设清单。</summary>
     public DnsPresetStore DnsPresets { get; }
+
+    /// <summary>软件目录提供程序（由 manifests/software/catalog.yaml 驱动）。</summary>
+    public ISoftwareCatalogProvider SoftwareCatalog { get; }
+
+    /// <summary>软件安装计划生成器（依赖/随带/互斥/阶段排序）。</summary>
+    public ISoftwarePlanner SoftwarePlanner { get; }
+
+    /// <summary>软件安装服务；不内置安装包，均为下载后安装。</summary>
+    public ISoftwareInstallService SoftwareInstall { get; }
+
+    /// <summary>预留的系统清理服务；未接入时不执行任何清理。</summary>
+    public ISystemCleanupService SystemCleanup { get; }
 
     /// <summary>离线注册表注入清单。</summary>
     public RegistryManifestStore RegistryManifests { get; }

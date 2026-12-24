@@ -137,6 +137,44 @@ public sealed class DeploymentMediaStagerTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_Retries_When_Destination_Is_Briefly_Locked()
+    {
+        var firstSource = Path.Combine(_root, "src", "win11.wim");
+        var secondSource = Path.Combine(_root, "src", "win10.wim");
+        Directory.CreateDirectory(Path.GetDirectoryName(firstSource)!);
+        File.WriteAllBytes(firstSource, [1, 2, 3, 4, 5, 6, 7, 8]);
+        File.WriteAllBytes(secondSource, [8, 7, 6, 5, 4, 3, 2, 1]);
+        var fakeDrive = Path.Combine(_root, "fakeD");
+        Directory.CreateDirectory(fakeDrive);
+        var stager = new DeploymentMediaStager(
+            mounter: null,
+            drives: () => [new MediaDriveCandidate(fakeDrive, 100L * OneGb)]);
+        var first = await stager.StageAsync(new MediaStageRequest(firstSource, "Z:", new string('a', 64)));
+        first.Succeeded.Should().BeTrue();
+        var destination = Path.Combine(fakeDrive, "DesktopOpsMedia", "sources", "install.wim");
+
+        var lockStream = new FileStream(destination, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(700);
+            lockStream.Dispose();
+        });
+        try
+        {
+            var second = await stager.StageAsync(new MediaStageRequest(secondSource, "Z:", new string('b', 64)));
+
+            second.Succeeded.Should().BeTrue();
+            second.Reused.Should().BeFalse();
+            File.ReadAllBytes(destination).Should().Equal(8, 7, 6, 5, 4, 3, 2, 1);
+        }
+        finally
+        {
+            await release;
+            lockStream.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task StageAsync_Extracts_InstallImage_From_Iso()
     {
         var iso = Path.Combine(_root, "win10.iso");

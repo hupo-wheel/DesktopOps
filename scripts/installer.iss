@@ -43,4 +43,4 @@ Name: "{group}\Uninstall DesktopOps"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\DesktopOps Assistant"; Filename: "{app}\DesktopOps.App.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\DesktopOps.App.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DesktopOps.App.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent runascurrentuser

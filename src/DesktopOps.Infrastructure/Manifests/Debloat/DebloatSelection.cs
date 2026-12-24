@@ -111,13 +111,18 @@ public static class DebloatCatalog
             }
         }
 
+        var protectedNames = new HashSet<string>(
+            set.AppxSelection.Protected.Where(static name => !string.IsNullOrWhiteSpace(name)),
+            StringComparer.OrdinalIgnoreCase);
         var appxPackages = new List<AppxPackageSelection>();
         if (selection.AppxEnabled)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in selection.AppxPackages)
             {
-                if (string.IsNullOrWhiteSpace(name) || !seen.Add(name))
+                if (string.IsNullOrWhiteSpace(name)
+                    || protectedNames.Contains(name)
+                    || !seen.Add(name))
                 {
                     continue;
                 }

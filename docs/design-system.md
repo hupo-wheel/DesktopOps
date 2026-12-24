@@ -43,9 +43,9 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 - **输入**：TextBox / PasswordBox / ComboBox 填充式，底部指示线常态 1px、聚焦 2px 主色；圆角 ExtraSmall。
 - **选择**：CheckBox / RadioButton 选中态主色；ToggleSwitch 主色轨道；ListView 行圆角 12，选中态 SecondaryContainer。
 - **浮层**：对话框 / Flyout / MenuFlyout / ToolTip / AutoSuggestBox 下拉统一 SurfaceContainerHigh 容器 + OutlineVariant 细描边，圆角 12（`OverlayCornerRadius`）。
-- **反馈**：InfoBar 语义色（Primary / Success / Warning / Error 容器）；进度条为 `GnomeProgressBar`（8px 胶囊，不确定态滑动胶囊）；加载指示器为 `GnomeSpinner`（12 段渐隐圆环，1s 匀速旋转），替代全部 Fluent `ProgressRing`。
+- **反馈**：InfoBar 语义色（Primary / Success / Warning / Error 容器）；进度条为 `GnomeProgressBar`（8px 胶囊，不确定态滑动胶囊）；加载指示器 `GnomeSpinner` 采用 libadwaita `AdwSpinner` 风格（淡色圆环轨道 + 圆头活动圆弧旋转伸缩），替代全部 Fluent `ProgressRing`。
 - **页面转场**：主框架与向导子框架均为内容淡入（主框架 180ms，向导 160ms，CubicEase EaseOut），不使用 Fluent 的 `NavigationThemeTransition`。
-- **外壳**：自绘 48px HeaderBar + 窗口拖拽区；右侧最小化 / 最大化（还原）/ 关闭为 36×32 胶囊状态层按钮，关闭按钮悬浮/按下为 Error 底 + OnError 图标。窗口最小 900×620；宽度小于 900 时侧栏收窄为 64px 图标栏。侧栏快捷键 `Ctrl+1..5`（执行 / 部署向导 / 执行中心 / 日志 / 外观）。
+- **外壳**：自绘 48px HeaderBar + 窗口拖拽区；右侧最小化 / 最大化（还原）/ 关闭为 36×32 胶囊状态层按钮，关闭按钮悬浮/按下为 Error 底 + OnError 图标。窗口最小 760×560；宽度小于 900 时侧栏以抽屉覆盖。侧栏分「系统重装」「重装后执行」两组，底部为「日志 / 设置」，快捷键 `Ctrl+1..7`（执行 / 部署向导 / 执行中心 / 软件安装 / 系统清理 / 日志 / 设置）。
 - **字体**：全局 `Gnome.DisplayFont`（JetBrains Mono NF + 文鼎方新书 + Segoe UI 回退）；终端 `Gnome.TerminalFont`；图标使用系统 `SymbolThemeFontFamily`。
 - **焦点环**：`FocusVisualPrimaryBrush` = 主色，`FocusVisualSecondaryBrush` = Surface。
 
@@ -81,19 +81,28 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 
 定位：**GNOME 骨架 × MD3 调色**。窗口装饰、控件形态、键盘约定按 GNOME HIG；颜色仍全部来自 MD3 调色板（`Md3.Color.*` 与 `Md3BrushAliases` 不新增键，调色层零漂移）。
 
-- **HeaderBar（S1）**：48px 三段式——左侧栏折叠按钮；中居中标题（`IsHitTestVisible=false`，不挡拖拽）；右主菜单（`快捷键 Ctrl+?` / `外观 Ctrl+,` / `关于`）+ 32×32 圆形扁平窗控（关闭悬停以 `Error` 圆强调）。拖拽区仍由底层 `DragRegion` 承担；系统窗控经 `OverlappedPresenter.SetBorderAndTitleBar(true, false)` 隐藏，避免与自绘窗控重叠（双击标题区最大化/还原、拖动与自绘窗控点击均由真实鼠标验证）。
+- **HeaderBar（S1）**：48px 三段式——左侧栏折叠按钮；中居中当前页面标题（`IsHitTestVisible=false`，不挡拖拽）；右主菜单（`快捷键 Ctrl+?` / `设置 Ctrl+,` / `关于`）+ 32×32 圆形扁平窗控（关闭悬停以 `Error` 圆强调）。拖拽区仍由底层 `DragRegion` 承担；系统窗控经 `OverlappedPresenter.SetBorderAndTitleBar(true, false)` 隐藏，避免与自绘窗控重叠（双击标题区最大化/还原、拖动与自绘窗控点击均由真实鼠标验证）。
 - **形态（S2）**：新增 `Gnome.Shape.Control(8)` / `Gnome.Shape.Card(12)`；按钮、输入框、下拉、侧栏项、切换器统一 8px 圆角矩形，卡片 12px；图标按钮与窗控保留圆形。单视图至多一个主行动（确认页「生成」、镜像源页「获取并校验」降级为描边）；「高级设置」切换芯片纯文字，遵循图标/文字二选一。
-- **快捷键（S3）**：`Ctrl+1..5` 切页、`F9` 折叠/展开侧栏、`Ctrl+,` 外观、`F10` 主菜单、`Ctrl+?` 快捷键总览对话框（分组：导航/窗口/视图，`Controls/ShortcutsDialog.xaml`，文案 `Strings/ShortcutStrings.xaml`）、`Ctrl+Q` 退出、`Ctrl+W` 关闭窗口。说明：当前无全局作业运行态，`Ctrl+Q/W` 与点击关闭按钮等价，直接关闭；`Alt+F4` 由 Windows 处理。
+- **快捷键（S3）**：`Ctrl+1..7` 切页、`F9` 折叠/展开侧栏、`Ctrl+,` 设置、`F10` 主菜单、`Ctrl+?` 快捷键总览对话框（分组：导航/窗口/视图，`Controls/ShortcutsDialog.xaml`，文案 `Strings/ShortcutStrings.xaml`）、`Ctrl+Q` 退出、`Ctrl+W` 关闭窗口。说明：当前无全局作业运行态，`Ctrl+Q/W` 与点击关闭按钮等价，直接关闭；`Alt+F4` 由 Windows 处理。
 - **刻意取舍**：破坏性操作（格式化/写引导/DISM 变更）保留二次确认，不采用 HIG 的“可撤销优先”，依据产品安全底线。
 - **仍未覆盖**：抽屉式侧栏（A2）、Toast 轻提示（A3）、宽屏正文 `MaxWidth`（A1）、reduced-motion（A5）、Adwaita symbolic 图标集（不做）。
 
 ### 9.1 A 档补充（2026-12-23）
 
-- **A1 宽屏限宽**：页面内容区统一 `MaxWidth` ≈ 1000（执行中心 1100；向导步骤区外层限宽 1000）；`app.manifest` 已声明 `PerMonitorV2`。125% / 150% DPI 实机未切换（需改系统显示缩放）。
+- **A1 宽屏自适应**：部署向导、系统优化、软件安装与镜像来源页不再使用固定最大宽度，正文随窗口宽度自适应铺满（参考 NyarchCustomize 的填充式网格思路）；优化阶段卡片内条目网格按实际宽度 1–4 列自动排布，长清单改为流式换行而非窄列堆叠。`app.manifest` 已声明 `PerMonitorV2`。125% / 150% DPI 实机未切换（需改系统显示缩放）。
 - **A2 抽屉侧栏**：窗口 < 900px 自动收起侧栏，F9/左侧按钮以 230px 抽屉覆盖内容并加遮罩（点击遮罩或导航后关闭）；回到 ≥ 900px 自动重新停靠；窗口最小尺寸放宽到 760×560。
 - **A3 Toast**：新增 `Controls/GnomeToast.xaml`（底部居中胶囊、150ms 淡入/200ms 淡出、2.5s 停留，`LiveSetting=Polite`）；已接入外观页「重新取色 / 应用自定义种子 / 恢复默认外观」三处成功提示。
 - **A4 排版与转场**：Title/Subtitle 收紧字距、Caption 略放宽；主导航与向导步骤按前进/后退方向 12–16px 轻移入 + 淡入（160–180ms）。
-- **A5 减弱动效与无障碍**：`Services/MotionPreferences` 读取系统 `UISettings.AnimationsEnabled`，关闭时页面转场与 Toast 直接切换、GnomeSpinner 停转但仍显示；预设色块与优化页信息按钮补齐 `AutomationProperties.Name`。
+- **A5 减弱动效与无障碍**：`Services/MotionPreferences` 读取系统 `UISettings.AnimationsEnabled`，关闭时页面转场与 Toast 直接切换；`GnomeSpinner`（AdwSpinner）按上游规范例外继续旋转以表明应用未卡死；预设色块与优化页信息按钮补齐 `AutomationProperties.Name`。
+
+## 11. GNOME 51 外壳与 MD3 视觉层（2026-12-24）
+
+- **双层次定位**：窗口外壳、导航分组、设置结构、快捷键与加载动画按 GNOME 51 规范组织；按钮、输入框、卡片、颜色与调色仍保留 MD3（Material You）视觉层。
+- **左侧导航结构**：`系统重装`（执行 / 部署向导 / 执行中心）与 `重装后执行`（软件安装 / 系统清理）两个分组，底部通用区放 `日志 / 设置`；窄窗抽屉与 F9 行为不变。
+- **设置页**：原「外观」页更名为「设置」（`SettingsPage` / `SettingsStrings.xaml`），按外观模式、颜色与取色、方案与对比度、预览与组件分组；保留全部壁纸/系统/自定义取色与莫奈方案功能。
+- **新入口**：`SoftwareInstallPage` 已接入软件清单（`manifests/software/catalog.yaml`）：顶部 `PageHeader` + 安装概览卡片（状态、已选汇总、生成计划/自动下载所选、进度）+ 底线 `InfoBar` + 按 P0–P6 阶段分组的折叠卡片（与「系统优化」阶段卡片一致的交互：标题栏带折叠箭头、阶段说明与已选计数胶囊，点击展开/收起，默认展开第一阶段）+ 条目列表；条目卡片以 MD3 tonal 胶囊明示「分类 / 分组 / 阶段」、来源、开发者/互斥/手动下载徽标与本地安装包提示（eNSP）。软件采用“先自动下载、再由用户点击卡片上的『安装』按钮逐项执行”的两段式流程；可自动下载的条目改为官方直链/GitHub Release，需登录/授权的少数条目保留“打开官方页面”。`SystemCleanupPage` 当前展示接口预留状态，不执行真实清理；Core 预留 `ISoftwareCatalogProvider`、`ISoftwarePlanner`、`ISoftwareInstallService`、`ISystemCleanupService`，清理默认实现为未接入占位实现。
+- **系统优化页**：移除「信息密度（简略/详细）」切换，统一使用简化显示（仅显示名称与一句话影响说明，不展开注册表键名/服务名等技术细节）。
+- **统一组件**：新增 `PageHeader`（标题/说明/右侧操作）与 `StatusPanel`（图标/标题/说明的居中状态卡片），简单页面页头统一使用 `PageHeader`。
 
 ## 10. 全套莫奈取色（2026-12-23）
 

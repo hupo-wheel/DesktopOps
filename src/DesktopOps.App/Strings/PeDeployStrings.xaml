@@ -40,7 +40,7 @@
     <x:String x:Key="PeDeploy.RegisterApply">注册引导（写入 BCD）</x:String>
     <x:String x:Key="PeDeploy.UnregisterDryRun">卸载引导（演练）</x:String>
     <x:String x:Key="PeDeploy.UnregisterApply">卸载引导（真实）</x:String>
-    <x:String x:Key="PeDeploy.Boundary">边界：本页不自动重启，也不执行格式化或系统安装；真实部署只在 PE 内校验确认码后由部署链执行。写入 BCD 后可随时用“卸载引导（真实）”撤销。</x:String>
+    <x:String x:Key="PeDeploy.Boundary">边界：确认开始执行后自动完成准备、写入一次性 PE 引导并在 10 秒后自动重启进入安装环境；格式化与系统安装只在 PE 内核对确认码后执行。写入 BCD 后可随时用“卸载引导（真实）”撤销。</x:String>
     <x:String x:Key="PeDeploy.Preparing">正在生成 PE 部署计划…</x:String>
     <x:String x:Key="PeDeploy.PrepareOk">PE 部署计划已生成：{PlanFile}</x:String>
     <x:String x:Key="PeDeploy.PrepareFailed">生成 PE 部署计划失败：{Message}</x:String>
@@ -98,7 +98,7 @@
     <x:String x:Key="PeDeploy.ConfirmRegisterStaging">暂存目录：{Staging}</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterDescription">引导条目描述：{Description}</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterForce">覆盖冲突：{Force}</x:String>
-    <x:String x:Key="PeDeploy.ConfirmRegisterRollback">回滚：写入后可在本页执行“卸载引导（真实）”撤销；本页不会自动重启，请注册成功后手动重启进入 PE。</x:String>
+    <x:String x:Key="PeDeploy.ConfirmRegisterRollback">回滚：写入后可在本页执行“卸载引导（真实）”撤销。</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterPrimary">确认写入 BCD</x:String>
     <x:String x:Key="PeDeploy.ConfirmCancel">取消</x:String>
     <x:String x:Key="PeDeploy.ConfirmUnregisterTitle">确认卸载 PE 引导</x:String>
@@ -110,13 +110,14 @@
     <x:String x:Key="PeDeploy.CarrierKindIso">ISO 文件</x:String>
     <x:String x:Key="PeDeploy.CarrierKindInjectedIso">已注入 ISO（复用）</x:String>
     <x:String x:Key="PeDeploy.CarrierLabel">FirPE 载体</x:String>
+    <x:String x:Key="PeDeploy.CarrierBrowse">浏览…</x:String>
     <x:String x:Key="PeDeploy.CarrierKindLabel">载体来源</x:String>
     <x:String x:Key="PeDeploy.CarrierDirectoryHint">例如 D:\FirPE（含 BOOT\11PEX64.WIM 的目录）</x:String>
     <x:String x:Key="PeDeploy.CarrierIsoHint">例如 D:\FirPE-v2.1.1.iso</x:String>
     <x:String x:Key="PeDeploy.CarrierInjectedIsoHint">已注入产物的目录或 ISO 路径</x:String>
     <x:String x:Key="PeDeploy.CarrierRequired">请先填写 FirPE 载体路径。</x:String>
-    <x:String x:Key="PeDeploy.PayloadLabel">DesktopOps 载荷目录（可选）</x:String>
-    <x:String x:Key="PeDeploy.PayloadHint">留空则仅注入钩子（探针模式）；填写则注入 DesktopOps 运行时与部署计划。</x:String>
+    <x:String x:Key="PeDeploy.PayloadLabel">DesktopOps 载荷目录（可选，留空用内置载荷）</x:String>
+    <x:String x:Key="PeDeploy.PayloadHint">默认使用程序自带的内置 PE 安装载荷；仅需自定义时填写包含 DesktopOps.Cli.exe 与 manifests 的目录。</x:String>
     <x:String x:Key="PeDeploy.StartDeployment">开始重装（准备安装环境）</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegister">确认写入 BCD</x:String>
     <x:String x:Key="PeDeploy.Retry">重试</x:String>
@@ -130,6 +131,7 @@
     <x:String x:Key="PeDeploy.LoopAwaitConfirm">载体已就绪，请确认写入一次性 PE 引导（即将修改本机 BCD）。</x:String>
     <x:String x:Key="PeDeploy.LoopRegisterBoot">正在写入一次性 PE 引导…</x:String>
     <x:String x:Key="PeDeploy.LoopRebootPending">自动安装环境已就绪。点击“立即重启开始安装”开始安装，或稍后自行重启。</x:String>
+    <x:String x:Key="PeDeploy.AutoRebootIn">一次性 PE 引导已写入，将在 {Seconds} 秒后自动重启进入安装环境…</x:String>
     <x:String x:Key="PeDeploy.LoopMissingWim">注入未产出 WIM，无法注册引导。</x:String>
     <x:String x:Key="PeDeploy.LoopStateIdle">就绪，可开始一键部署</x:String>
     <x:String x:Key="PeDeploy.LoopStateRunning">部署进行中</x:String>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Processes;
 
@@ -62,6 +63,12 @@ public sealed record DeployStageRequest
 
     /// <summary>unattend 源文件路径（PE 内可见；提供则复制其内容到 Panther，缺省用内置默认 XML）。</summary>
     public string? UnattendSourcePath { get; init; }
+
+    /// <summary>unattend 源内容（优先于 UnattendSourcePath；部署前预读，避免格式化目标分区后源文件丢失）。</summary>
+    public string? UnattendContent { get; init; }
+
+    /// <summary>外置首登脚本（由 D12 写入目标系统 Windows\Setup\Scripts\DesktopOps，供 unattend 短命令引用）。</summary>
+    public IReadOnlyList<FirstLogonScriptFile> FirstLogonScripts { get; init; } = [];
 
     /// <summary>是否在 unattend 中写入首次登录证据标记（specialize 注册 SYSTEM onlogon 任务回传“已到桌面”）。</summary>
     public bool EmitFirstBootEvidence { get; init; }
@@ -651,6 +658,9 @@ public sealed class DeployStageExecutor
                 {
                     TargetPath = unattendPath,
                     SourcePath = request.UnattendSourcePath,
+                    SourceContent = request.UnattendContent,
+                    FirstLogonScripts = request.FirstLogonScripts,
+                    ScriptsDirectory = windowsDrive + "\\Windows\\" + UnattendBuilder.ScriptDirectoryRelativeToWindows,
                     EmitFirstBootEvidence = request.EmitFirstBootEvidence,
                     EvidenceShareUnc = request.FirstBootEvidenceShareUnc,
                     Cleanup = request.FirstLogonCleanup,

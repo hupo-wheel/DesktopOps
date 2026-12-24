@@ -12,43 +12,17 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 行 0：标题、说明与信息密度模式 -->
-        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Spacing="4">
-                <TextBlock
-                    Style="{StaticResource TitleTextBlockStyle}"
-                    Text="{StaticResource Optimize.Title}" />
-                <TextBlock
-                    MaxWidth="920"
-                    HorizontalAlignment="Left"
-                    Style="{StaticResource OptimizeSectionDescriptionTextStyle}"
-                    Text="{StaticResource Optimize.Description}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-            <StackPanel
-                Grid.Column="1"
-                MaxWidth="320"
-                Spacing="4"
-                VerticalAlignment="Top">
-                <RadioButtons
-                    x:Name="ModeButtons"
-                    Header="信息密度"
-                    MaxColumns="2"
-                    SelectionChanged="OnModeSelectionChanged">
-                    <RadioButton Content="{StaticResource Optimize.DensityBrief}" />
-                    <RadioButton Content="{StaticResource Optimize.DensityDetailed}" />
-                </RadioButtons>
-                <TextBlock
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="{StaticResource Optimize.ModeTip}"
-                    TextWrapping="Wrap" />
-            </StackPanel>
-        </Grid>
+        <!-- 行 0：标题与说明（统一简化显示） -->
+        <StackPanel Spacing="4">
+            <TextBlock
+                Style="{StaticResource TitleTextBlockStyle}"
+                Text="{StaticResource Optimize.Title}" />
+            <TextBlock
+                HorizontalAlignment="Stretch"
+                Style="{StaticResource OptimizeSectionDescriptionTextStyle}"
+                Text="{StaticResource Optimize.Description}"
+                TextWrapping="Wrap" />
+        </StackPanel>
 
         <!-- 行 1：错误 / Windows 7 警示、Meta 行、搜索与恢复默认 -->
         <StackPanel Grid.Row="1" Spacing="{StaticResource Md3.Spacing.Sm}">

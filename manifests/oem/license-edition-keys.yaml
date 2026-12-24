@@ -1,0 +1,31 @@
+# DesktopOps 固件数字许可证密钥 → Windows 版本映射（仅用于系统版本默认推荐）
+# 说明：MSDM 中的 OEM 产品密钥通常为唯一密钥，无法离线反推版本；主程序优先用本机
+#       SoftwareLicensingProduct 中已安装许可证的 PartialProductKey 匹配 MSDM 密钥并识别版本。
+#       本清单补充常见 Windows 通用/KMS 客户端密钥，便于离线识别与测试环境使用。
+schemaVersion: 1
+kind: 'oem.license-edition-keys'
+metadata:
+  id: 'license-edition-keys'
+  displayName: '固件许可证密钥版本映射'
+  description: '固件 MSDM 产品密钥无法通过系统许可证匹配时，按本清单识别对应 Windows 版本'
+keys:
+  - edition: 'Home'
+    keys:
+      - 'TX9XD-98N7V-6WMQ6-BX7FG-H8Q99'
+      - 'YTMG3-N6DKC-DKB77-7M9GH-8HVX7'
+  - edition: 'Professional'
+    keys:
+      - 'W269N-WFGWX-YVC9B-4J6C9-T83GX'
+      - 'VK7JG-NPHTM-C97JM-9MPGT-3V66T'
+  - edition: 'ProWorkstation'
+    keys:
+      - 'NRG8B-VKK3Q-CXVCJ-9G2XF-6Q84J'
+      - 'DXG7C-N36C4-C4HTG-X4T3X-2YV77'
+  - edition: 'Enterprise'
+    keys:
+      - 'NPPR9-FWDCX-D2C8J-H872K-2YT43'
+      - 'XGVPP-NMH47-7TTHJ-W3FW7-8HV2C'
+  - edition: 'Education'
+    keys:
+      - 'NW6C2-QMPVW-D7KKK-3GKT6-VCFB2'
+      - 'YNMGQ-8RYV3-4PGQ3-C8XTP-7CFBY'

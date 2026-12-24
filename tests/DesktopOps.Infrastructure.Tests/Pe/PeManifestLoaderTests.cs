@@ -23,6 +23,21 @@ public sealed class PeManifestLoaderTests
     }
 
     [Fact]
+    public void Hook_Asset_Launches_Payload_Console_And_Records_Evidence()
+    {
+        var manifest = PeManifestLoader.Load(Path.Combine(FindManifestRoot(), "firpe.yaml"));
+        var hookPath = Path.Combine(FindManifestRoot(), manifest.Injection!.HookAsset!);
+        var content = File.ReadAllText(hookPath);
+
+        content.Should().Contain("%ProgramFiles%\\DesktopOps\\DesktopOps.Cli.exe");
+        content.Should().Contain("start \"DesktopOps PE deploy\" cmd /k");
+        content.Should().Contain("pe-guided --auto --force");
+        content.Should().Contain("call :write C probe");
+        content.Should().Contain("call :write C payload");
+        content.Should().Contain("start \"DesktopOps PE probe\" cmd /k");
+    }
+
+    [Fact]
     public void Load_Throws_When_File_Missing()
     {
         using var workspace = new TestWorkspace();

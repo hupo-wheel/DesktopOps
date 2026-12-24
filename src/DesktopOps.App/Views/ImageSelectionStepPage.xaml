@@ -13,16 +13,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-            <TextBlock
-                Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="第 1 步：系统镜像（2/2 选择版本）" />
-            <TextBlock
-                Style="{StaticResource BodyTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="从镜像中读取可安装的系统版本列表，并在解析阶段自动只读扫描所选版本的预装应用（约 1–2 分钟），完成后进入“系统优化”直接显示；这里只做选择，不会写入磁盘。"
-                TextWrapping="Wrap" />
-        </StackPanel>
+        <controls:PageHeader
+            Description="读取镜像中的系统版本列表，并按本机主板与固件数字许可证给出默认推荐；本页只做选择，不会写入磁盘。选择要安装的版本并点击“下一步”确认后，才会直接读取镜像清单扫描该版本的预装应用（通常数秒）。"
+            Title="第 1 步：系统镜像（2/2 选择版本）" />
 
         <Grid Grid.Row="1" ColumnSpacing="{StaticResource Md3.Spacing.Md}">
             <Grid.ColumnDefinitions>
@@ -58,6 +51,11 @@
                 IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
                 Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
                 Severity="{x:Bind ViewModel.StatusSeverity, Mode=OneWay}" />
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.IsRecommendationOpen, Mode=OneWay}"
+                Message="{x:Bind ViewModel.RecommendationMessage, Mode=OneWay}"
+                Severity="{x:Bind ViewModel.RecommendationSeverity, Mode=OneWay}" />
             <InfoBar
                 IsClosable="False"
                 IsOpen="{x:Bind ViewModel.IsAppxScanOpen, Mode=OneWay}"
@@ -176,7 +174,7 @@
                 <TextBlock
                     HorizontalAlignment="Right"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="选择不会写入磁盘；下一步选择要安装到的分区。"
+                    Text="选择不会写入磁盘；点击“下一步”确认版本后才会扫描预装应用。"
                     TextWrapping="Wrap" />
             </StackPanel>
         </Grid>

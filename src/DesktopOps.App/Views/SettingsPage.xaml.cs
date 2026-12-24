@@ -10,7 +10,7 @@ using Windows.UI;
 namespace DesktopOps.App.Views;
 
 /// <summary>外观设置页：明暗模式、壁纸/系统/自定义取色、调色板与组件实时预览。</summary>
-public sealed partial class AppearancePage : Page
+public sealed partial class SettingsPage : Page
 {
     private static readonly uint[] PresetSeeds =
     [
@@ -31,7 +31,7 @@ public sealed partial class AppearancePage : Page
     private bool _synchronizing;
 
     /// <summary>初始化外观设置页。</summary>
-    public AppearancePage()
+    public SettingsPage()
     {
         InitializeComponent();
         Loaded += OnLoaded;
@@ -160,7 +160,7 @@ public sealed partial class AppearancePage : Page
 
         RefreshWallpaperInfo();
         RefreshPalette();
-        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastRepicked"));
+        ((App)Application.Current).ShowToast(ReadResource("Settings.ToastRepicked"));
     }
 
     private void OnApplyCustomSeedClick(object sender, RoutedEventArgs e)
@@ -187,7 +187,7 @@ public sealed partial class AppearancePage : Page
             || !uint.TryParse(normalized, System.Globalization.NumberStyles.HexNumber,
                 System.Globalization.CultureInfo.InvariantCulture, out var rgb))
         {
-            SeedErrorText.Text = ReadResource("Appearance.CustomSeedInvalid");
+            SeedErrorText.Text = ReadResource("Settings.CustomSeedInvalid");
             SeedErrorText.Visibility = Visibility.Visible;
             return;
         }
@@ -202,7 +202,7 @@ public sealed partial class AppearancePage : Page
         SetPaletteSelection(ThemePaletteSource.CustomSeed);
         UpdateCustomPanelVisibility();
         RefreshPalette();
-        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastCustomSeed"));
+        ((App)Application.Current).ShowToast(ReadResource("Settings.ToastCustomSeed"));
     }
 
     private void OnResetClick(object sender, RoutedEventArgs e)
@@ -236,7 +236,7 @@ public sealed partial class AppearancePage : Page
         RefreshWallpaperInfo();
         RefreshPalette();
         _ = _services.Theme.RefreshWallpaperAsync(force: true);
-        ((App)Application.Current).ShowToast(ReadResource("Appearance.ToastReset"));
+        ((App)Application.Current).ShowToast(ReadResource("Settings.ToastReset"));
     }
 
     private void SetPaletteSelection(ThemePaletteSource source)
@@ -283,7 +283,7 @@ public sealed partial class AppearancePage : Page
             button.Click += OnPresetClick;
             AutomationProperties.SetName(
                 button,
-                ReadResource("Appearance.PresetColorName").Replace(
+                ReadResource("Settings.PresetColorName").Replace(
                     "{0}",
                     $"#{preset & 0xFFFFFF:X6}",
                     StringComparison.Ordinal));
@@ -300,10 +300,10 @@ public sealed partial class AppearancePage : Page
 
         var theme = _services.Theme;
         WallpaperStatusText.Text = string.IsNullOrEmpty(theme.WallpaperPath)
-            ? ReadResource("Appearance.WallpaperNone")
-            : ReadResource("Appearance.WallpaperStatus").Replace("{0}", theme.WallpaperPath, StringComparison.Ordinal);
+            ? ReadResource("Settings.WallpaperNone")
+            : ReadResource("Settings.WallpaperStatus").Replace("{0}", theme.WallpaperPath, StringComparison.Ordinal);
         WallpaperSeedText.Text = theme.WallpaperSeed is uint seed
-            ? ReadResource("Appearance.WallpaperSeed").Replace(
+            ? ReadResource("Settings.WallpaperSeed").Replace(
                 "{0}", $"#{seed & 0xFFFFFF:X6}", StringComparison.Ordinal)
             : string.Empty;
         UpdateCustomPanelVisibility();

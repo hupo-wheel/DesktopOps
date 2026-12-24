@@ -364,10 +364,23 @@
                             Header="{StaticResource PeDeploy.CarrierKindLabel}"
                             ItemsSource="{x:Bind PeViewModel.CarrierKindOptions}"
                             SelectedIndex="{x:Bind PeViewModel.CarrierKindIndex, Mode=TwoWay}" />
-                        <TextBox
-                            Header="{StaticResource PeDeploy.CarrierLabel}"
-                            PlaceholderText="{x:Bind PeViewModel.CarrierPathHint, Mode=OneWay}"
-                            Text="{x:Bind PeViewModel.CarrierPath, Mode=TwoWay}" />
+                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Sm}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                Header="{StaticResource PeDeploy.CarrierLabel}"
+                                PlaceholderText="{x:Bind PeViewModel.CarrierPathHint, Mode=OneWay}"
+                                Text="{x:Bind PeViewModel.CarrierPath, Mode=TwoWay}" />
+                            <Button
+                                Grid.Column="1"
+                                VerticalAlignment="Bottom"
+                                Click="OnPeCarrierBrowseClick"
+                                Content="{StaticResource PeDeploy.CarrierBrowse}"
+                                IsEnabled="{x:Bind PeViewModel.IsIdle, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                        </Grid>
                         <TextBox
                             Header="{StaticResource PeDeploy.PayloadLabel}"
                             PlaceholderText="{StaticResource PeDeploy.PayloadHint}"

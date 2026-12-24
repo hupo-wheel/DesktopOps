@@ -330,9 +330,10 @@ public sealed class DeploymentMediaStager
             CultureInfo.InvariantCulture,
             $"正在复制安装映像到 {mediaRoot}（{size / (1024d * 1024 * 1024):F1} GB）…"));
         Directory.CreateDirectory(mediaRoot + "\\sources");
-        var tempFile = destinationFile + ".tmp";
-        File.Copy(sourceImageFile, tempFile, overwrite: true);
-        File.Move(tempFile, destinationFile, overwrite: true);
+        TryDeleteFile(sidecarFile);
+        // 直接写入目标文件，避免大文件复制后被杀毒/索引扫描短暂占用导致二次改名失败；占用时自动重试。
+        ExecuteWithFileRetry(() => File.Copy(sourceImageFile, destinationFile, overwrite: true));
+
         if (IsSha256Hex(sourceSha256))
         {
             TryWriteSourceHash(sidecarFile, sourceSha256!);
@@ -346,6 +347,30 @@ public sealed class DeploymentMediaStager
     }
 
     private const string SourceHashSidecarSuffix = ".source.sha256";
+
+    private const int FileRetryAttempts = 12;
+
+    private static void ExecuteWithFileRetry(Action action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (IOException exception) when (attempt < FileRetryAttempts && IsSharingViolation(exception))
+            {
+                Thread.Sleep(TimeSpan.FromMilliseconds(Math.Min(2000, 250 * attempt)));
+            }
+        }
+    }
+
+    private static bool IsSharingViolation(IOException exception)
+    {
+        var code = exception.HResult & 0xFFFF;
+        return code is 32 or 33;
+    }
 
     private static bool IsSameSource(
         string sourceImageFile,

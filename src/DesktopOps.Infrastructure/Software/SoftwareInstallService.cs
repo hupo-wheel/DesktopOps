@@ -1,0 +1,681 @@
+using System.ComponentModel;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using DesktopOps.Core.Logging;
+using DesktopOps.Core.Software;
+using DesktopOps.Infrastructure.Processes;
+
+namespace DesktopOps.Infrastructure.Software;
+
+/// <summary>软件安装执行引擎：先下载（选路/校验），再经 IProcessRunner 调用安装器；支持 dry-run。</summary>
+public sealed class SoftwareInstallService : ISoftwareInstallService
+{
+    private readonly string _manifestPath;
+    private readonly ISoftwarePackageDownloader _downloader;
+    private readonly IProcessRunner _processRunner;
+    private readonly string _toolsDirectory;
+    private readonly string _inboxDirectory;
+    private readonly IStructuredLogger? _logger;
+
+    /// <summary>创建安装服务。</summary>
+    public SoftwareInstallService(
+        string manifestPath,
+        ISoftwarePackageDownloader downloader,
+        IProcessRunner processRunner,
+        string toolsDirectory,
+        IStructuredLogger? logger = null,
+        string? inboxDirectory = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
+        ArgumentNullException.ThrowIfNull(downloader);
+        ArgumentNullException.ThrowIfNull(processRunner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(toolsDirectory);
+        _manifestPath = manifestPath;
+        _downloader = downloader;
+        _processRunner = processRunner;
+        _toolsDirectory = Path.GetFullPath(toolsDirectory);
+        var defaultRoot = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        _inboxDirectory = Path.GetFullPath(string.IsNullOrWhiteSpace(inboxDirectory)
+            ? Path.Combine(string.IsNullOrWhiteSpace(defaultRoot) ? Path.GetTempPath() : defaultRoot, "DesktopOps", "inbox")
+            : inboxDirectory);
+        _logger = logger;
+    }
+
+    /// <inheritdoc />
+    public async Task<SoftwareInstallResult> InstallAsync(
+        SoftwareInstallRequest request,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var adapter = progress is null
+            ? null
+            : new Progress<SoftwareInstallProgress>(value =>
+            {
+                if (value.Percent is { } percent)
+                {
+                    progress.Report(percent / 100d);
+                }
+            });
+        return await InstallSelectionAsync(
+            new SoftwareSelectionRequest([request.PackageId], DryRun: false),
+            adapter,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<SoftwareInstallResult> InstallSelectionAsync(
+        SoftwareSelectionRequest request,
+        IProgress<SoftwareInstallProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        SoftwareCatalogIndex index;
+        try
+        {
+            index = SoftwareCatalogIndex.Load(_manifestPath);
+        }
+        catch (Exception exception) when (exception is SoftwareCatalogException or IOException or UnauthorizedAccessException)
+        {
+            return new SoftwareInstallResult(false, "软件清单加载失败：" + exception.Message) { DryRun = request.DryRun };
+        }
+
+        var plan = SoftwarePlanner.BuildPlan(index, request);
+        if (!plan.Valid)
+        {
+            return new SoftwareInstallResult(false, plan.Message) { DryRun = request.DryRun };
+        }
+
+        if (request.DryRun)
+        {
+            var drySteps = plan.Steps
+                .Select(step => new SoftwareStepResult(
+                    step.PackageId,
+                    step.Name,
+                    Succeeded: true,
+                    Skipped: true,
+                    RebootRequired: false,
+                    $"[dry-run] {step.PhaseName} / {step.Action} / {step.SourceSummary}"))
+                .ToArray();
+            return new SoftwareInstallResult(true, plan.Message)
+            {
+                DryRun = true,
+                Steps = drySteps
+            };
+        }
+
+        var steps = new List<SoftwareStepResult>(plan.Steps.Count);
+        var rebootRequired = false;
+        var overallSucceeded = true;
+        var failureMessage = string.Empty;
+        var manualNotes = new List<string>();
+        await LogAsync(LogLevel.Information, "software.install.started", new Dictionary<string, object?>
+        {
+            ["selected"] = plan.SelectedIds,
+            ["stepCount"] = plan.Steps.Count
+        }).ConfigureAwait(false);
+
+        foreach (var step in plan.Steps)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = index.ById[step.PackageId];
+            progress?.Report(new SoftwareInstallProgress(step.PackageId, step.Name, "开始", 0, $"{step.PhaseName}：{step.SourceSummary}"));
+            try
+            {
+                var result = await ExecuteStepAsync(
+                    item,
+                    index.Document.RoutePolicy,
+                    request.UserProvidedFiles,
+                    progress,
+                    cancellationToken).ConfigureAwait(false);
+                steps.Add(result);
+                if (result.RebootRequired)
+                {
+                    rebootRequired = true;
+                }
+
+                if (!result.Succeeded)
+                {
+                    overallSucceeded = false;
+                    failureMessage = $"“{step.Name}”失败：{result.Message}";
+                    break;
+                }
+
+                if (!string.IsNullOrWhiteSpace(step.Note) && result.Skipped)
+                {
+                    manualNotes.Add($"{step.Name}：{step.Note}");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                await LogAsync(LogLevel.Warning, "software.install.cancelled", new Dictionary<string, object?>
+                {
+                    ["packageId"] = step.PackageId
+                }).ConfigureAwait(false);
+                throw;
+            }
+            catch (Exception exception) when (
+                exception is SoftwareDownloadException
+                    or IOException
+                    or UnauthorizedAccessException
+                    or InvalidOperationException
+                    or Win32Exception)
+            {
+                overallSucceeded = false;
+                failureMessage = $"“{step.Name}”失败：{exception.Message}";
+                steps.Add(new SoftwareStepResult(step.PackageId, step.Name, false, false, false, exception.Message));
+                break;
+            }
+        }
+
+        var message = overallSucceeded
+            ? steps.Count == 0
+                ? "未安装任何软件。"
+                : $"已完成 {steps.Count} 个软件步骤。"
+            : failureMessage;
+        if (manualNotes.Count > 0)
+        {
+            message += " 需人工确认：" + string.Join("；", manualNotes);
+        }
+
+        if (rebootRequired)
+        {
+            message += " 部分安装器返回 3010，建议重启后生效（不会自动重启）。";
+        }
+
+        await LogAsync(overallSucceeded ? LogLevel.Information : LogLevel.Warning, "software.install.finished", new Dictionary<string, object?>
+        {
+            ["succeeded"] = overallSucceeded,
+            ["stepCount"] = steps.Count,
+            ["rebootRequired"] = rebootRequired
+        }).ConfigureAwait(false);
+        return new SoftwareInstallResult(overallSucceeded, message)
+        {
+            Steps = steps,
+            DryRun = false,
+            RebootRequired = rebootRequired
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<SoftwareDownloadResult> DownloadPackageAsync(
+        string packageId,
+        string? userProvidedFile = null,
+        IProgress<SoftwareInstallProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        SoftwareCatalogIndex index;
+        try
+        {
+            index = SoftwareCatalogIndex.Load(_manifestPath);
+        }
+        catch (Exception exception) when (exception is SoftwareCatalogException or IOException or UnauthorizedAccessException)
+        {
+            return new SoftwareDownloadResult(false, "软件清单加载失败：" + exception.Message) { PackageId = packageId };
+        }
+
+        if (!index.ById.TryGetValue(packageId, out var item))
+        {
+            return new SoftwareDownloadResult(false, "未知的软件标识：" + packageId) { PackageId = packageId };
+        }
+
+        var name = item.Name!;
+        var downloadKind = item.Download?.Type?.ToLowerInvariant() ?? "manual";
+        try
+        {
+            if (downloadKind is "githubrelease" or "direct")
+            {
+                var outcome = await _downloader.DownloadAsync(item, index.Document.RoutePolicy, progress, cancellationToken)
+                    .ConfigureAwait(false);
+                return new SoftwareDownloadResult(true, outcome.Message)
+                {
+                    PackageId = packageId,
+                    Name = name,
+                    FilePath = outcome.FilePath
+                };
+            }
+
+            if (downloadKind == "local")
+            {
+                IReadOnlyDictionary<string, string>? provided = string.IsNullOrWhiteSpace(userProvidedFile)
+                    ? null
+                    : new Dictionary<string, string>(StringComparer.Ordinal) { [packageId] = userProvidedFile! };
+                var path = ResolveLocalPackage(item, provided);
+                progress?.Report(new SoftwareInstallProgress(packageId, name, "本地安装包", 100, $"使用本地安装包：{path}"));
+                return new SoftwareDownloadResult(true, "已选择本地安装包。")
+                {
+                    PackageId = packageId,
+                    Name = name,
+                    FilePath = path
+                };
+            }
+
+            if (downloadKind == "manual")
+            {
+                var url = item.Download?.Url;
+                var message = string.IsNullOrWhiteSpace(url)
+                    ? "需从官方入口手动下载并安装。"
+                    : $"需从官方入口手动下载并安装：{url}";
+                progress?.Report(new SoftwareInstallProgress(packageId, name, "人工步骤", null, message));
+                return new SoftwareDownloadResult(true, message)
+                {
+                    PackageId = packageId,
+                    Name = name,
+                    Manual = true,
+                    ManualUrl = url,
+                    Skipped = true
+                };
+            }
+
+            progress?.Report(new SoftwareInstallProgress(packageId, name, "就绪", 100, "该软件通过 winget/官方命令安装，点击“安装”按钮执行。"));
+            return new SoftwareDownloadResult(true, "无需预下载，点击“安装”按钮执行。")
+            {
+                PackageId = packageId,
+                Name = name,
+                Skipped = true
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is SoftwareDownloadException
+                or IOException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or Win32Exception)
+        {
+            return new SoftwareDownloadResult(false, exception.Message)
+            {
+                PackageId = packageId,
+                Name = name
+            };
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<SoftwareStepResult> InstallPackageAsync(
+        string packageId,
+        string? downloadedPath = null,
+        IProgress<SoftwareInstallProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        SoftwareCatalogIndex index;
+        try
+        {
+            index = SoftwareCatalogIndex.Load(_manifestPath);
+        }
+        catch (Exception exception) when (exception is SoftwareCatalogException or IOException or UnauthorizedAccessException)
+        {
+            return new SoftwareStepResult(packageId, packageId, false, false, false, "软件清单加载失败：" + exception.Message);
+        }
+
+        if (!index.ById.TryGetValue(packageId, out var item))
+        {
+            return new SoftwareStepResult(packageId, packageId, false, false, false, "未知的软件标识：" + packageId);
+        }
+
+        progress?.Report(new SoftwareInstallProgress(packageId, item.Name!, "准备安装", null, "正在准备执行安装…"));
+        try
+        {
+            return await ExecuteStepAsync(
+                item,
+                index.Document.RoutePolicy,
+                userProvidedFiles: null,
+                progress,
+                cancellationToken,
+                preDownloadedPath: downloadedPath,
+                userConfirmed: true).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is SoftwareDownloadException
+                or IOException
+                or UnauthorizedAccessException
+                or InvalidOperationException
+                or Win32Exception)
+        {
+            return new SoftwareStepResult(packageId, item.Name!, false, false, false, exception.Message);
+        }
+    }
+
+    private async Task<SoftwareStepResult> ExecuteStepAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        IReadOnlyDictionary<string, string>? userProvidedFiles,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken,
+        string? preDownloadedPath = null,
+        bool userConfirmed = false)
+    {
+        var installKind = item.Install?.Kind?.ToLowerInvariant() ?? "manual";
+        var downloadKind = item.Download?.Type?.ToLowerInvariant() ?? "manual";
+        var name = item.Name!;
+        var id = item.Id!;
+        var timeout = TimeSpan.FromMinutes(item.Install?.TimeoutMinutes ?? 30);
+        var successCodes = item.Install?.SuccessExitCodes ?? [0];
+
+        if (installKind == "manual" || downloadKind == "manual" || (installKind == "interactive" && !userConfirmed))
+        {
+            var url = item.Download?.Url;
+            var message = installKind == "interactive"
+                ? "需用户交互确认后手动执行（不静默运行）。"
+                : string.IsNullOrWhiteSpace(url)
+                    ? "需从官方入口手动下载并安装。"
+                    : $"需从官方入口手动下载并安装：{url}";
+            if (!string.IsNullOrWhiteSpace(item.Note))
+            {
+                message += " " + item.Note;
+            }
+
+            progress?.Report(new SoftwareInstallProgress(id, name, "人工步骤", null, message));
+            return new SoftwareStepResult(id, name, Succeeded: true, Skipped: true, RebootRequired: false, message);
+        }
+
+        if (downloadKind == "winget" || installKind == "winget")
+        {
+            var packageId = item.Download?.PackageId ?? throw new InvalidOperationException("缺少 winget 包标识。");
+            var arguments = new List<string>
+            {
+                "install", "--id", packageId, "-e",
+                "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+            };
+            if (!string.IsNullOrWhiteSpace(item.Install?.Args))
+            {
+                arguments.AddRange(SplitArguments(item.Install!.Args!));
+            }
+
+            arguments.AddRange(item.Install?.Arguments ?? []);
+            progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"winget 安装 {packageId}…"));
+            var result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "winget",
+                    Arguments = arguments,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+            return ToResult(item, result, successCodes);
+        }
+
+        if (downloadKind == "command" || installKind is "command" or "uvtool")
+        {
+            return await ExecuteCommandAsync(item, routePolicy, timeout, successCodes, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        string? localFile = null;
+        if (downloadKind == "local")
+        {
+            localFile = ResolveLocalPackage(item, userProvidedFiles);
+            progress?.Report(new SoftwareInstallProgress(id, name, "本地安装包", null, $"使用本地安装包：{localFile}"));
+        }
+
+        SoftwareDownloadOutcome outcome;
+        if (!string.IsNullOrWhiteSpace(preDownloadedPath))
+        {
+            var fullPath = Path.GetFullPath(preDownloadedPath);
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || info.Length == 0)
+            {
+                throw new SoftwareDownloadException($"已下载的安装包不存在或为空：{fullPath}");
+            }
+
+            outcome = new SoftwareDownloadOutcome(id, fullPath, "使用已下载的安装包。", "pre-downloaded", false);
+        }
+        else if (localFile is not null)
+        {
+            outcome = new SoftwareDownloadOutcome(id, localFile, "使用本地收件箱安装包。", "local", false);
+        }
+        else
+        {
+            outcome = await _downloader.DownloadAsync(item, routePolicy, progress, cancellationToken).ConfigureAwait(false);
+        }
+
+        progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"开始安装：{outcome.FilePath}"));
+        if (installKind == "zip")
+        {
+            return ExtractZip(item, outcome.FilePath, progress);
+        }
+
+        ProcessResult processResult;
+        if (installKind == "msi")
+        {
+            var arguments = new List<string> { "/i", outcome.FilePath };
+            var silent = string.IsNullOrWhiteSpace(item.Install?.Args) ? "/qn /norestart" : item.Install!.Args!;
+            arguments.AddRange(SplitArguments(silent));
+            arguments.AddRange(item.Install?.Arguments ?? []);
+            processResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "msiexec.exe",
+                    Arguments = arguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            var arguments = new List<string>();
+            if (!string.IsNullOrWhiteSpace(item.Install?.Args))
+            {
+                arguments.AddRange(SplitArguments(item.Install!.Args!));
+            }
+
+            arguments.AddRange(item.Install?.Arguments ?? []);
+            processResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = outcome.FilePath,
+                    Arguments = arguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var installed = ToResult(item, processResult, successCodes);
+        if (installed.Succeeded && !string.IsNullOrWhiteSpace(item.Note))
+        {
+            return installed with { Message = installed.Message + " " + item.Note };
+        }
+
+        return installed;
+    }
+
+    private async Task<SoftwareStepResult> ExecuteCommandAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var download = item.Download!;
+        var command = download.Command ?? throw new InvalidOperationException("缺少命令。");
+        var args = download.Args.Count > 0 ? download.Args : (item.Install?.Arguments ?? []);
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "执行", 0, $"{command} {string.Join(' ', args)}"));
+        ProcessResult result;
+        try
+        {
+            result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = command,
+                    Arguments = args,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            (exception is Win32Exception or InvalidOperationException)
+            && !string.IsNullOrWhiteSpace(download.FallbackCommand))
+        {
+            var fallback = download.FallbackCommand!;
+            var fallbackArgs = download.FallbackArgs.Count > 0 ? download.FallbackArgs : args;
+            await LogAsync(LogLevel.Warning, "software.install.commandFallback", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["from"] = command,
+                ["to"] = fallback,
+                ["error"] = exception.Message
+            }).ConfigureAwait(false);
+            result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = fallback,
+                    Arguments = fallbackArgs,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return ToResult(item, result, successCodes);
+    }
+
+    private string ResolveLocalPackage(
+        SoftwareItemDefinition item,
+        IReadOnlyDictionary<string, string>? userProvidedFiles)
+    {
+        if (userProvidedFiles is not null
+            && userProvidedFiles.TryGetValue(item.Id!, out var providedPath)
+            && !string.IsNullOrWhiteSpace(providedPath))
+        {
+            var fullPath = Path.GetFullPath(providedPath);
+            var providedInfo = new FileInfo(fullPath);
+            if (!providedInfo.Exists || providedInfo.Length == 0)
+            {
+                throw new SoftwareDownloadException($"指定的“{item.Name}”安装包不存在或为空：{fullPath}");
+            }
+
+            return fullPath;
+        }
+
+        var download = item.Download!;
+        var regex = new Regex(
+            download.FileNameRegex ?? ".*",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!Directory.Exists(_inboxDirectory))
+        {
+            throw new SoftwareDownloadException(
+                $"未找到本地收件箱：{_inboxDirectory}。请将官方/授权安装包放入该目录后重试；本程序不内置、不自动下载该安装包。");
+        }
+
+        var match = Directory
+            .EnumerateFiles(_inboxDirectory, "*", SearchOption.AllDirectories)
+            .Where(path => regex.IsMatch(Path.GetFileName(path)))
+            .Select(path => new FileInfo(path))
+            .Where(info => info.Length > 0)
+            .OrderByDescending(info => info.LastWriteTimeUtc)
+            .FirstOrDefault();
+        if (match is null)
+        {
+            throw new SoftwareDownloadException(
+                $"本地收件箱 {_inboxDirectory} 中未找到匹配“{download.FileNameRegex}”的安装包。请放入官方/授权安装包后重试；本程序不内置、不自动下载该安装包。");
+        }
+
+        return match.FullName;
+    }
+
+    private SoftwareStepResult ExtractZip(
+        SoftwareItemDefinition item,
+        string archivePath,
+        IProgress<SoftwareInstallProgress>? progress)
+    {
+        var target = Path.Combine(_toolsDirectory, item.Id!);
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解压", 0, $"解压到 {target}…"));
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, recursive: true);
+        }
+
+        Directory.CreateDirectory(target);
+        ZipFile.ExtractToDirectory(archivePath, target, overwriteFiles: true);
+        var message = $"已解压到 {target}；请将该目录加入 PATH 后使用。";
+        return new SoftwareStepResult(item.Id!, item.Name!, true, false, false, message);
+    }
+
+    private static SoftwareStepResult ToResult(
+        SoftwareItemDefinition item,
+        ProcessResult result,
+        IReadOnlyList<int> successCodes)
+    {
+        if (result.TimedOut)
+        {
+            return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, "安装超时。");
+        }
+
+        if (!successCodes.Contains(result.ExitCode))
+        {
+            var detail = string.IsNullOrWhiteSpace(result.StandardError)
+                ? string.Empty
+                : "：" + result.StandardError.Trim();
+            return new SoftwareStepResult(
+                item.Id!,
+                item.Name!,
+                false,
+                false,
+                false,
+                $"退出码 {result.ExitCode}{detail}");
+        }
+
+        var reboot = result.ExitCode == 3010;
+        return new SoftwareStepResult(
+            item.Id!,
+            item.Name!,
+            true,
+            false,
+            reboot,
+            reboot ? "安装完成，需重启后生效（退出码 3010）。" : "安装完成。");
+    }
+
+    private static List<string> SplitArguments(string text)
+    {
+        var arguments = new List<string>();
+        var current = new System.Text.StringBuilder();
+        var inQuotes = false;
+        foreach (var ch in text.Trim())
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(ch) && !inQuotes)
+            {
+                if (current.Length > 0)
+                {
+                    arguments.Add(current.ToString());
+                    current.Clear();
+                }
+
+                continue;
+            }
+
+            current.Append(ch);
+        }
+
+        if (current.Length > 0)
+        {
+            arguments.Add(current.ToString());
+        }
+
+        return arguments;
+    }
+
+    private Task LogAsync(LogLevel level, string message, IReadOnlyDictionary<string, object?> properties)
+        => _logger?.LogAsync(LogEntry.Create(level, message, null, properties), CancellationToken.None)
+            ?? Task.CompletedTask;
+}

@@ -64,6 +64,8 @@
             <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
             <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="{ThemeResource Md3.Color.ErrorContainer}" />
+            <SolidColorBrush x:Key="Gnome.DangerButtonBackgroundBrush" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.DangerButtonForegroundBrush" Color="{ThemeResource Md3.Color.OnError}" />
             <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="{ThemeResource Md3.Color.Warning}" />
             <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="{ThemeResource Md3.Color.SuccessContainer}" />
             <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
@@ -415,6 +417,8 @@
             <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{ThemeResource Md3.Color.OutlineVariant}" />
             <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="{ThemeResource Md3.Color.Error}" />
             <SolidColorBrush x:Key="SystemFillColorCriticalBackgroundBrush" Color="{ThemeResource Md3.Color.ErrorContainer}" />
+            <SolidColorBrush x:Key="Gnome.DangerButtonBackgroundBrush" Color="{ThemeResource Md3.Color.Error}" />
+            <SolidColorBrush x:Key="Gnome.DangerButtonForegroundBrush" Color="{ThemeResource Md3.Color.OnError}" />
             <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="{ThemeResource Md3.Color.Warning}" />
             <SolidColorBrush x:Key="SystemFillColorSuccessBackgroundBrush" Color="{ThemeResource Md3.Color.SuccessContainer}" />
             <SolidColorBrush x:Key="FocusStrokeColorOuterBrush" Color="{ThemeResource Md3.Color.Primary}" />
@@ -804,6 +808,62 @@
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="16,4" />
         <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <!-- 危险操作主按钮：Error 填充 + OnError 文字（hover/pressed 用透明度区分，禁用 38%） -->
+    <ControlTemplate x:Key="Gnome.DangerButtonTemplate" TargetType="Button">
+        <ContentPresenter
+            x:Name="ContentPresenter"
+            Padding="{TemplateBinding Padding}"
+            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+            AutomationProperties.AccessibilityView="Raw"
+            Background="{TemplateBinding Background}"
+            BackgroundSizing="{TemplateBinding BackgroundSizing}"
+            BorderBrush="{TemplateBinding BorderBrush}"
+            BorderThickness="{TemplateBinding BorderThickness}"
+            Content="{TemplateBinding Content}"
+            ContentTemplate="{TemplateBinding ContentTemplate}"
+            ContentTransitions="{TemplateBinding ContentTransitions}"
+            CornerRadius="{TemplateBinding CornerRadius}"
+            Foreground="{TemplateBinding Foreground}">
+            <ContentPresenter.BackgroundTransition>
+                <BrushTransition Duration="0:0:0.083" />
+            </ContentPresenter.BackgroundTransition>
+            <VisualStateManager.VisualStateGroups>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Opacity" Value="0.9" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Opacity" Value="0.78" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Target="ContentPresenter.Opacity" Value="0.38" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateManager.VisualStateGroups>
+        </ContentPresenter>
+    </ControlTemplate>
+    <Style
+        x:Key="Gnome.DangerButtonStyle"
+        BasedOn="{StaticResource DefaultButtonStyle}"
+        TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource Gnome.DangerButtonBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource Gnome.DangerButtonForegroundBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{StaticResource Gnome.Shape.Control}" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="16,4" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template" Value="{StaticResource Gnome.DangerButtonTemplate}" />
     </Style>
     <!-- 文本框/下拉：GNOME 圆角矩形 -->
     <Style

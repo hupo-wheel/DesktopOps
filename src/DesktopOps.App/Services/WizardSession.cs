@@ -35,6 +35,9 @@ public sealed class WizardSession
     /// <summary>上一次生成（未遮蔽）的 unattend XML，用于节点级差异。</summary>
     public string? LastGeneratedXml { get; set; }
 
+    /// <summary>上一次生成时外置的首登脚本文件（随部署写入目标系统）。</summary>
+    public IReadOnlyList<FirstLogonScriptFile> LastGeneratedScripts { get; set; } = [];
+
     /// <summary>第 3 步（目标与分区）会话状态。</summary>
     public DeployTargetState DeployTarget { get; } = new();
 
@@ -56,6 +59,7 @@ public sealed class WizardSession
         ServerHardwareWarningSha256 = null;
         Configuration = new WizardConfiguration();
         LastGeneratedXml = null;
+        LastGeneratedScripts = [];
         DeployTarget.Reset();
         Optimization.Reset();
         OptimizationStepViewModel = null;
@@ -81,8 +85,8 @@ public sealed record AppxProbeSnapshot(string ImageSha256, int ImageIndex, AppxP
 /// <summary>系统优化步骤的会话状态（内存态，可跨页面导航恢复）。</summary>
 public sealed class OptimizationState
 {
-    /// <summary>预装 AppX 保留策略版本：保留商店及其购买组件、包管理器（winget）、Edge、照片、计算器、记事本、截图工具，其余默认删除。</summary>
-    public const string CurrentAppxPolicyVersion = "keep-8-v1";
+    /// <summary>预装 AppX 保留策略版本：保留商店及其购买组件、包管理器（winget）、Edge、照片、计算器、记事本、截图工具、画图、Windows 终端，其余默认删除。</summary>
+    public const string CurrentAppxPolicyVersion = "keep-12-v2";
 
     /// <summary>用户选择；null 表示尚未配置（等价于清单全量）。</summary>
     public DebloatSelection? Selection { get; set; }

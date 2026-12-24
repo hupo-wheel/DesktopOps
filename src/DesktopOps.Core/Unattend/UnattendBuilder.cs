@@ -16,7 +16,23 @@ public sealed record UnattendBuildInput(
 /// <summary>按 P3 约定生成 unattend.xml（windowsPE / specialize / oobeSystem）。</summary>
 public static class UnattendBuilder
 {
-    private const int MaxFirstLogonCommandLength = 32000;
+    /// <summary>unattend 的 SynchronousCommand\CommandLine 上限（Windows 应答文件 schema maxLength）。</summary>
+    public const int MaxFirstLogonCommandLength = 1024;
+
+    /// <summary>unattend 的 SynchronousCommand\Description 上限（Windows 应答文件 schema maxLength）。</summary>
+    public const int MaxFirstLogonDescriptionLength = 256;
+
+    /// <summary>unattend 的 SynchronousCommand\Order 上限（Windows 应答文件 schema 范围 1..500）。</summary>
+    public const int MaxFirstLogonOrder = 500;
+
+    /// <summary>外置首登脚本在目标系统内的目录（unattend 命令行引用）。</summary>
+    public const string ScriptDirectoryInOs = @"C:\Windows\Setup\Scripts\DesktopOps";
+
+    /// <summary>外置首登脚本目录相对目标 Windows 目录的路径（PE 内落盘用）。</summary>
+    public const string ScriptDirectoryRelativeToWindows = @"Setup\Scripts\DesktopOps";
+
+    private const string EncodedCommandPrefix =
+        "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
     private static readonly XNamespace Ns = "urn:schemas-microsoft-com:unattend";
     private static readonly XNamespace Wcm = "http://schemas.microsoft.com/WMIConfig/2002/State";
@@ -26,6 +42,21 @@ public static class UnattendBuilder
     /// <returns>unattend 文档。</returns>
     public static XDocument Build(UnattendBuildInput input)
     {
+        var result = BuildWithScripts(input);
+        if (result.Scripts.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "FirstLogonCommands require external script files; use BuildWithScripts to obtain them.");
+        }
+
+        return result.Document;
+    }
+
+    /// <summary>生成文档及需要随部署落盘的外置首登脚本。</summary>
+    /// <param name="input">输入。</param>
+    /// <returns>生成结果。</returns>
+    public static UnattendBuildResult BuildWithScripts(UnattendBuildInput input)
+    {
         ArgumentNullException.ThrowIfNull(input);
         var configuration = input.Configuration;
         if (configuration.DomainJoin.IsJoinEnabled && !configuration.DeviceName.IsNameConfigured)
@@ -34,13 +65,15 @@ public static class UnattendBuilder
                 "A deterministic computer name is required before domain join.");
         }
 
+        var scripts = new List<FirstLogonScriptFile>();
         var root = new XElement(
             Ns + "unattend",
             new XAttribute(XNamespace.Xmlns + "wcm", Wcm.NamespaceName));
         root.Add(BuildWindowsPe());
         root.Add(BuildSpecialize(configuration));
-        root.Add(BuildOobeSystem(configuration, input.DnsServers, input.FirstLogonCommands));
-        return new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+        root.Add(BuildOobeSystem(configuration, input.DnsServers, input.FirstLogonCommands, scripts));
+        var document = new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+        return new UnattendBuildResult(document, scripts);
     }
 
     private static XElement BuildWindowsPe()
@@ -161,7 +194,8 @@ public static class UnattendBuilder
     private static XElement BuildOobeSystem(
         WizardConfiguration configuration,
         IReadOnlyList<string>? dnsServers,
-        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands)
+        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands,
+        List<FirstLogonScriptFile> scripts)
     {
         var settings = new XElement(Ns + "settings", new XAttribute("pass", "oobeSystem"));
         var shell = Component("Microsoft-Windows-Shell-Setup");
@@ -198,7 +232,7 @@ public static class UnattendBuilder
             new XElement(Ns + "LocalAccounts", localAccount)));
         shell.Add(new XElement(Ns + "TimeZone", "China Standard Time"));
 
-        var commands = BuildFirstLogonCommands(configuration.Network, dnsServers, firstLogonCommands);
+        var commands = BuildFirstLogonCommands(configuration.Network, dnsServers, firstLogonCommands, scripts);
         if (commands.Count > 0)
         {
             var container = new XElement(Ns + "FirstLogonCommands");
@@ -225,13 +259,15 @@ public static class UnattendBuilder
     private static List<FirstLogonCommandSpec> BuildFirstLogonCommands(
         NetworkConfig network,
         IReadOnlyList<string>? dnsServers,
-        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands)
+        IReadOnlyList<FirstLogonCommandSpec>? firstLogonCommands,
+        List<FirstLogonScriptFile> scripts)
     {
         var commands = new List<FirstLogonCommandSpec>();
         var dnsCommand = BuildDnsCommand(network, dnsServers);
         if (dnsCommand is not null)
         {
-            commands.Add(new FirstLogonCommandSpec("DesktopOps DNS fallback", dnsCommand));
+            commands.Add(EnsureCommandLineLength(
+                new FirstLogonCommandSpec("DesktopOps DNS fallback", dnsCommand)));
         }
 
         if (firstLogonCommands is null)
@@ -246,24 +282,92 @@ public static class UnattendBuilder
                 throw new InvalidOperationException("FirstLogonCommand description is required.");
             }
 
+            if (command.Description.Length > MaxFirstLogonDescriptionLength)
+            {
+                throw new InvalidOperationException(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"FirstLogonCommand description exceeds {MaxFirstLogonDescriptionLength} characters."));
+            }
+
             if (string.IsNullOrWhiteSpace(command.CommandLine))
             {
                 throw new InvalidOperationException(
                     $"FirstLogonCommand '{command.Description}' command line is required.");
             }
 
-            if (command.CommandLine.Length > MaxFirstLogonCommandLength)
+            var order = commands.Count + 1;
+            if (order > MaxFirstLogonOrder)
             {
                 throw new InvalidOperationException(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"FirstLogonCommand '{command.Description}' exceeds {MaxFirstLogonCommandLength} characters."));
+                        $"FirstLogonCommands count exceeds the Windows limit of {MaxFirstLogonOrder}."));
+            }
+            if (command.CommandLine.Length > MaxFirstLogonCommandLength)
+            {
+                var script = TryDecodeEncodedCommand(command.CommandLine);
+                if (script is null)
+                {
+                    throw new InvalidOperationException(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"FirstLogonCommand '{command.Description}' exceeds {MaxFirstLogonCommandLength} characters and is not an encoded PowerShell command."));
+                }
+
+                var fileName = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"desktopops-firstlogon-{order:000}.ps1");
+                scripts.Add(new FirstLogonScriptFile(fileName, script));
+                commands.Add(EnsureCommandLineLength(new FirstLogonCommandSpec(
+                    command.Description,
+                    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \""
+                    + ScriptDirectoryInOs + "\\" + fileName + "\"")));
+                continue;
             }
 
-            commands.Add(command);
+            commands.Add(EnsureCommandLineLength(command));
         }
 
         return commands;
+    }
+
+    private static FirstLogonCommandSpec EnsureCommandLineLength(FirstLogonCommandSpec command)
+    {
+        if (command.CommandLine.Length > MaxFirstLogonCommandLength)
+        {
+            throw new InvalidOperationException(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"FirstLogonCommand '{command.Description}' exceeds {MaxFirstLogonCommandLength} characters."));
+        }
+
+        return command;
+    }
+
+    private static string? TryDecodeEncodedCommand(string commandLine)
+    {
+        var trimmed = commandLine.Trim();
+        if (!trimmed.StartsWith(EncodedCommandPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var payload = trimmed[EncodedCommandPrefix.Length..].Trim();
+        if (payload.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var text = Encoding.Unicode.GetString(Convert.FromBase64String(payload));
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 
     private static string? BuildDnsCommand(NetworkConfig network, IReadOnlyList<string>? dnsServers)

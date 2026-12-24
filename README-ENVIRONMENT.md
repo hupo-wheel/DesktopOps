@@ -295,9 +295,9 @@ src\DesktopOps.Agent\bin\Debug\net10.0-windows10.0.22621.0\DesktopOps.Agent.exe
 | 第 5 步 加域（默认跳过） | 两种方式：djoin 离线（默认，计划中列出 `djoin /provision` + `requestODJ`，blob 由运维执行）或在线 specialize `UnattendedJoin`；开启后显示信任关系风险提示；保持「改名先于加域」的节点顺序断言 |
 | 第 6 步 网络（默认跳过） | 静态 IPv4：MAC 规范化为 `AA-BB-CC-DD-EE-FF`，IP/掩码走 `TCPIP`，网关用 `0.0.0.0/0` 路由 + NextHop；**DNS 走 `FirstLogonCommands` 兜底**（首选/备选顺序保持） |
 | DNS 来源 | 6 项：自动获取（DHCP）/ 阿里云 / 腾讯云 / CNNIC / 谷歌 / 自定义；清单 `manifests/dns-presets.json`，未知或非法预设被忽略，不内置任何第三方站点地址于代码 |
-| 第 7 步 生成与审阅 | `UnattendBuilder` 生成三阶段答案文件；`UnattendDiff` 输出节点级「新增/删除/修改（旧值→新值）」；预览默认将 Password/Value 遮蔽为 `******`，勾选「显示密码明文」才还原；`InjectionPlanBuilder` 在执行计划中标注每步的写入位置 |
+| 第 7 步 生成与审阅 | `UnattendBuilder` 生成三阶段答案文件；`UnattendDiff` 输出节点级「新增/删除/修改（旧值→新值）」；预览默认将 Password/Value 遮蔽为 `******`，勾选「显示密码明文」才还原；`InjectionPlanBuilder` 在执行计划中标注每步的写入位置；`FirstLogonCommands/CommandLine` 受 Windows schema 1024 字符上限约束，超长的 `-EncodedCommand` 脚本自动外置为 `desktopops-firstlogon-NNN.ps1`（绝对路径 `C:\Windows\Setup\Scripts\DesktopOps\`），unattend 只写短 `powershell.exe -File` 命令 |
 | 校验器 | 短路聚合：账户/设备名/加域/网络各段问题以内联 `Err.*` 文案展示；校验失败不生成、不导出 |
-| 导出 | `C:\ProgramData\DesktopOps\unattend\<yyyyMMdd-HHmmss>\`：`unattend.xml`（UTF-8 无 BOM）、`preview.diff.txt`、`generation-report.json`（`secretsRedacted=true`，不含任何密码）；导出后 `icacls` 收紧为 Administrators + SYSTEM |
+| 导出 | `C:\ProgramData\DesktopOps\unattend\<yyyyMMdd-HHmmss>\`：`unattend.xml`（UTF-8 无 BOM）、`preview.diff.txt`、`generation-report.json`（`secretsRedacted=true`，不含任何密码）、`scripts\`（外置首登脚本，UTF-8 BOM）；导出后 `icacls` 收紧为 Administrators + SYSTEM；部署时外置脚本经暂存目录 `firstlogon\` 由 PE 预读并落到目标系统 `W:\Windows\Setup\Scripts\DesktopOps\` |
 | 离线注册表注入 | 清单 `manifests/registry/*.json` 驱动（REG_SZ/DWORD/QWORD，键路径禁止前导反斜杠与 `..`）；默认干跑双闸门（`DryRun=true` / `AllowMutating=false`）；真实执行前备份 hive 到 `<盘根>\DesktopOpsBackup\<时间戳>`；`reg load/add/unload` 全部经 `IProcessRunner` 并记录退出码 |
 | 模式持久化 | 新手/专家写入 `settings.json`；第 5/6 步切换模式会重载当前页 |
 | 文案资源 | `Strings/` 下 6 个字典；`StepStrings.xaml` 36 键为冻结键（逐字测试守护）；资源串使用 `{Name}` 命名占位符，由 `StringResources.Format` 按占位符首次出现顺序替换参数 |

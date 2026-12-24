@@ -1,22 +1,16 @@
 <Page
     x:Class="DesktopOps.App.Views.NoviceAccountPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:DesktopOps.App.Controls">
     <ScrollViewer Padding="0,0,0,24">
         <StackPanel
             MaxWidth="1000"
             HorizontalAlignment="Center"
             Spacing="{StaticResource Md3.Spacing.SectionGap}">
-            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                <TextBlock
-                    Style="{StaticResource SubtitleTextBlockStyle}"
-                    Text="第 3 步：用户名设置" />
-                <TextBlock
-                    Style="{StaticResource BodyTextBlockStyle}"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="设置新系统首次进入桌面时使用的本地账户。用户名留空则使用内置 Administrator，密码留空表示不设置密码；密码只保存在本次会话内存中，不会写入草稿或日志。"
-                    TextWrapping="Wrap" />
-            </StackPanel>
+            <controls:PageHeader
+                Description="设置新系统首次进入桌面时使用的本地账户。用户名留空则使用内置 Administrator，密码留空表示不设置密码；密码只保存在本次会话内存中，不会写入草稿或日志。"
+                Title="第 3 步：用户名设置" />
 
             <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
                 <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">

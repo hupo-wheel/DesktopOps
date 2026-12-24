@@ -3,10 +3,13 @@ using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Pe;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
+using WinRT.Interop;
 
 namespace DesktopOps.App.Views;
 
@@ -32,6 +35,7 @@ public sealed partial class DeployCenterPage : Page
         InitializeComponent();
         Run.TerminalLines.CollectionChanged += OnTerminalLinesChanged;
         Loaded += OnLoaded;
+        Unloaded += (_, _) => PeViewModel.StopAutoRebootCountdown();
     }
 
     /// <summary>导出配置包与部署计划显示模型。</summary>
@@ -50,7 +54,7 @@ public sealed partial class DeployCenterPage : Page
         await PeViewModel.RefreshAsync();
         if (_services.ConsumeExecutionStart())
         {
-            await PeViewModel.StartDeploymentAsync();
+            await PeViewModel.StartDeploymentAsync(autoAdvance: true);
         }
     }
 
@@ -138,6 +142,36 @@ public sealed partial class DeployCenterPage : Page
         await PeViewModel.RefreshAsync();
     }
 
+    private async void OnPeCarrierBrowseClick(object sender, RoutedEventArgs e)
+    {
+        var window = ((App)Application.Current).MainWindow;
+        if (window is null)
+        {
+            return;
+        }
+
+        var windowId = Win32Interop.GetWindowIdFromWindow(WindowNative.GetWindowHandle(window));
+        if (PeViewModel.CarrierKindIndex == 0)
+        {
+            var folderPicker = new FolderPicker(windowId);
+            var folder = await folderPicker.PickSingleFolderAsync();
+            if (folder is not null)
+            {
+                PeViewModel.CarrierPath = folder.Path;
+            }
+        }
+        else
+        {
+            var filePicker = new FileOpenPicker(windowId);
+            filePicker.FileTypeFilter.Add(".iso");
+            var file = await filePicker.PickSingleFileAsync();
+            if (file is not null)
+            {
+                PeViewModel.CarrierPath = file.Path;
+            }
+        }
+    }
+
     private async void OnPePrepareClick(object sender, RoutedEventArgs e)
     {
         await PeViewModel.PreparePlanAsync();
@@ -196,7 +230,7 @@ public sealed partial class DeployCenterPage : Page
 
     private async void OnStartDeploymentClick(object sender, RoutedEventArgs e)
     {
-        await PeViewModel.StartDeploymentAsync();
+        await PeViewModel.StartDeploymentAsync(autoAdvance: true);
     }
 
     private async void OnChangeImageClick(object sender, RoutedEventArgs e)

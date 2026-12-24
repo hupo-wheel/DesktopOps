@@ -163,6 +163,8 @@ public static class Md3BrushAliases
             ["Gnome.CaptionCloseBackgroundPointerOver"] = "Error",
             ["Gnome.CaptionCloseBackgroundPressed"] = "Error",
             ["Gnome.CaptionCloseForeground"] = "OnError",
+            ["Gnome.DangerButtonBackgroundBrush"] = "Error",
+            ["Gnome.DangerButtonForegroundBrush"] = "OnError",
             ["Gnome.CardBackgroundBrush"] = "SurfaceContainerLow",
             ["Gnome.CardBorderBrush"] = "OutlineVariant",
             ["Gnome.SidebarBorderBrush"] = "OutlineVariant",

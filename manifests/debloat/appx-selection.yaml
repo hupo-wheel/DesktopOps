@@ -8,8 +8,8 @@ metadata:
   capturedAtUtc: 2026-12-09T14:25:53.1097027Z
   computerName: WIN-BP05BO77ED4
   confirmedOn: 2026-12-09
-  note: 保留系统自带应用商店及相关组件、系统包管理器（winget）、Edge、照片、计算器、记事本、截图工具；其余预装 AppX 均标记为删除（框架/资源包与依赖仍由引擎保护）。
-  note2: 保留名单包含 Microsoft.WindowsStore、Microsoft.StorePurchaseApp、Microsoft.DesktopAppInstaller、Microsoft.MicrosoftEdge.Stable、Microsoft.Windows.Photos、Microsoft.WindowsCalculator、Microsoft.WindowsNotepad、Microsoft.ScreenSketch。
+  note: 保留系统自带应用商店及相关组件、系统包管理器（winget）、Edge、照片、计算器、记事本、截图工具、画图（含画图 3D）、Windows 终端；其余预装 AppX 均标记为删除（框架/资源包与依赖仍由引擎保护）。
+  note2: 保留名单包含 Microsoft.WindowsStore、Microsoft.StorePurchaseApp、Microsoft.DesktopAppInstaller、Microsoft.MicrosoftEdge.Stable、Microsoft.Windows.Photos、Microsoft.WindowsCalculator、Microsoft.WindowsNotepad、Microsoft.ScreenSketch、Microsoft.Paint、Microsoft.MSPaint、Microsoft.WindowsTerminal、Microsoft.WindowsTerminalPreview。
 protected:
   - Microsoft.WindowsStore
   - Microsoft.StorePurchaseApp
@@ -19,6 +19,10 @@ protected:
   - Microsoft.WindowsCalculator
   - Microsoft.WindowsNotepad
   - Microsoft.ScreenSketch
+  - Microsoft.Paint
+  - Microsoft.MSPaint
+  - Microsoft.WindowsTerminal
+  - Microsoft.WindowsTerminalPreview
 packages:
   - name: Microsoft.549981C3F5F10
     displayName: Cortana（小娜）
@@ -88,9 +92,8 @@ packages:
     note: confirmed-remove
   - name: Microsoft.MSPaint
     displayName: Paint 3D（画图 3D）
-    remove: true
-    group: 影音与媒体
-    note: confirmed-remove
+    remove: false
+    note: keep
   - name: Microsoft.Office.OneNote
     displayName: OneNote
     remove: true
@@ -103,9 +106,8 @@ packages:
     note: confirmed-remove
   - name: Microsoft.Paint
     displayName: 画图
-    remove: true
-    group: 影音与媒体
-    note: remove-all-keep-only-store-photos-calculator-notepad-snip
+    remove: false
+    note: keep
   - name: Microsoft.People
     displayName: 人脉（联系人）
     remove: true
@@ -187,6 +189,14 @@ packages:
     group: 影音与媒体
     note: confirmed-remove
   - name: Microsoft.WindowsStore
+    remove: false
+    note: keep
+  - name: Microsoft.WindowsTerminal
+    displayName: Windows 终端（Terminal）
+    remove: false
+    note: keep
+  - name: Microsoft.WindowsTerminalPreview
+    displayName: Windows 终端预览版（Terminal Preview）
     remove: false
     note: keep
   - name: Microsoft.Xbox.TCUI

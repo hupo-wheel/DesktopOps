@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace DesktopOps.Core.Unattend;
 
 /// <summary>加域执行方式。</summary>
@@ -117,8 +119,18 @@ public sealed class NetworkConfig
 
 /// <summary>附加的首登命令（Order 排在 DNS 兜底之后）。</summary>
 /// <param name="Description">显示说明；不能为空。</param>
-/// <param name="CommandLine">命令行；长度不得超过 32000 字符。</param>
+/// <param name="CommandLine">命令行；超过 1024 字符的 PowerShell 编码命令会外置为脚本文件。</param>
 public sealed record FirstLogonCommandSpec(string Description, string CommandLine);
+
+/// <summary>外置的首登脚本文件（内容过大无法写入 unattend 命令行时落盘到目标系统）。</summary>
+/// <param name="FileName">文件名（仅文件名，不含目录）。</param>
+/// <param name="Content">脚本全文。</param>
+public sealed record FirstLogonScriptFile(string FileName, string Content);
+
+/// <summary>unattend 生成结果：文档与外置首登脚本文件。</summary>
+/// <param name="Document">unattend 文档。</param>
+/// <param name="Scripts">需要随部署写入目标系统的脚本文件。</param>
+public sealed record UnattendBuildResult(XDocument Document, IReadOnlyList<FirstLogonScriptFile> Scripts);
 
 /// <summary>P3 阶段收集的全部 unattend 输入。</summary>
 public sealed class WizardConfiguration

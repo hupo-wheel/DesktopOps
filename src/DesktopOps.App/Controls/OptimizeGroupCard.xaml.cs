@@ -281,6 +281,7 @@ public sealed partial class OptimizeGroupCard : UserControl
             if (card.IsExpanded && !card.HasSections)
             {
                 card.ItemsHost.ItemsSource = card.ItemsSource;
+                card.UpdateColumnCount(card.CardBorder.ActualWidth);
             }
         }
     }
@@ -613,9 +614,14 @@ public sealed partial class OptimizeGroupCard : UserControl
             return;
         }
 
-        // 按窗口宽度折算：约 1440 及以上三列、1024~1440 两列、更窄单列。
+        // 自适应列数：按卡片实际宽度折算，宽屏最多 4 列；条目不足时减少列数，让单条占满整行。
         var contentWidth = cardWidth - 23;
-        var columns = contentWidth >= 1043d ? 3 : contentWidth >= 620d ? 2 : 1;
+        var columns = contentWidth >= 1660d ? 4 : contentWidth >= 1043d ? 3 : contentWidth >= 620d ? 2 : 1;
+        var itemCount = ItemsSource?.Count() ?? 0;
+        if (itemCount > 0)
+        {
+            columns = Math.Min(columns, itemCount);
+        }
 
         // UniformGridLayout 的拉伸补偿按 int(W / (MinItemWidth + 间距)) 截断，
         // 若该比值不足整列，补偿会把列宽撑满并固化成一列；预留一个间距的余量。

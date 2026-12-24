@@ -1,0 +1,104 @@
+# DesktopOps OEM 主板判定清单（仅用于系统版本默认推荐）
+# 规则：整机制造商命中下列 OEM 整机厂商，或固件含 SLIC/MSDM OEM 标记，判定为 OEM 主板；
+#       华硕/微星/技嘉/华擎等纯零售 DIY 主板品牌本身不在此清单中，无固件 OEM 标记时按非 OEM 处理；
+#       虚拟机一律按非 OEM 处理。
+schemaVersion: 1
+kind: 'oem.system-builders'
+metadata:
+  id: 'oem-system-builders'
+  displayName: 'OEM 整机厂商判定清单'
+  description: '用于系统版本推荐的 OEM 主板判定；仅包含整机厂商，不包含纯零售 DIY 主板品牌'
+builders:
+  - id: 'lenovo'
+    displayName: '联想（Lenovo）'
+    match: ['LENOVO']
+  - id: 'dell'
+    displayName: '戴尔（Dell）'
+    match: ['Dell', 'ALIENWARE']
+  - id: 'hp'
+    displayName: '惠普（HP）'
+    match: ['Hewlett-Packard', 'HP']
+  - id: 'acer'
+    displayName: '宏碁（Acer）'
+    match: ['Acer']
+  - id: 'hasee'
+    displayName: '神舟（Hasee）'
+    match: ['Hasee']
+  - id: 'thunderobot'
+    displayName: '雷神（Thunderobot）'
+    match: ['THUNDEROBOT', '雷神']
+  - id: 'machenike'
+    displayName: '机械师（Machenike）'
+    match: ['MACHENIKE']
+  - id: 'mechrevo'
+    displayName: '机械革命（MECHREVO）'
+    match: ['MECHREVO']
+  - id: 'terransforce'
+    displayName: '未来人类（Terrans Force）'
+    match: ['Terrans Force']
+  - id: 'shinelon'
+    displayName: '炫龙（Shinelon）'
+    match: ['Shinelon']
+  - id: 'mbenben'
+    displayName: '麦本本（Mbenben）'
+    match: ['Mbenben']
+  - id: 'vulcan'
+    displayName: '火影（VULCAN）'
+    match: ['VULCAN']
+  - id: 'ipason'
+    displayName: '攀升（IPASON）'
+    match: ['IPASON']
+  - id: 'wooking'
+    displayName: '武极（WOOKING）'
+    match: ['WOOKING']
+  - id: 'founder'
+    displayName: '方正（Founder）'
+    match: ['Founder', '方正']
+  - id: 'tongfang'
+    displayName: '清华同方（TongFang）'
+    match: ['TongFang', '清华同方']
+  - id: 'haier'
+    displayName: '海尔（Haier）'
+    match: ['Haier']
+  - id: 'huawei'
+    displayName: '华为（HUAWEI）'
+    match: ['HUAWEI']
+  - id: 'xiaomi'
+    displayName: '小米（Xiaomi / Redmi）'
+    match: ['Xiaomi', 'Redmi', '小米']
+  - id: 'samsung'
+    displayName: '三星（Samsung）'
+    match: ['Samsung']
+  - id: 'lg'
+    displayName: 'LG'
+    match: ['LG Electronics']
+  - id: 'sony'
+    displayName: '索尼（Sony）'
+    match: ['Sony']
+  - id: 'toshiba'
+    displayName: '东芝 / Dynabook'
+    match: ['TOSHIBA', 'Dynabook']
+  - id: 'fujitsu'
+    displayName: '富士通（Fujitsu）'
+    match: ['Fujitsu']
+  - id: 'nec'
+    displayName: 'NEC'
+    match: ['NEC']
+  - id: 'panasonic'
+    displayName: '松下（Panasonic）'
+    match: ['Panasonic']
+  - id: 'surface'
+    displayName: '微软 Surface'
+    match: ['Microsoft Corporation', 'Surface']
+  - id: 'razer'
+    displayName: '雷蛇（Razer）'
+    match: ['Razer']
+  - id: 'chuwi'
+    displayName: '驰为（Chuwi）'
+    match: ['CHUWI']
+  - id: 'teclast'
+    displayName: '台电（Teclast）'
+    match: ['TECLAST']
+  - id: 'jumper'
+    displayName: '中柏（Jumper）'
+    match: ['Jumper']

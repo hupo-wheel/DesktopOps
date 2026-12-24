@@ -68,6 +68,8 @@
     <x:String x:Key="Review.DiffChanged">修改</x:String>
     <x:String x:Key="Review.FinalYesButton">是，我要执行…</x:String>
     <x:String x:Key="Review.FinalConfirmTitle">最终确认</x:String>
+    <x:String x:Key="Review.FinalReinstallTitle">即将开始重装</x:String>
+    <x:String x:Key="Review.FinalBackupWarning">请注意您的个人文件和数据备份</x:String>
     <x:String x:Key="Review.FinalConfirmWarning">即将执行以下操作。其中“格式化所选 Windows 分区”会清空该分区上的全部数据，且无法撤销。请逐项核对：</x:String>
     <x:String x:Key="Review.FinalItemTarget">目标与分区：{Summary}</x:String>
     <x:String x:Key="Review.FinalItemImage">安装镜像：{Image}</x:String>
@@ -78,8 +80,8 @@
     <x:String x:Key="Review.FinalItemOptimize">系统优化：{Phases} 个首次登录阶段（{Reboots} 个阶段需重启）</x:String>
     <x:String x:Key="Review.FinalItemOptimizeNone">系统优化：未启用</x:String>
     <x:String x:Key="Review.FinalWaitHint">为防误触，确认按钮将在 10 秒倒计时结束后才可点击。</x:String>
-    <x:String x:Key="Review.FinalPrimaryWait">确定（{Seconds} 秒）</x:String>
-    <x:String x:Key="Review.FinalPrimary">确定</x:String>
+    <x:String x:Key="Review.FinalPrimaryWait">确认开始重装（{Seconds} 秒）</x:String>
+    <x:String x:Key="Review.FinalPrimary">确认开始重装</x:String>
     <x:String x:Key="Review.FinalCancel">取消</x:String>
     <x:String x:Key="Review.FinalConfirmedPlanRunning">已确认。正在生成部署计划预览（只读探测，不写盘）…</x:String>
     <x:String x:Key="Review.FinalConfirmedPlan">已确认。已生成部署计划预览，未对系统或磁盘做任何更改；真正开始重装请到「执行中心」通过 WinPE 引导完成。</x:String>

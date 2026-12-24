@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using FluentAssertions;
 
@@ -35,6 +36,86 @@ public sealed class UnattendGeneratorTests
 
         result.Outcome.Should().Be(StageStepOutcome.Executed);
         File.ReadAllText(target).Should().Be("<unattend>custom</unattend>");
+    }
+
+    [Fact]
+    public async Task RunAsync_WithSourceContent_WritesContent_Without_Reading_SourcePath()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+
+        var result = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest
+            {
+                TargetPath = target,
+                SourcePath = Path.Combine(workspace.Root, "already-formatted-away.xml"),
+                SourceContent = "<unattend>preloaded</unattend>"
+            },
+            Mutating);
+
+        result.Outcome.Should().Be(StageStepOutcome.Executed);
+        File.ReadAllText(target).Should().Be("<unattend>preloaded</unattend>");
+    }
+
+    [Fact]
+    public async Task RunAsync_WithSource_WritesExternalFirstLogonScripts()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var scriptsDirectory = Path.Combine(workspace.Root, "Setup", "Scripts", "DesktopOps");
+        const string xml = """
+            <unattend xmlns="urn:schemas-microsoft-com:unattend">
+              <settings pass="oobeSystem">
+                <component name="Microsoft-Windows-Shell-Setup">
+                  <FirstLogonCommands>
+                    <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+                      <Order>1</Order>
+                      <Description>DesktopOps optimize 1/1</Description>
+                      <CommandLine>powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Windows\Setup\Scripts\DesktopOps\desktopops-firstlogon-001.ps1"</CommandLine>
+                    </SynchronousCommand>
+                  </FirstLogonCommands>
+                </component>
+              </settings>
+            </unattend>
+            """;
+
+        var result = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest
+            {
+                TargetPath = target,
+                SourceContent = xml,
+                FirstLogonScripts = [new FirstLogonScriptFile("desktopops-firstlogon-001.ps1", "Write-Output '中文'")],
+                ScriptsDirectory = scriptsDirectory
+            },
+            Mutating);
+
+        result.Outcome.Should().Be(StageStepOutcome.Executed);
+        var scriptPath = Path.Combine(scriptsDirectory, "desktopops-firstlogon-001.ps1");
+        File.Exists(scriptPath).Should().BeTrue();
+        File.ReadAllText(scriptPath).Should().Be("Write-Output '中文'");
+        var bytes = await File.ReadAllBytesAsync(scriptPath);
+        bytes.Take(3).Should().Equal(0xEF, 0xBB, 0xBF);
+    }
+
+    [Fact]
+    public async Task RunAsync_Rejects_FirstLogonCommandLine_Over_Schema_Limit()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var xml =
+            "<unattend xmlns=\"urn:schemas-microsoft-com:unattend\"><settings pass=\"oobeSystem\">"
+            + "<component name=\"Microsoft-Windows-Shell-Setup\"><FirstLogonCommands>"
+            + "<SynchronousCommand wcm:action=\"add\" xmlns:wcm=\"http://schemas.microsoft.com/WMIConfig/2002/State\">"
+            + "<Order>1</Order><CommandLine>" + new string('A', 1025) + "</CommandLine>"
+            + "</SynchronousCommand></FirstLogonCommands></component></settings></unattend>";
+
+        var result = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest { TargetPath = target, SourceContent = xml },
+            Mutating);
+
+        result.Outcome.Should().Be(StageStepOutcome.Failed);
+        result.Message.Should().Contain("1024");
+        File.Exists(target).Should().BeFalse();
     }
 
     [Fact]
