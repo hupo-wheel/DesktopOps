@@ -34,6 +34,8 @@ public static class UnattendBuilder
     private const string EncodedCommandPrefix =
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
+    private const string EncodedPasswordSuffix = "Password";
+
     private static readonly XNamespace Ns = "urn:schemas-microsoft-com:unattend";
     private static readonly XNamespace Wcm = "http://schemas.microsoft.com/WMIConfig/2002/State";
 
@@ -217,7 +219,9 @@ public static class UnattendBuilder
                 Ns + "Password",
                 new XElement(
                     Ns + "Value",
-                    Convert.ToBase64String(Encoding.Unicode.GetBytes(configuration.Account.Password))),
+                    // Windows 无人参与密码约定：Base64(UTF-16LE(密码 + "Password"))，缺少后缀会 0x8007000d 解码失败。
+                    Convert.ToBase64String(Encoding.Unicode.GetBytes(
+                        configuration.Account.Password + EncodedPasswordSuffix))),
                 new XElement(Ns + "PlainText", "false")));
         }
 

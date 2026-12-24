@@ -109,6 +109,37 @@ public sealed class StageComponentsTests
     }
 
     [Fact]
+    public async Task Feature_NetFx3_On_26H1_Build_Is_Skipped_Without_Running()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var step = await FeatureExecutor.RunAsync(
+            runner.Object,
+            new FeatureRequest("NetFx3", @"D:", @"W:\", ImageFileFormat.Wim, SourceAvailable: true, ImageBuild: 28000),
+            new StageExecutionOptions { DryRun = false, AllowMutatingOperations = true });
+
+        step.Outcome.Should().Be(StageStepOutcome.Skipped);
+        step.Message.Should().Contain("26H1").And.Contain("独立安装");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Feature_NetFx3_On_Pre_26H1_Build_Still_Runs()
+    {
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(0, "", "", TimeSpan.Zero));
+
+        var step = await FeatureExecutor.RunAsync(
+            runner.Object,
+            new FeatureRequest("NetFx3", @"D:", @"W:\", ImageFileFormat.Wim, SourceAvailable: true, ImageBuild: 26100),
+            new StageExecutionOptions { DryRun = false, AllowMutatingOperations = true });
+
+        step.Outcome.Should().Be(StageStepOutcome.Executed);
+        runner.Verify(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Feature_Wim_With_Source_Uses_Limited_Access()
     {
         var runner = new Mock<IProcessRunner>();
