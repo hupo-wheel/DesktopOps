@@ -1,0 +1,171 @@
+# 清单 Schema（manifests/ 字段说明）
+
+> 本文所有“管理员”均指 **Windows 系统管理员权限（Administrator）**，**不是终末地的那位管理员**；下文简写为“管理员（非终末地）”。
+
+DesktopOps 的原则是：**策略、软件、驱动、OEM 全部由清单驱动，不写死在代码里**。清单就在仓库根的 `manifests/` 目录下，以 YAML 为主，另有少量 JSON 数据文件。改清单 = 改行为；改代码 = 改能力。
+
+## 0. 目录总览（按仓库现状）
+
+```text
+manifests/
+  dns-presets.json          静态网络 DNS 预设（JSON）
+  p4b/                      重装后在线配置（安全基线/隐私/电源/更新/布局/区域/时间/软件/驱动/OEM…）
+    assets/                 defaultapps10.xml、layout10.xml、start11.json
+  p4c/                      破坏性部署（方案 R 参数、部署驱动注入、部署后可选功能）
+  pe/                       定制 PE 的源约束与钩子载荷
+    assets/onBootFinished.cmd
+    firpe.yaml
+  optimize/                 Dism++ 等来源的系统优化目录（含 gpo/ 等价表、overrides/ 覆盖与冲突规则）
+  software/catalog.yaml     界面「软件安装」的分阶段软件目录
+  drivers/                  驱动备份排除、WU 驱动过滤、存储控制器、虚拟化等规则
+  debloat/                  AppX 去留名单、首登优化与 Defender 策略
+  immunity/                  “流氓软件免疫”占位路径（小鱼儿yr 方案）
+  oem/                       OEM 品牌信息注入、版本密钥、系统构建商信息
+  registry/                  离线注册表注入（JSON）
+  ed2k/servers.yaml          ED2K 服务器清单
+```
+
+> 说明：README 旧版里写的“p5”在当前 `manifests/` 下**没有对应目录**；P5 阶段（PE 引导部署）的参数以 `p4c/` 与 `pe/` 为准。如果你在别的分支看到 `p5/`，以那里的实际目录为准。
+
+## 1. 所有清单的通用头
+
+每份 YAML 开头基本长这样：
+
+```yaml
+schemaVersion: 1            # 清单格式版本，目前统一为 1
+kind: p4b.power             # 清单类型，决定谁读它、怎么校验
+metadata:
+  id: power                 # 唯一 id
+  displayName: 电源与休眠    # 界面/报告显示名
+  description: ...          # 一句话说明
+  requiresApproval: false   # 是否红线：真实执行须逐条 --approve
+  rebootMayBeRequired: false# 改完是否可能要重启
+```
+
+记住两个关键开关：
+
+- `requiresApproval: true`：属于“红线”，`--allow-mutations` 之后还要 `--approve <步骤ID>` 才会真执行，否则整步 Skipped。
+- `rebootMayBeRequired: true`：报告里会标出来，提醒你可能需要重启生效。
+
+## 2. `manifests/p4b/` —— 重装后在线配置
+
+由 `remote configure --profile baseline|full|rollback` 消费；`profiles.yaml` 决定每个 profile 跑哪些步骤。
+
+| 文件 | kind | 关键字段 | 做什么 |
+|---|---|---|---|
+| `profiles.yaml` | `p4b.profiles` | `profiles[].id / displayName / description / steps[]` | 定义 baseline（18 步）、full（追加红线项）、rollback（9 步 RB-*） |
+| `security-baseline.yaml` | `p4b.security-baseline` | `systemAccess.*`（`minimumPasswordLength`、`passwordComplexity`、`maximumPasswordAge`、`lockoutBadCount`、`lockoutDuration`、`resetLockoutCount`）、`audit.*`、`registryValues[]`、`privilegeRights[]`、`services[]` | 生成 secedit 安全模板（INF），人工审阅后由 B11 应用；不内置 LGPO。**注意**：改了密码长度/锁定策略会立刻影响目标机账户策略 |
+| `power.yaml` | `p4b.power` | `scheme`、`hibernate`、`timeouts[].setting/seconds` | 电源方案、休眠开关、AC 超时，全部经 `powercfg` |
+| `privacy.yaml` | `p4b.privacy` | `registryValues[].id/hive/key/name/type/value/risk/description` | 遥测与隐私策略（如 `AllowTelemetry`、`DisableTailoredExperiencesWithDiagnosticData`） |
+| `windows-update.yaml` | `p4b.windows-update` | `policies[].id/hive/key/name/type/value/risk`、`services[].id/name/startup/risk`、`scanInstall.mode/approved/maxMinutes` | WU 策略与服务启动类型；扫描安装默认关闭、需批准 |
+| `shell-layout.yaml` | `p4b.shell-layout` | `startLayout.win10Xml/win11Json/applyToNewProfiles/users`、`taskbarLayout.win10Xml` | Win10 用 LayoutModification.xml；Win11 用 StartPins JSON，任务栏不支持 |
+| `default-apps.yaml` | `p4b.default-apps` | `xmlFile`、`scope` | 用 DISM 官方导入默认应用关联（只影响新用户/未显式设置的用户） |
+| `region.yaml` | `p4b.region` | `systemLocale`、`uiLanguageOverride`、`homeLocation`、`userLanguages[]` | 区域与语言；用户语言列表只对执行用户生效 |
+| `time.yaml` | `p4b.time` | `timezone` | `tzutil` 设时区 |
+| `w32time.yaml` | `p4b.w32time` | `serviceStartup`、`ntp.enabled`、`ntp.peers[]` | 时间同步；peers 为空时用域层次 |
+| `features.yaml` | `p4b.features` | `features[].name/state/approved` | DISM 启停可选功能；每项都 `approved: false` 时整步 Skip |
+| `software.yaml` | `p4b.software` | `packages[].id/enabled/displayName/source{type,path}/sha256/installer{kind,silentArgs,successExitCodes,timeoutMinutes}/verify/install/uninstall/dependsOn/approved/continueOnError` | 离线包优先、SHA256 必填、静默参数与验证探针来自清单；示例包默认停用（`enabled: false`） |
+| `drivers.yaml` | `p4b.drivers` | `online[]{id,enabled,infPath,sha256,match.hardwareId,approved}`、`offline{imagePath,drivers[]}` | 在线 pnputil / 离线 DISM 两条路径；签名状态入报告；示例项默认停用 |
+| `oem.yaml` | `p4b.oem` | `detection.vendorPatterns[]/uninstallRoots[]`、`uninstall.allowlist[]{displayName,match,silentArgs,verifyGone,approved}`、`protected[]` | 只识别 + 白名单编排 + 校验；不内置厂商版权内容；卸载默认 dry-run |
+
+## 3. `manifests/p4c/` 与 `manifests/pe/` —— 部署与 PE
+
+| 文件 | kind | 关键字段 | 做什么 |
+|---|---|---|---|
+| `p4c/deploy.yaml` | `p4c.deploy` | `mode.default/allowed`、`partitioning.{espMinimumSizeMb,msrSizeMb,windowsMinimumSizeGb,recoveryMinimumSizeMb,recoveryMinimumFreeMb}`、`image.{wimRelativePath,esdRelativePath,sxsRelativePath,allowEsdConvert}`、`cache.{directoryName,spaceMarginPercent}`、`confirm.{bcdOverwriteToken,rTokenFormat,rTokenExpected}`、`stage.*` | 方案 R 的阈值与默认参数；`stage` 段是 `deploy --stage deploy` 缺省取值来源。当前阈值：ESP ≥ 300 MB、MSR = 16 MB、Windows 分区 ≥ 20 GB、恢复分区 ≥ 990 MB 且可用 ≥ 250 MB、缓存留 10% 余量、`allowEsdConvert: false` |
+| `p4c/drivers.yaml` | `p4c.drivers` | `directories[]{id,enabled,path,note}`、`packages[]{id,enabled,path,note}` | 用户自备离线驱动目录与补丁包；默认全部禁用；工具不内置、不下载任何厂商驱动 |
+| `p4c/features.yaml` | `p4c.features` | `features[]{name,source,blockOnMissing,allowOnline}` | 仅 NetFx3；扫到 `sources\sxs` 才离线启用，缺源跳过并进人工待办；`allowOnline: false` 禁止联网下载 |
+| `pe/firpe.yaml` | `pe.source` | `adaptedVersions`（当前 2.1.1）、`source.volumeLabelPattern`（`(?i)^FIRPE`）、`source.requiredFiles[]`、`source.wim.{path,minBytes,index}`、`source.extract[]`、`injection.hookStage`（`onBootFinished`） | 用“结构指纹”（卷标 + 必备文件 + WIM 体积下限）识别 FirPE；适配新版 FirPE 时优先改这里而不是改代码 |
+| `pe/assets/onBootFinished.cmd` | 脚本 | — | 注入 PE 的钩子；在 `onBootFinished` 阶段调用 `DesktopOps.Cli.exe pe-guided --auto` |
+
+## 4. `manifests/optimize/` —— 系统优化目录
+
+所有 `*.yaml` 优化清单共用同一种骨架：`kind: 'optimize.catalog'`，包含 `metadata`（含 `attribution` 数据来源）、`groups[].id/name`、`groups[].items[]`。
+
+一个 item 的常见字段：
+
+```yaml
+- id: 'we-1-01'
+  name: '关闭系统还原'
+  kind: 'checkbox'            # 或 'combo' 等
+  note: '恢复：删除 ... 并重启。'  # 给人看的恢复方法
+  warning: '禁用后不再创建还原点...'  # 可选风险提示
+  condition: { kind: 'os', op: '>=', version: '10.0' }   # 可选：适用条件
+  operations:                 # 实际动作：regWrite / 服务 / 允许的命令等
+    - kind: 'regWrite'
+      hive: 'HKLM'
+      key: '...'
+      name: 'DisableSR'
+      type: 'REG_DWORD'
+      data: '1'
+```
+
+| 文件 | 来源 | 说明 |
+|---|---|---|
+| `dismpp-catalog.yaml` | Dism++ 10.1.1002.1B SystemOptimization（MIT） | 由 `optimize import-dismpp` 生成，**不要手改** |
+| `xiaoyuer-catalog.yaml` | 小鱼儿yr工具 | 同类优化项 |
+| `win11-easy-catalog.yaml` | Windows11轻松设置 V1.14（作者：快乐无极） | 只收录注册表/服务/允许清单内命令，不收录软件安装、清理、HOSTS 编辑等交互工具 |
+| `gpo/gpo-equivalents.yaml` | — | 组策略等价项对照 |
+| `overrides/*.yaml` | — | `applicability`（适用性）、`conflicts`（冲突）、`defaults`（默认值）、`item-overrides`（单项覆盖）、`merges`（合并）、`taxonomy`（分类） |
+
+校验与审计：`DesktopOps.Cli optimize check --catalog <文件>`、`optimize audit [--root manifests/optimize]`。
+
+## 5. 其他目录
+
+### 5.1 `software/catalog.yaml`（kind: `desktopops.software-catalog`）
+
+- `routePolicy`：探测超时 `probeTimeoutMilliseconds: 2500`、探测字节 `probeBytes: 65536`、延迟/吞吐权重、缓存 `cacheMinutes: 30`、GitHub 镜像前缀列表（`direct`、`ghproxy`、`ghfast`、`ghproxy-net`）。
+- `phases[]`：P0 运行库 / P1 eNSP 前置依赖 / P2 开源软件与音视频替代 / P3 商业与厂商客户端 / P3.5 可选项 / P4 eNSP 本体 / P5 开发大类 / P6 依赖收尾。
+- `items[]` 常见字段：`id`、`name`、`publisher`、`version`、`category`、`group`、`description`、`phase`、`order`、`defaultSelected`、`requiresAdmin`（这里指 **Windows 管理员权限，不是终末地那位**）、`autoSelectWith`、`note`、`download{type, url, repo, assetRegex, packageId, fileName}`、`install{kind, args, successExitCodes, timeoutMinutes}`、以及互斥/手动下载等标记。
+- 流程：先自动下载（`download`），再由用户点卡片上的“安装”（`install`）；`type: manual` 的条目只给官方页面链接。
+
+### 5.2 `drivers/`
+
+| 文件 | kind | 作用 |
+|---|---|---|
+| `backup-exclusions.yaml` | `drivers.backup-exclusions` | 规则 `rules[].{id, providerContains, nameContains, hardwareIdContains}`：远程控制虚拟显示、虚拟网卡、虚拟机设备、过滤驱动不迁移 |
+| `wu-driver-filters.yaml` | `drivers.wu-filters` | 规则 `rules[].{id, reason, driverClasses, vendorContains, hardwareIdContains}`：默认保留驱动更新，只屏蔽单独处理的 AMD 显卡驱动 |
+| `storage-controllers.yaml` | — | 存储控制器识别（如 Intel VMD / AMD RAID） |
+| `virtualization.yaml` | — | 虚拟化环境识别 |
+| `optimization-conflicts.yaml` | — | 驱动优化冲突规则 |
+
+### 5.3 `debloat/`
+
+| 文件 | kind | 关键字段 / 说明 |
+|---|---|---|
+| `appx-selection.yaml` | `debloat.appx` | `protected[]`（保留名单，如商店、winget、Edge、照片、计算器、记事本、截图、画图、终端）、`packages[].{name, displayName, remove, group}`；框架包/资源包/依赖由引擎保护 |
+| `optimizations.yaml` | `debloat.optimizations` | `defenderPolicy{enabled, mode: policy-disable, secHealthUi, tamperProtection{policies 等}, order}` + 注册表/服务/计划任务项；**不删文件**，只写策略并读回验证；重启后生效 |
+
+### 5.4 其余
+
+| 文件 | 说明 |
+|---|---|
+| `immunity/xiaoyuer-immunity.yaml` | kind `immunity.catalog`；`entries[].{id, name, paths[]}`，在流氓软件常用安装目录创建只读占位（`%变量%` 在首登时展开），阻断静默推广安装，共 73 项 |
+| `oem/oem-brands.yaml` | kind `oem.brands`；`brands[].{id, match[], manufacturer, supportUrl}`，按本机 SMBIOS 厂商匹配后写 OEMInformation；位图由用户自备 `assets/oem/<品牌id>/logo.bmp`，不内置任何版权图片 |
+| `oem/license-edition-keys.yaml` / `oem/oem-system-builders.yaml` | 版本密钥与系统构建商信息 |
+| `registry/default.json` | `{ "version": 1, "items": [{ id, enabled, description, risk, hive, key, valueName, valueType, valueData }] }`；离线注册表注入，支持 `REG_SZ/DWORD/QWORD`，键路径禁止前导反斜杠与 `..`；示例项 `enabled: false` |
+| `dns-presets.json` | `{ "version": 1, "presets": [{ id, displayName, description, mode, primary, secondary }] }`；6 项：`dhcp`、`aliyun`、`tencent`、`cnnic`、谷歌、自定义 |
+| `ed2k/servers.yaml` | `servers[].{host, port, name}`，下载时并发探测延迟优先用最快的服务器 |
+
+## 6. 新增一项的最小步骤
+
+以“给隐私清单加一条注册表策略”为例：
+
+1. 打开 `manifests/p4b/privacy.yaml`，在 `registryValues:` 下追加：
+
+   ```yaml
+   - id: disable-something-new        # 唯一
+     hive: HKLM
+     key: SOFTWARE\Policies\Microsoft\Windows\Something
+     name: SomeValue
+     type: REG_DWORD
+     value: '1'
+     risk: low                        # low / medium / high
+     description: 一句话说明它做什么
+   ```
+
+2. 确认 `metadata.requiresApproval` 是否符合你的预期（`false` 则不需要 `--approve`）。
+3. 先跑演练验证：`DesktopOps.Cli remote configure --target <主机> --profile baseline --dry-run --evidence <目录>`，看 `report.json` 里这一步的 `changes`。
+4. 真实执行时按 [cli-reference.md](cli-reference.md) 的闸门规则来。
+
+改完后别忘了：如果新增的是“会改系统且不可逆”的项，把 `requiresApproval` 设为 `true`，并在 `description` 里写清回滚方法。

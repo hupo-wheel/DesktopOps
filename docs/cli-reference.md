@@ -1,0 +1,229 @@
+# 命令行参考（CLI Reference）
+
+> 本文所有“管理员”均指 **Windows 系统管理员权限（Administrator）**，**不是终末地的那位管理员**；下表简写为“管理员（非终末地）”。
+
+命令行程序是 `DesktopOps.Cli.exe`。编译后在：
+
+```powershell
+src\DesktopOps.Cli\bin\Debug\net10.0-windows10.0.22621.0\DesktopOps.Cli.exe
+```
+
+建议先 `cd` 到仓库根目录再运行（很多命令会向上查找 `manifests/`）。需要管理员（Windows 系统权限，非终末地）的命令会单独标明。
+
+## 0. 通用约定
+
+| 约定 | 说明 |
+|---|---|
+| 闸门二选一 | 所有会改东西的命令都必须显式写 `--dry-run` 或 `--allow-mutations`，少写、同时写都会被拒绝 |
+| 目标主机 | 远程类命令必须用 `--target <host>`，或先设环境变量 `DESKTOPOPS_VM_HOST`；**没有任何默认目标**，且会拒绝 `localhost`、本机名、本机 IP |
+| 端口与凭据 | `--port <n>` 默认 5985（WinRM）；`--credential <name>` 默认 `vm`，对应 `C:\ProgramData\DesktopOps\credentials\<name>.bin` |
+| 登记凭据 | 先运行 `powershell -ExecutionPolicy Bypass -File scripts\vm-credential.ps1 -Name vm`，按提示输入用户名密码（DPAPI CurrentUser 加密） |
+| 退出码 | `0` 成功；`1` 执行失败（`InvalidOperationException`、I/O 失败）；`2` 参数或环境错误（未知命令、参数缺失、ArgumentException）。个别子命令有专用码（如部署非管理员（非终末地）阻断为 2、`pe-guided` 非 PE 为 NotPe） |
+| 帮助 | `DesktopOps.Cli help`、`--help`、`-h` |
+
+---
+
+## 1. `remote` —— 远程编排（WinRM）
+
+> 定位提醒：这是**测试与编排用途**的远程能力，不是“本地重装”的主路径。目标必须是另一台机器，工具拒绝把命令落到开发机自己身上。
+
+```text
+DesktopOps.Cli remote <ping|collect|snapshot|appx|run-plan|cleanup|debloat|configure|rollback> [选项]
+```
+
+| 子命令 | 做什么 | 关键参数 |
+|---|---|---|
+| `ping` | 测试能否连上目标机 WinRM | `--target <host> [--port 5985] [--credential vm]` |
+| `collect` | 只读采集目标机信息 | 同上 |
+| `snapshot --out <file>` | 把目标机当前状态快照存成文件（供前后比对） | `--target <host> --out <file>` |
+| `appx --out <file>` | 只读清点已安装与预置的 AppX | `--target <host> --out <file>` |
+| `run-plan --plan <file>` | 按 JSON 计划逐步执行；有 journal 可断点续跑 | `[--journal <file>] [--dry-run]` |
+| `cleanup --run-id <id>` | 清理某次运行留下的临时资产 | `--target <host> --run-id <id>` |
+| `debloat` | 去臃肿三阶段：`debloat-appx-NN`（卸 AppX）→ `debloat-optimize`（注册表/任务）→ `debloat-defender`（策略/服务） | `--dry-run \| --allow-mutations`、`[--only appx\|optimize\|defender]`（支持前缀）、`[--out <dir>]`（默认 `artifacts/debloat-<时间>`）、`[--manifest-root <dir>]`（默认向上找 `manifests/debloat`） |
+| `configure` | 在线后配置（P4-B），按 profile 跑步骤 | `--profile baseline|full`（默认 baseline）、`--dry-run \| --allow-mutations`、`[--approve <id>]*`（可多次、支持前缀如 `B80-`）、`[--only <ids>]`、`[--skip <ids>]`、`[--evidence <dir>]`、`[--journal-dir <dir>]`、`[--force]`、`[--manifest-root <dir>]` |
+| `rollback` | 按 B01 备份还原（固定 rollback profile，9 步 RB-*） | `--dry-run \| --allow-mutations` |
+
+**红线步骤（真实执行必须 `--approve`，否则整步 Skipped 且零远程调用）**：`B11`（secedit 实写）、`B71`、`B72`、`B80`、`B85`、`B86`、`B89`。写完整 ID 或前缀都行，例如 `--approve B11` 或 `--approve B11-secedit-apply`。
+
+**断点续跑**：同一 `profile + target` 的已成功步骤下次自动跳过；`--force` 清掉旧 journal 从头来。dry-run 用单独的 `-dryrun` 通道，不会让实跑误跳过。
+
+**证据目录**（`--evidence <dir>`，默认 `state` 同级 `artifacts/p4b-<时间>`）：`report.json`（camelCase）、`report.html`（中文）、`calls\<NNN>-<step>.json`、`journal\<planId>.json`。
+
+**示例**：
+
+```powershell
+# 演练（零写入）
+DesktopOps.Cli remote configure --target 172.16.20.10 --profile baseline --dry-run `
+  --journal-dir D:\work\journal --evidence D:\work\evidence
+
+# 真实执行，逐条批准红线
+DesktopOps.Cli remote configure --target 172.16.20.10 --profile baseline --allow-mutations `
+  --approve B11-secedit-apply --evidence D:\work\evidence
+
+# 回滚
+DesktopOps.Cli remote rollback --target 172.16.20.10 --allow-mutations
+```
+
+> `debloat --allow-mutations` 会通过策略停用 Microsoft Defender（不删文件、不删服务注册），重启后生效；开启篡改保护时策略可能被拒绝，引擎会读回并如实报告。
+
+---
+
+## 2. `image` —— 镜像检查与缓存
+
+```text
+DesktopOps.Cli image <inspect|cache list|cache clean> [选项]
+```
+
+| 子命令 | 做什么 | 参数 |
+|---|---|---|
+| `inspect` | 计算 ISO 的 SHA256，并只读挂载探测（读映像索引），结束后自动卸载并复查无残留 | `--iso <file> [--cache-root <dir>]` |
+| `cache list` | 列出镜像缓存条目 | `[--cache-root <dir>]` |
+| `cache clean` | 清理缓存 | `--iso-sha256 <64位十六进制>` 或 `--all --yes`；`[--cache-root <dir>]` |
+
+- 缓存根目录默认取 `settings.json` 的 `wimCache.root`，其次取发布目录下的 `wimcache`（部署用的 wimcache）；应用界面的镜像缓存则在 `C:\ProgramData\DesktopOps\cache\images`。
+- ISO 只读挂载，无论成功失败都在 `finally` 中卸载并复查。
+
+---
+
+## 3. `deploy` —— 部署计划与宿主机/WinRE 阶段
+
+```text
+DesktopOps.Cli deploy --plan --target <host> --iso <file> [选项]
+DesktopOps.Cli deploy --stage host   [--dry-run|--allow-mutations] --vmx <file> --iso <file> [选项]
+DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ... [选项]
+```
+
+### 3.1 `--plan`（闸门 2：只读规划，仅 dry-run）
+
+| 参数 | 说明 |
+|---|---|
+| `--plan` | 必填；只生成计划与证据 JSON，零写盘 |
+| `--target <host>` | 必填（或 `DESKTOPOPS_VM_HOST`） |
+| `--iso <file>` | 必填；只读挂载，`finally` 卸载 |
+| `--mode R` | 闸门 2 目前只放行方案 R |
+| `--esp <disk>:<part>` | 多个合法 ESP 时必须显式指定 |
+| `--index <n>` | 指定 install 索引（必须存在） |
+| `--port` / `--credential` | 默认 5985 / `vm` |
+| `--manifest-root` / `--templates-root` / `--cache-root` / `--out` | 覆盖默认路径 |
+
+输出会写清：目标盘/分区、ESP 决策、features、确认串样例、`BCD-OVERWRITE-OK` 提醒、模板预览、证据文件路径、阻断原因（若有）。
+
+### 3.2 `--stage host`（闸门 3：宿主机段）
+
+作用：快照 → 校验 → 关闭虚拟机 → 挂 ISO → 设引导顺序 → 启动。参数：`--vmx <file>`、`--iso <file>`、`[--snapshot-name <name>]`、`[--vmrun <path>]`（默认 `C:\Program Files\VMware\VMware Workstation\vmrun.exe`）、`[--out <json>]`。
+
+### 3.3 `--stage deploy`（闸门 3：WinRE 段）
+
+执行链：环境/提权/确认串守门 → 盘符 → 复测 → 格式化 → Apply-Image → bcdboot → NetFx3 → unattend。参数很多，常用的有：
+
+| 参数 | 说明 |
+|---|---|
+| `--confirm-token <DEPLOY-R-...>` | 四要素主确认串，例如 `DEPLOY-R-0-3-WINDOWS-63` |
+| `--bcd-token <BCD-OVERWRITE-OK>` | BCD 覆盖独立确认串 |
+| `--disk` / `--windows-partition` / `--esp-partition` / `--windows-size-gb` / `--index` | 目标磁盘与索引；缺省取 `manifests/p4c/deploy.yaml` 的 `stage` 段 |
+| `--share-unc` / `--share-letter` / `--windows-letter` / `--esp-letter` / `--windows-label` / `--discriminator` | 介质共享、盘符与卷标；`--discriminator` 用于构造主确认串的卷标/SN 判别串 |
+| `--media-root` | 覆盖 WinPE 下的 ISO 挂载根（默认自动探测） |
+| `--boot-mode auto\|uefi\|legacy` | 默认 `auto`（PE 内按 `PEFirmwareType` 探测）；`legacy` = MBR + 活动分区 + `bcdboot /f BIOS`，无需 ESP |
+| `--driver-dirs <a;b>` | 离线驱动目录（`;` 分隔，解压到含 `.inf` 的目录层，DISM `/Add-Driver /Recurse`） |
+| `--driver-packages <a;b>` | 离线补丁包（`.msu`/`.cab`，如 NVMe 补丁） |
+| `--first-boot-evidence` / `--first-boot-evidence-share <unc>` | 注册首登 SYSTEM 任务回收证据与清理报告（执行后自删）；可选额外复制到共享 |
+| `--force` | 强制推进（谨慎使用） |
+
+> 注意：部署规则 C02 要求“目标盘 GPT 且 UEFI 启动”；`--boot-mode legacy` 是 PE 内探测参数，与规则库的默认放行条件不完全一致，使用前请看 [support-matrix.md](support-matrix.md)。
+
+---
+
+## 4. `pe` —— 定制 PE 与引导注册
+
+```text
+DesktopOps.Cli pe build  --source <PE.iso> --output <dir> [--payload <dir>] [--manifest-root <dir>] [--allow-mutations]
+DesktopOps.Cli pe boot register   --wim <WIM> [--sdi <BOOT.SDI>] [--staging <dir>] [--description <text>] [--allow-mutations] [--force]
+DesktopOps.Cli pe boot status
+DesktopOps.Cli pe boot unregister [--allow-mutations]
+```
+
+| 子命令 | 做什么 | 输入 / 输出 / 注意 |
+|---|---|---|
+| `pe build` | 从 FirPE ISO 提取 WIM 副本并注入钩子与载荷 | 默认 dry-run，只把构建计划写到 `%ProgramData%\DesktopOps\pe-builds\<planId>\plan.json`；加 `--allow-mutations` 才真正提取与注入，产物含 `report.json`（输出 WIM 路径与 SHA256）。**源 ISO 只读不改**；钩子来自 `manifests/pe/assets/onBootFinished.cmd`；FirPE 结构由 `manifests/pe/firpe.yaml` 约束 |
+| `pe boot register` | 把 WIM/SDI 暂存到系统盘并写一次性引导序列 | 暂存目录默认 `C:\DesktopOpsPE`，**必须在系统盘**；默认 dry-run 只落计划；`--allow-mutations` 才写 BCD 并逐项 verify；`--force` 覆盖已有注册。注册后请优雅关机再开机，勿硬重置。工具不会自动重启 |
+| `pe boot status` | 查看 PE 引导状态 | 显示暂存目录与文件、加载器条目 GUID、待执行 bootsequence、`{ramdiskoptions}`、钩子结果 |
+| `pe boot unregister` | 取消一次性引导并清理暂存 | 默认 dry-run；`--allow-mutations` 才真正清理 |
+
+---
+
+## 5. `pe-guided` —— PE 内引导部署（及主机端准备）
+
+```text
+# PE 内运行（钩子入口）
+DesktopOps.Cli.exe pe-guided [--plan <file>] [--staging <dir>] [--templates-root <dir>] [--media-root <dir>]
+                              [--auto] [--force] [--first-boot-evidence] [--first-boot-evidence-share <unc>]
+
+# 主机端（Windows 里）写计划
+DesktopOps.Cli pe-guided prepare --staging <dir> --disk <n> --windows-partition <n> [--esp-partition <n>]
+        --capacity-gb <n> --index <n> [--discriminator <text>] [--mode manual|auto|probe]
+        [--media-root <dir>] [--share-unc <unc> --share-letter <x:>] [--windows-letter W:] [--esp-letter S:]
+        [--windows-label WINDOWS] [--driver-dirs a;b] [--driver-packages a;b] [--description <text>]
+        [--templates-root <dir>]
+        [--confirm-token <DEPLOY-R-...> --bcd-token BCD-OVERWRITE-OK --reboot-on-success]   # 仅 --mode auto
+        [--v2]
+```
+
+| 项 | 说明 |
+|---|---|
+| PE 侧流程 | 定位 `deploy-plan.json` → 环境/提权守门 → 确认串（`auto` 模式还要命令行带 `--auto`）→ 复用 deploy 执行链 → 结果回写 RAM 卷/暂存/目标盘/ESP → 重启询问 |
+| `manual` | PE 内人工键入主确认串与 `BCD-OVERWRITE-OK`，最多 3 次；计划内不得固化确认串 |
+| `auto` | 确认串由准备端固化进计划且必须与四要素匹配；PE 侧仍需 `--auto` 双保险；仅 `rebootOnSuccess=true` 时自动重启（10 秒） |
+| `probe` | 只渲染 dry-run 计划并回写结果，零变更、不重启 |
+| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动计算 `planSha256`、写入暂存期望文件清单；`--mode auto` 时额外写入一次性授权（绑定计划哈希，PE 侧缺授权即拒绝） |
+| 守门 | 非 WinPE 退出（NotPe）；非管理员（非终末地）/未提权拒绝（Guard）；结构非法、确认串不匹配、缺少 `--auto` 一律 fail-closed |
+| 结果文件 | `deploy-result.json`（kind=`desktopops.pe-guided-result`），回写暂存目录与 `X:\DesktopOps` |
+
+> 主机端 `prepare` 需要 `--templates-root` 或当前目录树里能找到 `templates/diskpart`，否则报错退出。
+
+---
+
+## 6. `optimize` —— 优化目录工具
+
+```text
+optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>
+optimize check --catalog <清单.yaml>
+optimize audit [--root <manifests/optimize>]
+```
+
+| 子命令 | 做什么 |
+|---|---|
+| `import-dismpp` | 把 Dism++ 导出的优化数据（`Data.xml`）转换成 DesktopOps 的优化清单 yaml（当前仓库的 `manifests/optimize/dismpp-catalog.yaml` 就是这样生成的，别手改） |
+| `check` | 校验一份优化清单：重名重复、未登记的目标重叠等会报错；示例：`--catalog manifests/optimize/dismpp-catalog.yaml`、`manifests/optimize/xiaoyuer-catalog.yaml` |
+| `audit` | 按 Win7/8/8.1/10/11 版本审计 `manifests/optimize` 下的可见项重名与未登记目标冲突 |
+
+---
+
+## 7. `drivers` —— 驱动迁移
+
+```text
+drivers probe     [--manifest-root <dir>] [--out <file>]
+drivers backup    --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]
+drivers prepare   --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update] [--out <file>] [--manifest-root <dir>]
+drivers wu-search [--manifest-root <dir>]
+```
+
+| 子命令 | 做什么 | 默认值 / 注意 |
+|---|---|---|
+| `probe` | 只读探测虚拟机与存储控制器（含证据） | 可 `--out` 写报告 |
+| `backup` | 导出旧机驱动包 | 默认 dry-run；写盘必须 `--allow-mutations`；按 `manifests/drivers/backup-exclusions.yaml` 排除虚拟机/远程控制虚拟显示/虚拟网卡等不迁移的设备 |
+| `prepare` | 准备迁移清单与驱动包 | 若检测到 Intel VMD / AMD RAID 但备份里找不到匹配阵列驱动，会守门阻断；`--no-windows-update` 跳过 WU 候选；`--out` 写准备报告 |
+| `wu-search` | 只读查询 Windows Update 驱动候选 | 按 `manifests/drivers/wu-driver-filters.yaml` 过滤（当前屏蔽 AMD 显卡驱动） |
+
+---
+
+## 8. 常见问题
+
+| 现象 | 原因与处理 |
+|---|---|
+| 退出码 2 + 打印用法 | 参数写错、缺 `--dry-run/--allow-mutations` 或同时写了；对着上面的表改 |
+| `目标主机未指定` / 拒绝本机 | 没给 `--target`，或给了本机地址；远程命令不接受本机 |
+| `凭据不存在` | 先跑 `scripts\vm-credential.ps1 -Name <名字>`，并注意要用**同一个 Windows 用户**（DPAPI CurrentUser） |
+| `--approve` 后步骤仍 Skipped | 清单里该项 `approved: false`，或审批前缀没匹配到步骤 ID |
+| `pe-guided` 直接退出 | 不在 WinPE（NotPe），或没提权（Guard），或计划/确认串不合法（fail-closed） |
+
+更多排查见 [failure-recovery.md](failure-recovery.md)。

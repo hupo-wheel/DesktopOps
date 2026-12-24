@@ -1,0 +1,126 @@
+# PE 与 FirPE 集成说明
+
+> 本文所有“管理员”均指 **Windows 系统管理员权限（Administrator）**，**不是终末地的那位管理员**；下文简写为“管理员（非终末地）”。
+
+## 1. 一句话分工
+
+**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好。**
+
+DesktopOps 不自带、不下载任何 PE 镜像。它只做两件事：往用户自己准备的一份合法 FirPE ISO 里“挂钩子”，以及进入 PE 后接管安装流程。
+
+FirPE 项目地址：<https://github.com/FirPE-Team>（官网：<https://firpe.cn/>）。本项目与 FirPE 项目**没有任何官方关联**。
+
+## 2. 为什么能接管 FirPE
+
+FirPE 的 `pecmd.ini` 内置了一套分阶段钩子约定：每个阶段执行 `%WinDir%\hooks\<stage>.cmd`。`onBootFinished` 是最后阶段，晚于默认共享口令设置，最适合把控制权交出来。
+
+DesktopOps 注入的钩子就是 `manifests/pe/assets/onBootFinished.cmd`，它在 PE 启动收尾时调用：
+
+```text
+DesktopOps.Cli.exe pe-guided --auto
+```
+
+此后一切按预先写好的部署计划执行。
+
+## 3. 怎么认出一份合法的 FirPE
+
+`manifests/pe/firpe.yaml`（kind: `pe.source`）用**结构指纹**识别，不靠版本号硬编码：
+
+| 约束 | 当前值 |
+|---|---|
+| 已适配版本（记录用途） | `2.1.1` |
+| 卷标匹配（忽略大小写） | `(?i)^FIRPE` |
+| 必备文件 | `BOOT/11PEX64.WIM`、`BOOT/BOOT.SDI`、`BOOT/BCD` |
+| 源 WIM | `BOOT/11PEX64.WIM`，索引 1，体积至少 512 MB |
+| 提取项 | `BOOT/11PEX64.WIM`、`BOOT/BOOT.SDI` |
+| 注入钩子阶段 | `onBootFinished` |
+
+FirPE 出新版导致结构有差异时，优先改这份清单，而不是改代码。
+
+## 4. PE 构建：`pe build`
+
+```powershell
+DesktopOps.Cli pe build --source <FirPE.iso> --output <输出目录> [--payload <目录>] [--manifest-root <目录>] [--allow-mutations]
+```
+
+- **默认 dry-run**：只生成构建计划，写到 `C:\ProgramData\DesktopOps\pe-builds\<planId>\plan.json`，打印“构建计划”（Provider、源 ISO、源卷标、镜像索引、源 WIM 大小、输出目录、提取项、注入项）。
+- **加 `--allow-mutations`** 才真正提取 WIM 副本、注入钩子和载荷，产出 `report.json`（含输出 WIM 路径与 WIM 的 SHA256）。
+- **源 ISO 只读**，无论成功失败都不会被修改；失败时重来即可。
+- 被阻断时输出会逐条列出原因（卷标不符、缺文件、WIM 太小、参数不对等）。
+- 需要管理员（Windows 系统权限，非终末地）权限，因为要挂载 ISO 和操作 WIM。
+
+## 5. PE 引导注册：`pe boot`
+
+```powershell
+DesktopOps.Cli pe boot register   --wim <WIM> [--sdi <BOOT.SDI>] [--staging <目录>] [--description <文本>] [--allow-mutations] [--force]
+DesktopOps.Cli pe boot status
+DesktopOps.Cli pe boot unregister [--allow-mutations]
+```
+
+| 动作 | 说明 |
+|---|---|
+| `register` | 把 WIM/SDI 暂存到**系统盘**（默认 `C:\DesktopOpsPE`），写入部署计划与一次性引导序列（`bootsequence`、加载器条目、`{ramdiskoptions}`），全部写完后逐项 verify。默认 dry-run 只落计划；`--allow-mutations` 才写 BCD；`--force` 覆盖已有注册 |
+| `status` | 显示暂存目录和文件、加载器 GUID、待执行 bootsequence、`{ramdiskoptions}`、钩子结果 |
+| `unregister` | 清理一次性引导与暂存；默认 dry-run，`--allow-mutations` 才真正清理 |
+| 关机方式 | 注册后要**优雅关机**（`shutdown /s /t 0` 或 `vmrun stop soft`），别硬重置，否则可能丢 BCD 事务日志 |
+| 不会自动重启 | 注册和构建都不会替你重启电脑 |
+
+**回滚**：`pe boot unregister --allow-mutations` → `pe boot status` 确认“待执行 bootsequence：无、加载器条目：无”。
+
+## 6. 主机端准备计划：`pe-guided prepare`
+
+进入 PE 前，先在正常 Windows 里把计划写进暂存目录：
+
+```powershell
+DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
+  --disk 0 --windows-partition 3 --esp-partition 1 --capacity-gb 63 --index 1 `
+  --mode manual --templates-root templates\diskpart
+```
+
+它会：校验计划、复制 diskpart 模板、把 `deploy-plan.json` 写进暂存目录。
+
+| 模式 | 确认方式 | 行为 |
+|---|---|---|
+| `manual` | PE 里人工键入主确认串与 `BCD-OVERWRITE-OK`（最多 3 次） | 实跑部署链；重启由用户按键确认 |
+| `auto` | 确认串由准备端固化在计划里（`--confirm-token`、`--bcd-token`），PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
+| `probe` | 无需确认串 | 只演练渲染，零变更、不重启 |
+
+其它常用参数：
+
+| 参数 | 作用 |
+|---|---|
+| `--discriminator <文本>` | 主确认串里的卷标/SN 判别串；不填则取分区卷标清洗结果，空则 `WINDOWS` |
+| `--media-root <目录>` | ISO 挂载根；或 `--share-unc <unc> --share-letter <x:>` 走共享介质 |
+| `--windows-letter` / `--esp-letter` / `--windows-label` | 盘符与卷标，默认 `W:` / `S:` / `WINDOWS` |
+| `--driver-dirs a;b` / `--driver-packages a;b` | 离线驱动目录与补丁包（`.msu`/`.cab`） |
+| `--first-boot-evidence` / `--first-boot-evidence-share <unc>` | 注册首登 SYSTEM 任务回收证据与清理报告（执行后自删）；可选额外复制到共享 |
+| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动算 `planSha256`、写暂存期望文件清单；`--mode auto` 时写入一次性授权，PE 侧缺授权即拒绝 |
+
+> 新版本计划建议用 `--v2`：它把计划内容和授权绑在一起，PE 侧改一个字节都能发现。
+
+## 7. PE 里发生了什么：`pe-guided`
+
+PE 里的 `pe-guided`（无子命令）会：
+
+1. 定位 `deploy-plan.json`（默认在暂存根如 `C:\DesktopOpsPE`，或 `--plan`/`--staging` 指定）；
+2. 环境守门：不是 WinPE 退出（NotPe）；没提权退出（Guard）；计划结构非法、确认串不匹配、`auto` 缺 `--auto` 一律 fail-closed；
+3. 确认串守门通过后，复用部署执行链：环境/提权守门 → 盘符 → 复测 → 格式化 → `Apply-Image` → `bcdboot` → NetFx3 → `unattend.xml`；
+4. 结果写进 `deploy-result.json`（kind=`desktopops.pe-guided-result`），回写 RAM 卷、暂存目录、目标盘与 ESP；
+5. 重启询问：`manual` 由用户按键确认，`auto` 仅 `rebootOnSuccess=true` 自动重启（10 秒），`probe` 永不重启。
+
+部署链里三个容易踩坑、已经修掉的点（改清单/改代码时别弄丢）：
+
+| 步骤 | 做了什么 | 为什么 |
+|---|---|---|
+| D02 | 计划没配共享（本地介质）时跳过 `net use` | 否则 PE 非交互环境下 `net use` 会等凭据输入挂住 |
+| D08a | 格式化前若镜像位于将被格式化的目标分区，先把整个介质目录复制到非目标固定分区（要求剩余空间 > 镜像 + 1 GB） | 否则格式化时把 `install.wim` 一起删了 |
+| D09e | UEFI 下 `bcdboot` 前删除 ESP 旧 `BCD` 及 `.LOG/.LOG1/.LOG2` | 否则旧 BCD 指向已格式化系统，部署后报 `0xc000000f` |
+
+## 8. 合规与分发（再念一遍）
+
+1. FirPE ISO、Windows 镜像都要用户自己合法获取；本仓库和 Release 不内置、不下载。
+2. 只适配了 FirPE 公开的钩子机制，与 FirPE 项目无官方关联。
+3. 用 FirPE 做出的定制产物（含 FirPE 组件的 WIM）**不要**跟着本仓库或 Release 分发；要分发请自行遵守 FirPE 的授权条款（旧文档写作 LPL 2.0，**全称与现行条款请以 FirPE 仓库 LICENSE 为准，此处待核实**）以及其中第三方组件各自的许可。
+4. `onBootFinished.cmd` 是本仓库自写的纯 ASCII 脚本，按本仓库 MPL 2.0 提供。
+
+相关命令参数详见 [cli-reference.md](cli-reference.md)；失败排查见 [failure-recovery.md](failure-recovery.md)。

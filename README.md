@@ -1,81 +1,164 @@
 # DesktopOps Assistant
 
-欢迎回来，漂泊者。这里是一个用来**重装自己电脑上的 Windows 系统**的本地工具，相当于给你的终端来一次彻底的“重装式”维护。
+> **定位**：一款底层 WinUI 3 + GNOME 软件设计规范 + MD3 视觉风格的 Windows 本地重装工具。
 
-它会把重装系统这件事拆成一步一步：先检查电脑环境，再准备系统镜像和安装配置，然后重启进入 PE 自动装好系统，最后顺手把常用设置一并配好。就像跟着一条潮汐任务指引走一遍，不用死记命令，也不用到处翻教程。
+> **先对个暗号**：这篇文档里凡是出现“管理员”，说的都是 **Windows 系统管理员权限（Administrator）**，**不是终末地的那位管理员**。漂泊者别认错人。
 
-> **底线先写在前面**：它只服务**本地这台电脑**（测试时可以明确指定一台目标电脑，一次一台），**不是远程控制工具**。所有会改动系统的操作，都会先把计划摆在你面前、等你点确认，默认只演练不动手。
+## 序章：回到今州城的漂泊者
 
-## 它到底能干嘛？
+漂泊者又回到了今州城。
 
-把它当成“重装系统的向导”，大概流程是这样：
+终端里的系统已经跑了太久，注册表像被残象啃过的废墟，启动项比无音区还乱。漂泊者盯着那块屏幕看了很久，最后决定：不修了，重来一次。
 
-1. **先体检**：检查你是不是管理员、系统版本够不够、磁盘空间够不够、DISM 工具在不在……一共 9 项，有问题会提前告诉你。
-2. **准备镜像**：从本地文件夹、局域网共享或网址获取 Windows 安装镜像，也支持粘贴 ED2K 链接或 BitTorrent 磁力链接后自动多线程分段下载；自动核对 SHA256、支持断点续传，同一个镜像只缓存一份（像数据坞一样，不重复收录）。
+可重装系统这件事，从来不是一句“格式化”就能解决的。镜像从哪来、配置怎么写、PE 怎么进、装完还要调什么，每一步都像一条没有标点的潮汐任务，走错一个岔口，就得从头再跑一遍。
+
+于是，终端里多了一个新的模块——**DesktopOps Assistant**。它会把重装系统这件事拆成一步一步：先检查电脑环境，再准备系统镜像和安装配置，然后重启进入 PE 自动装好系统，最后顺手把常用设置一并配好。就像跟着一条潮汐任务指引走一遍，不用死记命令，也不用到处翻教程。
+
+> **底线先写在前面**：它只服务**本地这台电脑**（仓库里另有一套面向测试与编排的远程能力，必须显式指定目标才会启用，详见 [docs/architecture.md](docs/architecture.md)），**不是远程控制工具**。所有会改动系统的操作，都会先把计划摆在漂泊者面前、等漂泊者点确认，默认只演练不动手。
+
+## 第一章：出发前的体检
+
+在把任何东西交给终端之前，漂泊者先做了一次例行自检——像共鸣者上阵前检查声痕那样。
+
+一共 **9 项**，有一项不对，终端会提前把话说清楚：
+
+| 检查项 | 怎么算过 | 不过会怎样 |
+|---|---|---|
+| 操作系统 | Windows 10 22H2（Build 19045）或更高 | 直接失败 |
+| 64 位系统 | 系统是 64 位 | 直接失败 |
+| 管理员权限（Windows 系统权限，非终末地） | 当前进程已提权 | 直接失败（主程序清单也写死了要管理员（Windows 管理员，不是终末地那位）） |
+| DISM 工具 | 系统目录里有 `dism.exe` | 直接失败，读不了镜像索引 |
+| .NET 运行时 | 主版本 ≥ 10 | 直接失败 |
+| 缓存磁盘空间 | 可用 ≥ 2 GB 才能跑，≥ 10 GB 才安心 | 低于 2 GB 失败；2～10 GB 只警告 |
+| 缓存目录可写 | `C:\ProgramData\DesktopOps\cache\images` 可写 | 直接失败 |
+| 日志目录可写 | `C:\ProgramData\DesktopOps\logs` 可写 | 直接失败 |
+| 网络适配器 | 至少一个启用中的网卡 | 只警告：本地/SMB 离线源仍可用，HTTP 源不可用 |
+
+体检只是提醒，不是审判——前六项真过不去，后面就别勉强了；网络那条不过，离线装也照样能走。
+
+> **终端记录**
+> 体检结果会实时写进日志：`C:\ProgramData\DesktopOps\logs\desktopops-yyyyMMdd.jsonl`。界面「日志」页同步显示（最多保留 2000 条，自动滚动可关）。
+
+## 第二章：这趟潮汐任务要走哪几步
+
+漂泊者把整个流程摊在终端上，一共八件事：
+
+1. **先体检**：就是上一章那 9 项，有问题提前说。
+2. **准备镜像**：从本地文件夹、局域网共享（SMB）或 HTTP/HTTPS 网址获取 Windows 安装镜像；也支持粘贴 ED2K 链接或 BitTorrent 磁力链接，自动多线程分段下载（最多 8 路并行，按 CPU 核心数自适应）。自动核对 SHA256、支持断点续传；同一个镜像只缓存一份——像数据坞一样，同一条数据不重复收录。
 3. **做配置**：在界面里填账户、电脑名、要不要加域、固定 IP、DNS 预设等，自动生成 `unattend.xml`（Windows 装系统时会自动读取的配置单），还能逐条对比改了啥。
-4. **先出计划（dry-run）**：真正动手前，先生成一份“部署计划”给你审核，只写计划文件，不动磁盘。
-5. **进 PE 安装**：通过定制的 WinPE 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活，避免手滑。
-6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，全部由清单驱动，可以反复执行，每项都有回滚说明。
-7. **PE 定制**：用你自己合法获取的 [FirPE](https://github.com/FirPE-Team) 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
-8. **优化目录工具**：导入和检查 Dism++ 的优化数据（`optimize` 命令族）。
+4. **先出计划（dry-run）**：真正动手前，先生成一份“部署计划”给漂泊者审核，只写计划文件，不碰磁盘。
+5. **进 PE 安装**：通过定制的 [FirPE](https://github.com/FirPE-Team) 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活，避免手滑。
+6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，全部由 `manifests/` 下的清单驱动，可以反复执行，每项都有回滚说明。
+7. **PE 定制**：用漂泊者自己合法获取的 FirPE 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
+8. **优化目录工具**：导入和检查 Dism++ 的优化数据（`optimize` 命令族），也可以做清单审计。
 
-（有些词看不懂没关系，接着往下看“怎么用”就行；想了解细节再回来翻。）
+（有些词看不懂没关系，接着往下看；想了解细节，文末有整套文档的入口。）
 
-## 下载和安装（普通用户看这里）
+## 第三章：启程前的行囊
 
 不用装 .NET，也不用装 Visual Studio。打开 [Releases 页面](https://github.com/hupo-wheel/DesktopOps/releases)，挑一个下载就行：
 
 | 下载这个 | 适合谁 | 说明 |
 |---|---|---|
-| `DesktopOps-Setup-win-x64.exe` | 大多数人 | **安装版**：按提示下一步，装到 `Program Files\DesktopOps`，开始菜单和桌面都会有图标，也带正常的卸载入口 |
-| `DesktopOps-Portable-win-x64.zip` | 不想安装的人 | **便携版**：解压到一个文件夹，双击其中的主启动程序 `DesktopOps.App.exe`（解压出的 `DesktopOps-Portable-win-x64` 文件夹根目录）就能用，不写安装项 |
+| `DesktopOps-Setup-win-x64.exe` | 大多数人 | **安装版**：按提示下一步，装到 `Program Files\DesktopOps`，开始菜单和桌面都有图标，也带正常的卸载入口（`Uninstall DesktopOps`） |
+| `DesktopOps-Portable-win-x64.zip` | 不想安装的人 | **便携版**：解压到一个文件夹，双击根目录里的主启动程序 `DesktopOps.App.exe` 就能用，不写安装项 |
 
 **用之前请确认：**
 
-- 系统是 **Windows 10 / 11 64 位**（32 位不支持）。
-- 启动时会弹管理员权限确认，点“是”就行——它需要管理员权限才能检查和管理系统设置。
-- 工具里**不包含任何 Windows 镜像、PE 镜像、厂商软件或驱动**，这些需要你自己准备（请使用合法来源）。
+- 系统是 **Windows 10 22H2（19045）或更高 / Windows 11 的 64 位版本**（32 位不支持）。
+- 启动时会弹管理员权限确认——这里说的是 **Windows 系统管理员权限，不是终末地的那位管理员**，点“是”就行；界面和命令行命令都需要这个管理员（非终末地）权限来检查和管理系统设置。
+- 工具里**不包含任何 Windows 镜像、PE 镜像、厂商软件或驱动**，这些需要漂泊者自己准备（请使用合法来源）。
+- 数据默认都放在 `C:\ProgramData\DesktopOps\`：日志在 `logs\`，镜像缓存在 `cache\images\`，设置是 `settings.json`，导出的应答文件在 `unattend\`，部署计划在 `deploy-plans\`，PE 工件在 `pe-builds\` 和 `pe-boot\`。
 
-## 它不会做什么（放心看）
+更细的上手步骤见 [docs/quickstart.md](docs/quickstart.md)，支持范围见 [docs/support-matrix.md](docs/support-matrix.md)。
 
-- 不会远程控制别人的电脑，也不会偷偷联网执行什么。
-- 不会自动重启你的电脑，不会自动格式化。
-- 不会在你没点“确认”的情况下改 BCD 引导或动磁盘。
-- 不会自动回滚——回滚说明都写好了，但需要你自己动手。
-- 不会内置或下载任何版权镜像、厂商软件和驱动。
+## 第四章：数据坞里的镜像
 
-## 安全设计：默认拒绝，不会乱来
+漂泊者打开“获取镜像”，终端给了四条路：
 
-- 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）都走统一出口：有日志、有退出码，能测试也能追溯。
-- **改系统默认是关着的**：必须同时明确“不要演习”和“允许修改”两道开关才会真动手；命令行里 `--dry-run` 和 `--allow-mutations` 只能二选一，涉及红线的步骤还要逐条 `--approve`。
-- 部署计划有确认串（形如 `DEPLOY-R-<磁盘>-<分区>-<卷标或序列号>-<容量GB>`）和 BCD 覆盖确认串 `BCD-OVERWRITE-OK`——可以理解成两把“共鸣密钥”，PE 里对不上就直接拒绝。
-- 每个步骤都能重复执行、能重入，并配有回滚说明。
-- 密码、域凭据用 Windows DPAPI 加密存在本机，日志和报告会自动脱敏。
-- 主程序启动就要求管理员权限（写死在程序清单里了）。
+- **本地文件**：填绝对路径（比如 `D:\images\install.wim`）；相对路径和 UNC 会被拒绝。
+- **局域网共享**：`\\server\share\...`，用当前 Windows 身份访问，不保存共享凭据。
+- **HTTP/HTTPS 网址**：匿名下载，地址里不允许带用户名密码；支持 `Range` 断点续传。
+- **ED2K / BitTorrent**：粘贴链接或指向 `.torrent`，走 P2P 分段下载；ED2K 服务器清单在 `manifests/ed2k/servers.yaml`，可以自行增删。
 
-## 关于 [FirPE](https://github.com/FirPE-Team)（本工具以 FirPE 作为 hook 来安装系统）
+几条规矩，漂泊者记在心里：
 
-FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://firpe.cn/>）。
+- **哈希**：SHA256 期望值可以自己填（64 位十六进制）；不匹配就立即失败，绝不覆盖已有对象。
+- **断点续传**：HTTP 用 `Range`/`If-Range`；本地和 SMB 按文件长度与修改时间判断；取消后断点保留。
+- **去重**：同一个 SHA256 只存一份，存放在 `C:\ProgramData\DesktopOps\cache\images\objects\<sha256>\<文件名>`，再获取就复用缓存。
+- **索引**：镜像向导里只读缓存里的 WIM/ESD 索引，ISO 与 `.swm` 拆分镜像会明确提示暂不支持；命令行 `image inspect --iso <文件>` 则会只读挂载 ISO 探测，结束后一定卸载并复查无残留。
 
-先说明白：这个工具的“PE 安装”不是自己写了一套 PE，而是**借用 [FirPE](https://github.com/FirPE-Team) 作为 hook（挂钩）来完成系统安装**——就像共鸣需要合适的媒介一样，只是搭了个顺风车。
+> **终端记录**
+> 缓存查看与清理：`DesktopOps.Cli image cache list`、`DesktopOps.Cli image cache clean --iso-sha256 <64位哈希>`（或 `--all --yes`）。详见 [docs/cli-reference.md](docs/cli-reference.md)。
 
-大致流程：
+## 第五章：写给未来系统的一封调谐单
 
-1. 程序**不自带 PE**，你需要自己准备一份合法的 **FirPE ISO**。
-2. `pe build` 会把 DesktopOps 的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）和载荷注入到 FirPE 的 WIM 里，借 FirPE 公开的 `pecmd.ini` hook 阶段，在 PE 启动收尾时自动把控制权交给 DesktopOps。
-3. 用定制好的 WIM 启动进入 PE 后，DesktopOps 才接着按部署计划执行真正的安装步骤：分区、应用镜像、bcdboot 写引导、应用 `unattend.xml`。
-4. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好**。FirPE 不是本项目的组件，本工具和 FirPE 项目也没有任何官方关联。
+镜像就位后，漂泊者在向导里一步步填写这封“调谐单”（`unattend.xml`）：
 
-## 关于 PE 和第三方合规（这条要认真看！）
+- **账户**：用户名不超过 20 字符，过滤一批非法符号；留空就启用内置 `Administrator`（Windows 自带的那个超级管理员，**不是终末地的那位管理员**）；密码允许为空；可以勾选加入管理员组（同样是 Windows 管理员组，不是终末地的管理员组）。
+- **设备名**：最多 15 字符；选“随机名”时不能同时加域，校验器会直接拦下。
+- **加域**（默认跳过）：离线 djoin（默认，只生成计划和校验，实际 `djoin` 要运维在域环境里执行）或在线 `UnattendedJoin`；开启后会提示信任关系风险。
+- **静态网络**（默认跳过）：静态 IPv4，MAC 会规范成 `AA-BB-CC-DD-EE-FF`；DNS 预设 6 项——自动获取（DHCP）、阿里云、腾讯云、CNNIC、谷歌、自定义，清单在 `manifests/dns-presets.json`。
+- **审阅与导出**：生成 `windowsPE` / `specialize` / `oobeSystem` 三阶段答案文件，逐节点对比“新增 / 删除 / 修改（旧值 → 新值）”；预览默认把密码遮成 `******`，勾“显示密码明文”才还原。校验不过就不会生成。
 
-1. **PE 镜像、Windows 镜像要你自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
-2. 定制实现只是适配了 [FirPE](https://github.com/FirPE-Team) 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
-3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自己遵守 FirPE 的授权条款（LPL 2.0）以及其中各个第三方组件各自的许可。
-4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MPL 2.0 许可提供。
+导出的东西在 `C:\ProgramData\DesktopOps\unattend\<yyyyMMdd-HHmmss>\`：`unattend.xml`、`preview.diff.txt`、`generation-report.json`（`secretsRedacted=true`，不含任何密码）、以及超长首登命令自动外置出来的 `scripts\`；导出后目录权限会收紧到仅 Administrators 和 SYSTEM（这两个都是 Windows 系统里的账户，和终末地无关）。
 
-**免责声明**：本软件按 MPL 2.0 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
+> **终端记录**
+> Windows 的应答文件规范本身要求密码以明文节点出现在 `unattend.xml` 中，所以这个文件要收好；预览、差异、报告和日志都会脱敏。离线注册表注入走 `manifests/registry/*.json`，默认只干跑，真实写入前会先备份 hive 到 `<盘根>\DesktopOpsBackup\<时间戳>`。
 
-## 想自己编译 / 改代码？（开发者看这里）
+## 第六章：先画一张潮汐地图，再走进 PE
+
+真正动手之前，漂泊者先让终端画了一张地图——**部署计划**（dry-run）。它只写一个计划文件，不碰磁盘。
+
+**方案 R** 是当前跑通的保留布局重装方案：保留原有 ESP（EFI 系统分区）、MSR、恢复分区，只重装 Windows 分区。这套方案有一套管门规则（完整表格见 [docs/security.md](docs/security.md)）：
+
+- 目标磁盘必须是 GPT，系统必须 UEFI 启动；
+- 合法 ESP 恰好一个才自动采用，0 个阻断，多个必须漂泊者自己用 `--esp <磁盘>:<分区>` 指定；
+- Windows 分区不得小于清单下限（清单里是 20 GB，实际建议按需分配）；
+- 对当前运行中的系统盘，规划态只警告，执行态（PE 里）直接阻断；
+- 非管理员运行时直接阻断，退出码 2——此处的管理员依然是 **Windows 管理员，不是终末地那位**。
+
+走到执行那一步，终端要两把“共鸣密钥”：
+
+- **主确认串**：`DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>`，例如 `DEPLOY-R-0-3-WINDOWS-63`。卷标清洗后只能用字母、数字、点、下划线和中文，长度 1–32；卷标为空或不合法时回退成 `WINDOWS`；容量按 GB 向下取整；输入必须完全一致（区分大小写）。
+- **BCD 覆盖确认串**：`BCD-OVERWRITE-OK`，与主确认串分开输入，对不上就不干活。
+
+**PE 的那条线**是这样的：
+
+1. 程序**不自带 PE**，漂泊者需要自己准备一份合法的 **FirPE ISO**（当前清单适配 FirPE 2.1.1，靠结构识别而不是版本号）。
+2. `DesktopOps.Cli pe build --source <PE.iso> --output <目录>`：默认只生成构建计划（写到 `C:\ProgramData\DesktopOps\pe-builds`）；加 `--allow-mutations` 才会真正提取 WIM 副本、注入钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）和载荷。**源 ISO 只读，不会被改。**
+3. `DesktopOps.Cli pe boot register --wim <WIM> --allow-mutations`：把 PE 暂存到系统盘（默认 `C:\DesktopOpsPE`）并注册一次性引导序列。注册后请**优雅关机再开机**，别硬重置，免得丢 BCD 事务日志。这个工具不会自动重启电脑。
+4. 进入 PE 后，FirPE 的 `pecmd.ini` 钩子会在收尾阶段调用 `DesktopOps.Cli.exe pe-guided --auto`，按计划装系统：分区、应用镜像、`bcdboot` 写引导、应用 `unattend.xml`。三种模式任选：`manual`（PE 里手动敲确认串，最多 3 次）、`auto`（确认串已固化进计划，PE 侧还要 `--auto` 双保险）、`probe`（只演练，零变更不重启）。只有 `auto` 且计划里 `rebootOnSuccess=true` 才会自动重启。
+5. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好。**
+
+> **终端记录**
+> 主机端准备计划：`DesktopOps.Cli pe-guided prepare --staging <暂存目录> --disk <磁盘号> --windows-partition <分区号> --capacity-gb <容量> --index <索引> --mode manual|auto|probe`。更多参数、v2 计划与授权哈希见 [docs/cli-reference.md](docs/cli-reference.md) 与 [docs/pe-firpe.md](docs/pe-firpe.md)。
+
+## 第七章：潮水退去之后的调谐
+
+系统装好了，事情还没完。漂泊者接着做“重装后执行”，这些能力都在 `DesktopOps.Cli` 与界面里，清单驱动、可重复执行、每项都有回滚说明：
+
+- **在线后配置（P4-B）**：`remote configure --profile baseline|full|rollback`。baseline 共 18 步：审计快照 → 备份 → 安全基线（secedit）→ 区域语言 → 时区 → NTP → 隐私遥测 → 开始菜单与默认关联 → 电源 → Windows Update 策略 → OEM 清点 → 复核/差异/报告/归档；full 追加软件、驱动、可选功能与 OEM 卸载（红线项默认跳过，需逐条 `--approve`）。rollback 共 9 步，消费 B01 备份还原。备份原点在目标机的 `C:\ProgramData\DesktopOps\state\p4b\backup`。
+- **系统清理/去臃肿**：`remote debloat`，三个阶段 `debloat-appx-NN → debloat-optimize → debloat-defender`。注意：真实执行会把 Microsoft Defender 通过策略停用（不删文件），重启后生效。
+- **驱动迁移**：`drivers probe / backup / prepare / wu-search`，导出旧机驱动、排除虚拟设备与远程控制虚拟显示，屏蔽 AMD 显卡驱动的自动更新。
+- **优化目录工具**：`optimize import-dismpp`（把 Dism++ 导出的优化数据转成 yaml 清单）、`optimize check`（校验清单）、`optimize audit`（按 Win7/8/8.1/10/11 审计重名与冲突）。
+- **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。
+- **系统清理页**：目前是接口预留状态，不执行真实清理。
+- **外观**：GNOME 外壳 × Material 3 调色。默认从当前壁纸取色（纯灰等取不到合格颜色时回退到系统强调色，再回退默认蓝 `#00639B`）；「设置」页可切 9 种调色方案、4 档对比度，也能改用系统强调色或自定义种子色。
+
+> **终端记录**
+> 所有带 `--allow-mutations` 的命令都要先跑一遍 `--dry-run`；红线步骤（B11/B71/B72/B80/B85/B86/B89）真实执行前要逐条 `--approve`。诊断和恢复见 [docs/failure-recovery.md](docs/failure-recovery.md)。
+
+## 第八章：鸣潮守则——默认拒绝，不会乱来
+
+- 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）都走统一出口：有日志、有退出码（CLI 约定 `0` 成功、`1` 执行失败、`2` 参数或环境错误），能测试也能追溯。
+- **改系统默认是关着的**：命令行的 `--dry-run` 和 `--allow-mutations` 必须二选一（不能都不写，也不能同时写）；界面里对应“允许修改”开关的二次确认；涉及红线的步骤还要逐条 `--approve`，没批准的步骤直接跳过、不发起任何远程调用。
+- 部署计划主确认串与 `BCD-OVERWRITE-OK` 严格分离——两把“共鸣密钥”，PE 里对不上就拒绝执行（manual 模式最多给 3 次输入机会）。
+- 每个步骤都能重复执行、能重入，并配有回滚说明。断点续跑靠 journal：强杀进程后重跑会自动跳过已完成的步骤，加 `--force` 才清掉重来。
+- 密码、域凭据用 Windows DPAPI（CurrentUser 作用域）加密存在 `C:\ProgramData\DesktopOps\credentials\<名字>.bin`，用 `scripts\vm-credential.ps1 -Name vm` 登记；明文只在本地子进程里解密，不进仓库、不进日志和报告。日志与报告自动脱敏。
+- 主程序启动就要求管理员权限（写死在程序清单里）——再次强调，这是 **Windows 管理员（不是终末地的那位管理员）**。
+
+## 第九章：同行者的笔记（开发者看这里）
 
 环境：.NET 10 SDK（VS 2026 也可以）。不想手动装环境的话，运行仓库里的引导脚本：
 
@@ -87,12 +170,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap.ps1
 dotnet build DesktopOps.sln
 dotnet test DesktopOps.sln
 
-# 3. 启动界面（需要管理员权限）
+# 3. 启动界面（需要管理员权限——Windows 管理员，不是终末地那位）
 src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.exe
 ```
 
-- 打安装包 / 便携包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需要 7-Zip 和 Inno Setup，产物输出到 `artifacts\dist\`）。
-- 更详细的环境要求、离线引导、发布与排错：看 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
+- 打安装包 / 便携包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需要 7-Zip 和 Inno Setup 6 或 7，产物输出到 `artifacts\dist\`：`DesktopOps-Portable-win-x64.zip` 与 `DesktopOps-Setup-win-x64.exe`）。
+- 引导脚本全部参数、退出码与离线包准备：见 [docs/contributing.md](docs/contributing.md) 和 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
+- 测试报告生成：`powershell -File scripts\test-report.ps1`，报告写到 `docs\testing\`。
 
 ### 技术栈
 
@@ -101,10 +185,10 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 | 语言 / 框架 | C# 14 / .NET 10（`net10.0-windows10.0.22621.0`） |
 | 界面 | WinUI 3 + Windows App SDK 2.7.0（主界面只认 WinUI 3，不用 WPF/WinForms/WebView2） |
 | MVVM | CommunityToolkit.Mvvm 8.4.1 |
-| 清单 | YAML（YamlDotNet 16.3.0），策略、软件、驱动、OEM 等全部由 `manifests/` 驱动 |
+| 清单 | 以 YAML 为主（YamlDotNet 16.3.0），少量 JSON 数据文件（如 `dns-presets.json`、`registry/default.json`）；策略、软件、驱动、OEM 等全部由 `manifests/` 驱动 |
 | 测试 | xUnit 2.9.3 + FluentAssertions 7.2.0 + Moq 4.18.4 |
 
-界面风格为 GNOME 骨架 × Material 3 色彩（壁纸取色 + 系统强调色回退，独立「外观」页可切换明暗与取色来源），全部用 WinUI 3 原生资源字典与模板实现；设计裁决、资源体系、动效规范与守卫测试见 [docs/design-system.md](docs/design-system.md)。
+界面风格为 **GNOME 骨架 × Material 3（MD3）配色**：外壳、导航分组、设置结构与快捷键按 GNOME 规范组织，按钮、卡片、颜色与调色保留 MD3 视觉层（壁纸取色 + 系统强调色回退，默认蓝 `#00639B`），全部用 WinUI 3 原生资源字典与模板实现；设计裁决、资源体系、动效规范与守卫测试见 [docs/design-system.md](docs/design-system.md)。
 
 ### 仓库结构
 
@@ -113,25 +197,65 @@ src/
   DesktopOps.App            WinUI 3 交互界面
   DesktopOps.Core           领域模型与编排
   DesktopOps.Infrastructure 系统调用（进程 / DISM / 注册表 / WinRM / PE 构建）
-  DesktopOps.Plugins        provider 扩展
-  DesktopOps.Agent          代理进程
-  DesktopOps.Cli            命令行（remote / image / deploy / pe / optimize）
-manifests/                  全部清单（p4b、p4c、p5、oem、optimize…）
+  DesktopOps.Plugins        provider 扩展（当前为占位工程）
+  DesktopOps.Agent          代理进程（当前为 Phase 0 骨架）
+  DesktopOps.Cli            命令行（remote / image / deploy / pe / pe-guided / optimize / drivers）
+manifests/                  全部清单（p4b、p4c、oem、optimize、pe、debloat、drivers、ed2k、immunity、registry、software…）
 scripts/                    bootstrap、打包、测试报告、凭据登记
 tests/                      单元与集成测试
 docs/testing/               测试报告与证据
 docs/design-system.md       界面设计系统（GNOME × MD3）
+docs/                       使用与维护文档（见下方文档地图）
 ```
 
-## 许可证
+### 文档地图
 
-本项目采用 [MPL 2.0（Mozilla Public License 2.0）](LICENSE) 开源。
+| 文档 | 讲什么 |
+|---|---|
+| [docs/quickstart.md](docs/quickstart.md) | 下载、首次运行、完整重装流程、升级卸载 |
+| [docs/cli-reference.md](docs/cli-reference.md) | 全部命令、参数、退出码、示例 |
+| [docs/manifests-schema.md](docs/manifests-schema.md) | 每类清单的字段与新增方法 |
+| [docs/failure-recovery.md](docs/failure-recovery.md) | 失败时看哪里、怎么恢复、怎么回滚 |
+| [docs/support-matrix.md](docs/support-matrix.md) | 支持哪些系统、固件、镜像与 FirPE 版本 |
+| [docs/security.md](docs/security.md) | 权限、闸门、确认串、凭据、脱敏、联网行为 |
+| [docs/pe-firpe.md](docs/pe-firpe.md) | FirPE 钩子原理、PE 构建与引导、合规提醒 |
+| [docs/contributing.md](docs/contributing.md) | 开发环境、构建测试打包、Issue 提交 |
+| [docs/architecture.md](docs/architecture.md) | 分层职责、目录说明、远程能力边界 |
+| [docs/design-system.md](docs/design-system.md) | 界面设计系统（GNOME 骨架 × MD3 视觉） |
+
+## 第十章：关于 FirPE 与第三方合规（这条请漂泊者认真看！）
+
+FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://firpe.cn/>）。
+
+先说明白：这个工具的“PE 安装”不是自己写了一套 PE，而是**借用 [FirPE](https://github.com/FirPE-Team) 作为 hook（挂钩）来完成系统安装**——就像共鸣需要合适的媒介一样，只是搭了个顺风车。
+
+大致流程：
+
+1. 程序**不自带 PE**，漂泊者需要自己准备一份合法的 **FirPE ISO**。
+2. `pe build` 会把 DesktopOps 的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）和载荷注入到 FirPE 的 WIM 里，借 FirPE 公开的 `pecmd.ini` hook 阶段（`%WinDir%\hooks\<stage>.cmd`，`onBootFinished` 是最后阶段），在 PE 启动收尾时自动把控制权交给 DesktopOps。
+3. 用定制好的 WIM 启动进入 PE 后，DesktopOps 才接着按部署计划执行真正的安装步骤。
+4. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好**。FirPE 不是本项目的组件，本工具和 FirPE 项目也没有任何官方关联。
+
+合规四条：
+
+1. **PE 镜像、Windows 镜像要漂泊者自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
+2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
+3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自行遵守 FirPE 的授权条款（README 旧版写作 LPL 2.0，全称与具体条款以 FirPE 仓库的 LICENSE 为准）以及其中各个第三方组件各自的许可。
+4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MPL 2.0 许可提供。
+
+**免责声明**：本软件按 MPL 2.0 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
+
+## 尾声：愿你的终端常亮
+
+漂泊者合上终端的时候，今州的天刚亮。
+
+重装系统这件事，说到底不是一场战斗，而是一次有准备的出发：先体检、再备料、画好地图、带好钥匙、一步一步走完，最后把该调的都调顺。DesktopOps Assistant 不替漂泊者做决定，它只负责把每一步摊开、把风险说清、把退路写好。
+
+本项目采用 [MPL 2.0（Mozilla Public License 2.0）](LICENSE) 开源：
 
 - 可以自由使用、修改和商用。
 - 修改了本项目受 MPL 覆盖的源码文件后，需要继续按 MPL 2.0 公开改动后的文件源码；分发可执行文件（如 Release 里的安装包）时，也要按 MPL 2.0 的要求以合理方式提供对应源码。
 - 请保留文件中的版权与许可声明。
 - 完整条款见 [LICENSE](LICENSE)。
-
----
 
 祝你重装顺利，漂泊者，愿你的终端常亮、没有无音区。有问题欢迎来提 Issue。
