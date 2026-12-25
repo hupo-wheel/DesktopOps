@@ -24,6 +24,13 @@
                         Text="{x:Bind ViewModel.KindDescription, Mode=OneWay}"
                         TextWrapping="Wrap" />
 
+                    <TextBlock
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        IsTextSelectionEnabled="True"
+                        Text="{x:Bind ViewModel.RoutePlanText, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind ViewModel.RoutePlanVisibility, Mode=OneWay}" />
+
                     <Grid ColumnSpacing="{StaticResource Md3.Spacing.Sm}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

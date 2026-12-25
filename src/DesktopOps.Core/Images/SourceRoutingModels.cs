@@ -343,7 +343,7 @@ public static class SourceRouter
             var tier = ComputeTier(candidate, probe);
             var cooling = metrics?.CooldownUntilUtc is { } until && until > now;
             var throughput = metrics?.ThroughputBytesPerSecond ?? 0;
-            var reason = BuildReason(candidate.Kind, probe, priority, cooling, throughput);
+            var reason = BuildReason(probe, priority, cooling, throughput);
             return (Candidate: candidate, Probe: probe, Priority: priority, Tier: tier, Cooling: cooling, Throughput: throughput, Reason: reason);
         }).ToList();
 
@@ -390,7 +390,6 @@ public static class SourceRouter
     }
 
     private static string BuildReason(
-        ImageSourceKind kind,
         SourceRouteProbe probe,
         int priority,
         bool cooling,
@@ -406,7 +405,7 @@ public static class SourceRouter
         var throughputText = throughput > 0
             ? "，历史 " + FormatRate(throughput)
             : string.Empty;
-        return $"{kind}（优先级 {priority}，{sourceText}，延迟 {probe.LatencyMs} ms{coolingText}{throughputText}）";
+        return $"优先级 {priority}，{sourceText}，延迟 {probe.LatencyMs} ms{coolingText}{throughputText}";
     }
 
     private static string FormatRate(double bytesPerSecond)

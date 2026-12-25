@@ -319,6 +319,31 @@ public sealed class SourceRoutingTests
         handler.Methods.Should().Contain(HttpMethod.Head);
     }
 
+    [Fact]
+    public async Task ProbeService_Uses_Tracker_Scrape_For_BT_Peer_Count()
+    {
+        using var workspace = new TempDirectory();
+        var manifest = Path.Combine(workspace.Path, "trackers.yaml");
+        await File.WriteAllTextAsync(
+            manifest,
+            "schemaVersion: 1\nkind: bt.trackers\ntrackers:\n  - http://tracker.example.invalid:1337/announce\n");
+        using var httpClient = new HttpClient(new ScrapeHttpHandler());
+        var probe = new SourceProbeService(httpClient, string.Empty, manifest);
+        var bt = new ImageSourceCandidate(
+            "bt",
+            ImageSourceKind.BitTorrent,
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Win10.iso&xl=6985566208",
+            "Win10.iso",
+            6985566208,
+            "0123456789abcdef0123456789abcdef01234567",
+            0);
+
+        var results = await probe.ProbeAsync([bt], FastPolicy(), CancellationToken.None);
+
+        results["bt"].Reachable.Should().BeTrue();
+        results["bt"].SourceCount.Should().Be(204);
+    }
+
     private static ImageSourceCandidate Candidate(string id, ImageSourceKind kind, int order)
         => new(id, kind, $"{kind}://{id}", "Win11.iso", 1000, null, order);
 
@@ -394,6 +419,18 @@ public sealed class SourceRoutingTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(Array.Empty<byte>())
+            });
+        }
+    }
+
+    private sealed class ScrapeHttpHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = "d5:filesd20:0123456789abcdef0123d8:completei59e10:downloadedi1416e10:incompletei145eeee";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Encoding.Latin1.GetBytes(body))
             });
         }
     }

@@ -106,7 +106,7 @@ public sealed class AppServices : IDisposable
             Path.Combine(AppContext.BaseDirectory, "manifests", "sources", "routing.yaml"));
         RoutedImageAcquisition = new RoutedImageAcquisitionService(
             imageAcquisition,
-            new SourceProbeService(_httpClient, ed2kServersManifest, Logger),
+            new SourceProbeService(_httpClient, ed2kServersManifest, btTrackersManifest, Logger),
             new SourceMetricsStore(Path.Combine(Paths.RootDirectory, "state", "source-routing.json")),
             routingPolicy,
             Logger);

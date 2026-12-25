@@ -68,6 +68,7 @@
 - 系统是 **Windows 10 22H2（19045）或更高 / Windows 11 的 64 位版本**（32 位不支持）。
 - 启动时会弹管理员权限确认——这里说的是 **Windows 系统管理员权限，不是终末地的那位管理员**，点“是”就行；界面和命令行命令都需要这个管理员（非终末地）权限来检查和管理系统设置。
 - 工具里**不包含任何 Windows 镜像、PE 镜像、厂商软件或驱动**，这些需要漂泊者自己准备（请使用合法来源）。
+- **镜像需要您自行下载和准备**；您也可以使用本工具进行镜像下载，但**不保证下载速度能跑满带宽**。
 - 数据默认都放在 `C:\ProgramData\DesktopOps\`：日志在 `logs\`，镜像缓存在 `cache\images\`，设置是 `settings.json`，导出的应答文件在 `unattend\`，部署计划在 `deploy-plans\`，PE 工件在 `pe-builds\` 和 `pe-boot\`。
 
 更细的上手步骤见 [docs/quickstart.md](docs/quickstart.md)，支持范围见 [docs/support-matrix.md](docs/support-matrix.md)。

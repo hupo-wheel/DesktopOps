@@ -12,6 +12,6 @@ protocolPriority:
   Http: 80
   BitTorrent: 60
   Ed2k: 50
-probeTimeoutSeconds: 8
+probeTimeoutSeconds: 20
 noProgressSwitchSeconds: 45
 cooldownMinutes: 10

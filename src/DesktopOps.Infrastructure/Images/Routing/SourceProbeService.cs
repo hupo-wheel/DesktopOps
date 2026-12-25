@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Images.P2P;
@@ -31,21 +33,25 @@ public sealed class SourceProbeService : ISourceProbeService
 {
     private readonly HttpClient _httpClient;
     private readonly string _ed2kServersManifestPath;
+    private readonly string? _btTrackersManifestPath;
     private readonly IStructuredLogger? _logger;
     private readonly byte[] _probeClientHash = RandomNumberGenerator.GetBytes(16);
 
     /// <summary>创建探测服务。</summary>
     /// <param name="httpClient">HTTP 客户端。</param>
     /// <param name="ed2kServersManifestPath">ED2K 服务器清单路径。</param>
+    /// <param name="btTrackersManifestPath">BT 公共 Tracker 清单路径（可选；用于补全无 tr= 的磁力链接）。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
     public SourceProbeService(
         HttpClient httpClient,
         string ed2kServersManifestPath,
+        string? btTrackersManifestPath = null,
         IStructuredLogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         _httpClient = httpClient;
         _ed2kServersManifestPath = ed2kServersManifestPath ?? string.Empty;
+        _btTrackersManifestPath = btTrackersManifestPath;
         _logger = logger;
     }
 
@@ -81,7 +87,7 @@ public sealed class SourceProbeService : ISourceProbeService
                 ImageSourceKind.LocalFile or ImageSourceKind.SmbShare => ProbeLocal(candidate),
                 ImageSourceKind.Http => await ProbeHttpAsync(candidate, timeout.Token).ConfigureAwait(false),
                 ImageSourceKind.Ed2k => await ProbeEd2kAsync(candidate, timeout.Token).ConfigureAwait(false),
-                ImageSourceKind.BitTorrent => await ProbeBitTorrentAsync(candidate, timeout.Token).ConfigureAwait(false),
+                ImageSourceKind.BitTorrent => await ProbeBitTorrentAsync(candidate, policy.ProbeTimeout, cancellationToken).ConfigureAwait(false),
                 _ => SourceRouteProbe.Unknown
             };
         }
@@ -217,12 +223,31 @@ public sealed class SourceProbeService : ISourceProbeService
             $"{best.Server.Host}:{best.Server.Port} 返回 {best.Sources} 个源（{reachable.Count}/{results.Length} 服务器可达）");
     }
 
-    private static async Task<SourceRouteProbe> ProbeBitTorrentAsync(
+    private async Task<SourceRouteProbe> ProbeBitTorrentAsync(
         ImageSourceCandidate candidate,
+        TimeSpan probeTimeout,
         CancellationToken cancellationToken)
     {
-        if (!P2PLinkParser.TryParseMagnet(candidate.Location, out _)
-            || !MagnetLink.TryParse(candidate.Location.Trim(), out var magnet)
+        var magnetLocation = candidate.Location.Trim();
+        var defaultTrackers = TorrentTrackerList.Load(_btTrackersManifestPath ?? string.Empty);
+        if (P2PLinkParser.TryParseMagnet(magnetLocation, out var parsedMagnet) && parsedMagnet is not null)
+        {
+            if (defaultTrackers.Count > 0)
+            {
+                var augmented = TorrentTrackerList.AppendMissing(
+                    magnetLocation,
+                    parsedMagnet.Trackers,
+                    defaultTrackers);
+                if (!string.Equals(augmented, magnetLocation, StringComparison.Ordinal))
+                {
+                    magnetLocation = augmented;
+                }
+            }
+        }
+
+        if (!P2PLinkParser.TryParseMagnet(magnetLocation, out var augmentedMagnet)
+            || augmentedMagnet is null
+            || !MagnetLink.TryParse(magnetLocation, out var magnet)
             || magnet is null)
         {
             // .torrent 文件/URL 在下载阶段由 MonoTorrent 解析，这里只确认来源格式有效，不重复下载。
@@ -230,6 +255,15 @@ public sealed class SourceProbeService : ISourceProbeService
             var reachable = !string.IsNullOrWhiteSpace(source)
                 && (!Uri.TryCreate(source, UriKind.Absolute, out var uri) || File.Exists(source));
             return new SourceRouteProbe(reachable, -1, 0, reachable ? "种子源有效" : "种子源不可达");
+        }
+
+        var trackerProbe = await ProbeTrackersAsync(
+            augmentedMagnet.InfoHashHex,
+            augmentedMagnet.Trackers.Count > 0 ? augmentedMagnet.Trackers : defaultTrackers,
+            cancellationToken).ConfigureAwait(false);
+        if (trackerProbe is not null)
+        {
+            return trackerProbe;
         }
 
         var root = Path.Combine(Path.GetTempPath(), "desktopops-bt-probe-" + Guid.NewGuid().ToString("N"));
@@ -262,45 +296,198 @@ public sealed class SourceProbeService : ISourceProbeService
             UploadSlots = 1
         }.ToSettings();
         var engine = new ClientEngine(settings);
+        using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probeCts.CancelAfter(probeTimeout);
         try
         {
             var manager = await engine.AddAsync(magnet, dataDirectory, torrentSettings).ConfigureAwait(false);
             await manager.StartAsync().ConfigureAwait(false);
             try
             {
-                while (!manager.HasMetadata && !cancellationToken.IsCancellationRequested)
+                while (!manager.HasMetadata && !probeCts.IsCancellationRequested)
                 {
-                    await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(250, probeCts.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             var peers = manager.Peers.Available + manager.OpenConnections;
             var hasMetadata = manager.HasMetadata;
             try
             {
-                await manager.StopAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                await manager.StopAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException)
             {
-            }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
             }
 
             return hasMetadata
                 ? new SourceRouteProbe(true, Math.Max(1, peers), stopwatch.ElapsedMilliseconds, $"元数据就绪，{peers} 个对等节点")
                 : new SourceRouteProbe(true, 0, stopwatch.ElapsedMilliseconds, "探测窗口内未取得元数据");
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new SourceRouteProbe(true, 0, stopwatch.ElapsedMilliseconds, "探测窗口内未取得元数据");
+        }
         finally
         {
             engine.Dispose();
             TryDeleteDirectory(root);
         }
+    }
+
+    private async Task<SourceRouteProbe?> ProbeTrackersAsync(
+        string infoHashHex,
+        IReadOnlyList<string> trackers,
+        CancellationToken cancellationToken)
+    {
+        if (infoHashHex.Length != 40 || !infoHashHex.All(Uri.IsHexDigit))
+        {
+            return null;
+        }
+
+        byte[] hash;
+        try
+        {
+            hash = Convert.FromHexString(infoHashHex);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        var hashParam = string.Concat(hash.Select(value => "%" + value.ToString("X2", CultureInfo.InvariantCulture)));
+        var scrapeUris = trackers
+            .Select(BuildScrapeUri)
+            .Where(uri => uri is not null)
+            .Select(uri => uri!)
+            .DistinctBy(uri => uri.AbsoluteUri, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (scrapeUris.Count == 0)
+        {
+            return null;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        using var trackerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = scrapeUris
+            .Select(uri => QueryTrackerAsync(uri, hashParam, trackerCts.Token))
+            .ToList();
+        while (pending.Count > 0)
+        {
+            var finished = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(finished);
+            var item = await finished.ConfigureAwait(false);
+            var peers = (long)item.Complete + item.Incomplete;
+            if (item.Ok && peers > 0)
+            {
+                trackerCts.Cancel();
+                return new SourceRouteProbe(
+                    true,
+                    (int)Math.Min(int.MaxValue, peers),
+                    stopwatch.ElapsedMilliseconds,
+                    $"Tracker 报告 {item.Complete} 个做种、{item.Incomplete} 个下载");
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
+    }
+
+    private async Task<(int Complete, int Incomplete, bool Ok)> QueryTrackerAsync(
+        Uri scrapeUri,
+        string hashParam,
+        CancellationToken cancellationToken)
+    {
+        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestCts.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var builder = new UriBuilder(scrapeUri);
+            var query = builder.Query.TrimStart('?');
+            builder.Query = (query.Length > 0 ? query + "&" : string.Empty) + "info_hash=" + hashParam;
+            using var response = await _httpClient.GetAsync(
+                builder.Uri,
+                HttpCompletionOption.ResponseHeadersRead,
+                requestCts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (Complete: 0, Incomplete: 0, Ok: false);
+            }
+
+            var body = await response.Content.ReadAsByteArrayAsync(requestCts.Token).ConfigureAwait(false);
+            var stats = ParseScrape(body);
+            return stats is { } value
+                ? (Complete: value.Complete, Incomplete: value.Incomplete, Ok: true)
+                : (Complete: 0, Incomplete: 0, Ok: false);
+        }
+        catch (Exception exception) when (
+            exception is HttpRequestException or IOException or SocketException or OperationCanceledException)
+        {
+            return (Complete: 0, Incomplete: 0, Ok: false);
+        }
+    }
+
+    private static Uri? BuildScrapeUri(string tracker)
+    {
+        if (!Uri.TryCreate(tracker, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return null;
+        }
+
+        var path = uri.AbsolutePath;
+        var index = path.LastIndexOf("announce", StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        return new UriBuilder(uri) { Path = path[..index] + "scrape" }.Uri;
+    }
+
+    private static (int Complete, int Incomplete)? ParseScrape(byte[] body)
+    {
+        var text = Encoding.Latin1.GetString(body);
+        if (!text.Contains("5:files", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var complete = ReadBencodeInt(text, "8:completei");
+        var incomplete = ReadBencodeInt(text, "10:incompletei");
+        if (complete is null && incomplete is null)
+        {
+            return null;
+        }
+
+        return (Math.Max(0, complete ?? 0), Math.Max(0, incomplete ?? 0));
+    }
+
+    private static int? ReadBencodeInt(string text, string marker)
+    {
+        var index = text.IndexOf(marker, StringComparison.Ordinal);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var start = index + marker.Length;
+        var end = text.IndexOf('e', start);
+        if (end < 0
+            || !int.TryParse(
+                text.AsSpan(start, end - start),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var value))
+        {
+            return null;
+        }
+
+        return value;
     }
 
     private static string ShortId(string id) => id.Length <= 12 ? id : id[..12];

@@ -58,6 +58,10 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     private string? _osWarning;
     private bool _cpuWarningIssued;
     private bool _initializing;
+    private bool _nextAcquireIsAuto;
+    private bool _currentAcquireIsAuto;
+    private bool _restartPending;
+    private int _activeCandidateCount;
 
     [ObservableProperty]
     public partial ImageSourceKindOption SelectedSourceKind { get; set; }
@@ -101,6 +105,10 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     [ObservableProperty]
     public partial string AcquiredHashText { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RoutePlanVisibility))]
+    public partial string RoutePlanText { get; set; }
+
     /// <summary>创建第 1 步显示模型。</summary>
     /// <param name="acquisition">镜像获取服务。</param>
     /// <param name="dispatcherQueue">UI 线程调度队列。</param>
@@ -141,6 +149,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             ProgressText = string.Empty;
             AcquiredSummary = string.Empty;
             AcquiredHashText = string.Empty;
+            RoutePlanText = string.Empty;
 
             if (session.AcquiredImage is { } acquired)
             {
@@ -195,6 +204,10 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     public Visibility AcquiredVisibility
         => !string.IsNullOrEmpty(AcquiredSummary) ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>选路结果可见性。</summary>
+    public Visibility RoutePlanVisibility
+        => string.IsNullOrWhiteSpace(RoutePlanText) ? Visibility.Collapsed : Visibility.Visible;
+
     /// <summary>是否可以进入下一步。</summary>
     public bool CanGoNext => _session.AcquiredImage is not null && !IsBusy;
 
@@ -208,14 +221,20 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
+        var isAutoStart = _nextAcquireIsAuto;
+        _nextAcquireIsAuto = false;
+        _currentAcquireIsAuto = isAutoStart;
         var expectedSha256 = ExpectedSha256.Trim();
         var parsed = ImageSourceBatchParser.Parse(Location, SelectedSourceKind.Kind, expectedSha256);
         if (!parsed.Succeeded)
         {
+            _currentAcquireIsAuto = false;
+            _activeCandidateCount = 0;
             SetStatus(InfoBarSeverity.Warning, string.Join(" ", parsed.Errors));
             return;
         }
 
+        _activeCandidateCount = parsed.Candidates.Count;
         var singleSource = parsed.Candidates.Count == 1
             ? new ImageSourceDescriptor(
                 parsed.Candidates[0].Kind,
@@ -224,6 +243,8 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             : null;
         if (singleSource is null && _routedAcquisition is null)
         {
+            _currentAcquireIsAuto = false;
+            _activeCandidateCount = 0;
             SetStatus(InfoBarSeverity.Warning, "当前版本不支持多源选路，请只填写一个源地址。");
             return;
         }
@@ -234,6 +255,8 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             var localInfo = WimOsVersionReader.TryRead(singleSource.Location);
             if (localInfo is { IsUnsupportedLegacy: true })
             {
+                _currentAcquireIsAuto = false;
+                _activeCandidateCount = 0;
                 SetStatus(InfoBarSeverity.Error, localInfo.UnsupportedInstallMessage);
                 return;
             }
@@ -252,6 +275,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
         IsBusy = true;
+        RoutePlanText = string.Empty;
         ProgressIsIndeterminate = true;
         ProgressPercent = 0;
         ProgressText = "正在准备传输…";
@@ -330,6 +354,14 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             }
 
             IsBusy = false;
+            _currentAcquireIsAuto = false;
+            _activeCandidateCount = 0;
+            if (_restartPending && !IsDisposed)
+            {
+                _restartPending = false;
+                _nextAcquireIsAuto = true;
+                _ = AcquireAsync();
+            }
         }
     }
 
@@ -552,7 +584,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
 
     private void TryDetectAndAutoDownload(string value)
     {
-        if (_initializing || IsBusy || string.IsNullOrWhiteSpace(value))
+        if (_initializing || string.IsNullOrWhiteSpace(value))
         {
             return;
         }
@@ -560,6 +592,22 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         var kind = DetectFirstP2PKind(value);
         if (kind is null)
         {
+            return;
+        }
+
+        if (IsBusy)
+        {
+            // 自动下载启动时用户又粘贴了备用链接：取消当前自动任务并按完整多源重新选路。
+            if (_currentAcquireIsAuto && !_restartPending)
+            {
+                var parsed = ImageSourceBatchParser.Parse(value, SelectedSourceKind.Kind, ExpectedSha256.Trim());
+                if (parsed.Succeeded && parsed.Candidates.Count > Math.Max(1, _activeCandidateCount))
+                {
+                    _restartPending = true;
+                    _cancellation?.Cancel();
+                }
+            }
+
             return;
         }
 
@@ -609,7 +657,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     {
         try
         {
-            await Task.Delay(500, cancellationToken).ConfigureAwait(true);
+            await Task.Delay(1200, cancellationToken).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -632,6 +680,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
+        _nextAcquireIsAuto = true;
         await AcquireAsync().ConfigureAwait(true);
     }
 
@@ -731,6 +780,13 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         if (!string.IsNullOrWhiteSpace(progress.Message))
         {
             ProgressText = $"{ProgressText} · {progress.Message}";
+        }
+
+        if (string.Equals(progress.Stage, "选路", StringComparison.Ordinal)
+            && progress.Message is not null
+            && progress.Message.StartsWith("选路结果", StringComparison.Ordinal))
+        {
+            RoutePlanText = progress.Message;
         }
     }
 
