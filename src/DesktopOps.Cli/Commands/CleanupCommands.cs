@@ -1,8 +1,11 @@
 using System.Globalization;
 using DesktopOps.Core.Cleanup;
 using DesktopOps.Core.Logging;
+using DesktopOps.Core.Tools;
 using DesktopOps.Infrastructure.Cleanup;
+using DesktopOps.Infrastructure.Paths;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Tools;
 
 namespace DesktopOps.Cli.Commands;
 
@@ -93,7 +96,42 @@ internal static class CleanupCommands
     {
         var catalogDirectory = Optional(options, "catalog")
             ?? CliRuntime.FindRepositoryDirectory(Path.Combine("manifests", "cleanup"));
-        return SystemCleanupService.LoadFromDirectory(catalogDirectory, new ProcessRunner(logger), logger);
+        var processRunner = new ProcessRunner(logger);
+        var paths = DesktopOpsPaths.CreateDefault();
+        var python = new BundledPythonRuntime(
+            new PythonRuntimeOptions(
+                ResolvePythonArchive(),
+                Path.Combine(paths.RootDirectory, "python", "3.15.3")),
+            processRunner,
+            logger);
+        return SystemCleanupService.LoadFromDirectory(
+            catalogDirectory,
+            processRunner,
+            logger,
+            python: python,
+            cleanupScriptsDirectory: Path.Combine(catalogDirectory, "scripts"));
+    }
+
+    private static string ResolvePythonArchive()
+    {
+        const string fileName = "python_embed_3153.zip";
+        var baseCandidate = Path.Combine(AppContext.BaseDirectory, "assets", "python", fileName);
+        if (File.Exists(baseCandidate))
+        {
+            return baseCandidate;
+        }
+
+        var repoAssets = CliRuntime.TryFindRepositoryDirectory(Path.Combine("assets", "python"));
+        if (repoAssets is not null)
+        {
+            var candidate = Path.Combine(repoAssets, fileName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return baseCandidate;
     }
 
     private static List<string> SplitList(string? value)

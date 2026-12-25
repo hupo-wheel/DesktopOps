@@ -1,0 +1,110 @@
+# DesktopOps 自研系统清理清单。
+# 说明：所有项由清单驱动；扫描只读、执行可 dry-run、需确认项必须显式确认。
+# pythonScript 操作由内置 Python 运行时执行 manifests/cleanup/scripts 下的脚本。
+schemaVersion: 1
+kind: 'cleanup.catalog'
+metadata:
+  id: 'desktopops-cleanup'
+  displayName: 'DesktopOps 系统清理'
+  description: 'DesktopOps 自研清理项：WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、被取代的 Appx 旧包等。'
+  attribution: 'DesktopOps 自研清理规则；Python 脚本运行于随程序分发的 embeddable Python 3.15.3。'
+groups:
+  - id: 'do-g-app-residue'
+    name: '应用旧版残留'
+    items:
+      - id: 'do-wps-old-versions'
+        name: 'WPS 旧版残留目录'
+        description: '识别当前已安装的 WPS Office 版本，清理常见根目录下版本号低于当前版本的旧版程序/数据目录；不触碰当前版本、用户配置、模板、备份与文档。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '旧版目录删除后不可恢复，需要时可重新安装对应历史版本；当前 WPS 版本与用户文档不受影响。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['wpsOldVersions']
+            timeoutMinutes: 5
+  - id: 'do-g-desktop'
+    name: '桌面残留'
+    items:
+      - id: 'do-broken-desktop-shortcuts'
+        name: '桌面失效快捷方式'
+        description: '扫描用户桌面与公共桌面顶层的 .lnk / .url，仅删除指向本地固定磁盘且目标已不存在的失效快捷方式；网络路径、UWP/商店应用、shell: 项与解析失败项跳过。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '失效快捷方式删除后不可恢复，但原程序与文件不受影响，可重新创建快捷方式。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['brokenDesktopShortcuts']
+            timeoutMinutes: 5
+  - id: 'do-g-screenshots'
+    name: '截图清理'
+    items:
+      - id: 'do-screenshots'
+        name: '截图目录（PrtScn / Win+Shift+S）'
+        description: '清理系统“截图”已知文件夹中的 .png/.jpg/.jpeg/.bmp 文件，包含 PrtScn 自动保存与 Win+Shift+S 截图工具保存到该目录的产物；不递归子目录，仅保存在剪贴板的内容不受影响。'
+        riskLevel: 'high'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: '截图删除后不可恢复，请先确认没有需要保留的截图。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['screenshots']
+            timeoutMinutes: 5
+  - id: 'do-g-kernel'
+    name: '内核与系统诊断'
+    items:
+      - id: 'do-kernel-diag-junk'
+        name: '内核级诊断残留'
+        description: '清理 DumpStack 日志、WMI 跟踪日志（*.etl）、当前用户与系统账户 CrashDumps、LiveKernelReports 中的 etl/xml/txt 附属残留；占用中的文件自动跳过。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '诊断日志与转储文件删除后不可恢复，不影响系统运行；崩溃转储会在下次异常时重新生成。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['kernelDiagJunk']
+            timeoutMinutes: 10
+      - id: 'do-prefetch-cache'
+        name: '内核预读缓存（Prefetch）'
+        description: '清理 %SystemRoot%\Prefetch 下的 *.pf 预读缓存文件；删除后首次启动常用程序与系统组件会稍慢，随后自动重建。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: 'Prefetch 为可再生的系统预读缓存，删除不会丢失数据，但下次启动程序会稍慢。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['prefetchCache']
+            timeoutMinutes: 5
+      - id: 'do-stale-driver-packages'
+        name: '驱动仓库旧驱动包（高风险）'
+        description: '通过 pnputil 枚举驱动仓库与当前设备驱动列表，仅筛选未被任何当前设备引用的 oem*.inf 驱动包；不判断设备即插即用需求，可能影响后续连接同型号硬件的免驱体验。'
+        riskLevel: 'high'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: '被删除的驱动包需通过 Windows 更新、厂商驱动安装包或设备管理器重新安装；建议先创建系统还原点，执行前会列出候选 oem*.inf 清单。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['staleDriverPackages']
+            timeoutMinutes: 15
+  - id: 'do-g-appx'
+    name: 'Appx 旧版本'
+    items:
+      - id: 'do-superseded-appx'
+        name: '被取代的 Appx/MSIX 旧包（高风险）'
+        description: '通过 Get-AppxPackage 枚举所有用户的 Appx/MSIX 包，筛选同一 PackageFamilyName + 架构存在更高版本且非框架、非资源、非不可移除的旧包，并调用 Remove-AppxPackage -AllUsers 移除。'
+        riskLevel: 'high'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: '被移除的旧包可由应用商店重新安装或随应用更新重新部署；执行前会列出候选完整包名，失败或被占用的包会自动跳过。'
+        operations:
+          - kind: 'pythonScript'
+            script: 'cleanup_ops.py'
+            args: ['supersededAppx']
+            timeoutMinutes: 20

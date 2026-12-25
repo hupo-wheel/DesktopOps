@@ -102,7 +102,8 @@ public sealed class CleanupCatalogLoaderTests
 
         catalogs.Select(catalog => catalog.Metadata!.Id)
             .Should().Contain("dismpp-cleanup")
-            .And.Contain("xiaoyuer-cleanup");
+            .And.Contain("xiaoyuer-cleanup")
+            .And.Contain("desktopops-cleanup");
         var items = catalogs.SelectMany(catalog => catalog.AllItems()).ToList();
 
         var tempUser = items.Single(item => item.Id == "dp-temp-user");
@@ -143,10 +144,26 @@ public sealed class CleanupCatalogLoaderTests
         shellNew.Operations.Should().OnlyContain(op => op.Kind == "shellNewOrphans");
         shellNew.Operations.Select(op => op.Hive).Should().BeEquivalentTo(["HKLM", "HKCU"]);
 
+        var wps = items.Single(item => item.Id == "do-wps-old-versions");
+        wps.Operations.Should().ContainSingle(op =>
+            op.Kind == "pythonScript" && op.Script == "cleanup_ops.py" && op.Args!.Contains("wpsOldVersions"));
+        var screenshots = items.Single(item => item.Id == "do-screenshots");
+        screenshots.RiskLevel.Should().Be("high");
+        screenshots.DefaultSelected.Should().BeFalse();
+        screenshots.Operations.Should().ContainSingle(op =>
+            op.Kind == "pythonScript" && op.Args!.Contains("screenshots"));
+        var staleDrivers = items.Single(item => item.Id == "do-stale-driver-packages");
+        staleDrivers.RiskLevel.Should().Be("high");
+        staleDrivers.RequiresConfirmation.Should().BeTrue();
+        staleDrivers.DefaultSelected.Should().BeFalse();
+        var supersededAppx = items.Single(item => item.Id == "do-superseded-appx");
+        supersededAppx.RiskLevel.Should().Be("high");
+        supersededAppx.DefaultSelected.Should().BeFalse();
+
         items.Where(item => item.RiskLevel == "high")
             .Should().OnlyContain(item => item.RequiresConfirmation && !item.DefaultSelected);
         items.Where(item => item.RiskLevel is "low" or "medium")
-            .Where(item => item.Id != "xy-shellnew-orphans")
+            .Where(item => item.Id != "xy-shellnew-orphans" && item.Id != "do-prefetch-cache")
             .Should().OnlyContain(item => item.DefaultSelected);
     }
 

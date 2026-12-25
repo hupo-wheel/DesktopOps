@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DesktopOps.Core.Cleanup;
 using DesktopOps.Core.Logging;
+using DesktopOps.Core.Tools;
 using DesktopOps.Infrastructure.Processes;
 using Microsoft.Win32;
 
@@ -18,6 +20,8 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
     private readonly IStructuredLogger _logger;
     private readonly string _systemDirectory;
     private readonly Func<Version> _osVersion;
+    private readonly IPythonRuntime? _python;
+    private readonly string? _scriptsRoot;
     private IReadOnlyList<CleanupCatalog>? _catalogs;
     private string? _loadError;
 
@@ -32,8 +36,10 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         IProcessRunner processRunner,
         IStructuredLogger logger,
         string? systemDirectory = null,
-        Func<Version>? osVersionProvider = null)
-        : this(() => catalogs, processRunner, logger, systemDirectory, osVersionProvider)
+        Func<Version>? osVersionProvider = null,
+        IPythonRuntime? python = null,
+        string? cleanupScriptsDirectory = null)
+        : this(() => catalogs, processRunner, logger, systemDirectory, osVersionProvider, python, cleanupScriptsDirectory)
     {
     }
 
@@ -43,18 +49,26 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
     /// <param name="logger">结构化日志器。</param>
     /// <param name="systemDirectory">System32 目录（默认当前系统 System32）。</param>
     /// <param name="osVersionProvider">当前系统版本提供器。</param>
+    /// <param name="python">内置 Python 运行时（pythonScript 操作使用）。</param>
+    /// <param name="cleanupScriptsDirectory">清理 Python 脚本根目录。</param>
     public SystemCleanupService(
         Func<IReadOnlyList<CleanupCatalog>> catalogFactory,
         IProcessRunner processRunner,
         IStructuredLogger logger,
         string? systemDirectory = null,
-        Func<Version>? osVersionProvider = null)
+        Func<Version>? osVersionProvider = null,
+        IPythonRuntime? python = null,
+        string? cleanupScriptsDirectory = null)
     {
         _catalogFactory = catalogFactory ?? throw new ArgumentNullException(nameof(catalogFactory));
         _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _systemDirectory = systemDirectory ?? Environment.SystemDirectory;
         _osVersion = osVersionProvider ?? (() => Environment.OSVersion.Version);
+        _python = python;
+        _scriptsRoot = string.IsNullOrWhiteSpace(cleanupScriptsDirectory)
+            ? null
+            : Path.GetFullPath(cleanupScriptsDirectory);
     }
 
     /// <summary>从清单目录加载并创建服务。</summary>
@@ -69,13 +83,17 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         IProcessRunner processRunner,
         IStructuredLogger logger,
         string? systemDirectory = null,
-        Func<Version>? osVersionProvider = null)
+        Func<Version>? osVersionProvider = null,
+        IPythonRuntime? python = null,
+        string? cleanupScriptsDirectory = null)
         => new(
             () => CleanupCatalogLoader.LoadDirectory(manifestsDirectory),
             processRunner,
             logger,
             systemDirectory,
-            osVersionProvider);
+            osVersionProvider,
+            python,
+            cleanupScriptsDirectory ?? Path.Combine(manifestsDirectory, "scripts"));
 
     /// <inheritdoc />
     public async Task<CleanupScanResult> ScanAsync(CancellationToken cancellationToken = default)
@@ -311,20 +329,32 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return _catalogs;
     }
 
-    private static CleanupItemResult BuildDryRunResult(CleanupItem item, Action<int, int> itemProgress, CancellationToken cancellationToken)
+    private CleanupItemResult BuildDryRunResult(CleanupItem item, Action<int, int> itemProgress, CancellationToken cancellationToken)
     {
         var estimated = MeasureItem(item, DateTime.UtcNow, cancellationToken);
+        var details = new List<string>();
+        foreach (var operation in item.Operations)
+        {
+            if (operation.Kind == "pythonScript")
+            {
+                details.Add(RunPythonScript(operation, "scan", cancellationToken).Message);
+            }
+        }
+
         itemProgress(1, 1);
-        return new CleanupItemResult(
-            item.Id!,
-            true,
-            string.Create(
-                CultureInfo.CurrentCulture,
-                $"预演：预计可释放 {CleanupFormat.Bytes(estimated)}，未执行任何删除。"),
-            estimated);
+        var message = string.Create(
+            CultureInfo.CurrentCulture,
+            $"预演：预计可释放 {CleanupFormat.Bytes(estimated)}，未执行任何删除。");
+        var nonEmpty = details.Where(detail => !string.IsNullOrWhiteSpace(detail)).ToList();
+        if (nonEmpty.Count > 0)
+        {
+            message += " " + string.Join("；", nonEmpty);
+        }
+
+        return new CleanupItemResult(item.Id!, true, message, estimated);
     }
 
-    private static long MeasureItem(CleanupItem item, DateTime nowUtc, CancellationToken cancellationToken)
+    private long MeasureItem(CleanupItem item, DateTime nowUtc, CancellationToken cancellationToken)
     {
         long bytes = 0;
         foreach (var operation in item.Operations)
@@ -340,6 +370,9 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     break;
                 case "recycleBin":
                     bytes += CleanupFileEngine.MeasureRecycleBin(CleanupFileEngine.FindRecycleBinRoots(), nowUtc).Bytes;
+                    break;
+                case "pythonScript":
+                    bytes += RunPythonScript(operation, "scan", cancellationToken).FreedBytes;
                     break;
                 case "shellNewOrphans":
                 case "restorePointsKeepLatest":
@@ -486,6 +519,19 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     break;
                 }
 
+                case "pythonScript":
+                {
+                    var outcome = RunPythonScript(operation, "execute", cancellationToken);
+                    freed += outcome.FreedBytes;
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                    }
+
+                    messages.Add(outcome.Message);
+                    break;
+                }
+
                 case "command":
                 {
                     var outcome = RunCommand(operation, cancellationToken);
@@ -505,6 +551,97 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
             !failed,
             messages.Count == 0 ? "该清理项没有可执行的操作。" : string.Join("；", messages),
             freed);
+    }
+
+    private (bool Succeeded, long FreedBytes, string Message) RunPythonScript(
+        CleanupOperation operation,
+        string mode,
+        CancellationToken cancellationToken)
+    {
+        if (_python is null || string.IsNullOrWhiteSpace(_scriptsRoot))
+        {
+            return (false, 0, "未配置内置 Python 运行时，无法执行脚本清理项。");
+        }
+
+        string fullScript;
+        try
+        {
+            fullScript = Path.GetFullPath(Path.Combine(_scriptsRoot, operation.Script!.Trim()));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return (false, 0, "脚本路径非法：" + exception.Message);
+        }
+
+        var rootPrefix = _scriptsRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? _scriptsRoot
+            : _scriptsRoot + Path.DirectorySeparatorChar;
+        if (!fullScript.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, 0, "脚本路径越界：" + operation.Script);
+        }
+
+        if (!File.Exists(fullScript))
+        {
+            return (false, 0, "未找到 Python 清理脚本：" + operation.Script);
+        }
+
+        var arguments = new List<string> { mode };
+        arguments.AddRange(operation.Args ?? []);
+        var timeoutMinutes = operation.TimeoutMinutes is > 0 and <= 240 ? operation.TimeoutMinutes : 10;
+        PythonExecutionResult result;
+        try
+        {
+            result = _python.ExecuteAsync(
+                new PythonExecutionRequest
+                {
+                    ScriptPath = fullScript,
+                    Arguments = arguments,
+                    WorkingDirectory = _scriptsRoot,
+                    Timeout = TimeSpan.FromMinutes(timeoutMinutes)
+                },
+                cancellationToken).ConfigureAwait(false).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return (false, 0, "Python 清理脚本执行失败：" + exception.Message);
+        }
+
+        if (!result.Succeeded)
+        {
+            return (false, 0, $"Python 清理脚本执行失败：{result.Message} {Snippet(result.StandardError, result.StandardOutput)}".Trim());
+        }
+
+        var line = result.StandardOutput
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate));
+        if (line is null)
+        {
+            return (false, 0, "Python 清理脚本没有输出结果。");
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            var ok = !root.TryGetProperty("ok", out var okElement)
+                || okElement.ValueKind != JsonValueKind.False;
+            var bytes = root.TryGetProperty("bytes", out var bytesElement) && bytesElement.TryGetInt64(out var parsedBytes)
+                ? parsedBytes
+                : 0;
+            var message = root.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String
+                ? messageElement.GetString() ?? string.Empty
+                : string.Empty;
+            return (ok, bytes, string.IsNullOrWhiteSpace(message) ? (ok ? "清理完成。" : "清理失败。") : message);
+        }
+        catch (JsonException exception)
+        {
+            return (false, 0, "Python 清理脚本输出无法解析：" + exception.Message);
+        }
     }
 
     private (bool Succeeded, string Message) RunCommand(CleanupOperation operation, CancellationToken cancellationToken)

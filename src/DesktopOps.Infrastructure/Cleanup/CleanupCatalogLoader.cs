@@ -27,7 +27,8 @@ public static partial class CleanupCatalogLoader
 
     private static readonly HashSet<string> OperationKinds = new(StringComparer.Ordinal)
     {
-        "folderContents", "file", "recycleBin", "command", "shellNewOrphans", "restorePointsKeepLatest", "thisPcNamespaceLinks"
+        "folderContents", "file", "recycleBin", "command", "shellNewOrphans", "restorePointsKeepLatest",
+        "thisPcNamespaceLinks", "pythonScript"
     };
 
     private static readonly HashSet<string> Hives = new(StringComparer.Ordinal) { "HKLM", "HKCU" };
@@ -237,17 +238,7 @@ public static partial class CleanupCatalogLoader
             case "command":
                 Require(!string.IsNullOrWhiteSpace(operation.FileName), file, label + " 的 command 缺少 fileName。");
                 Require(CommandAllowlist.Contains(operation.FileName!), file, label + " 的 command 不在允许清单内：" + operation.FileName);
-                var args = operation.Args ?? [];
-                Require(args.Count <= MaxCommandArgs, file, label + " 的命令参数过多。");
-                foreach (var argument in args)
-                {
-                    Require(
-                        !string.IsNullOrEmpty(argument) && argument.Length <= 256
-                        && argument.IndexOfAny(['\r', '\n', '\0']) < 0,
-                        file,
-                        label + " 的命令参数非法。");
-                }
-
+                ValidateCommandArgs(operation.Args, label, file);
                 Require(operation.TimeoutMinutes is > 0 and <= 240, file, label + " 的 timeoutMinutes 必须在 1..240 之间。");
                 if (operation.OkExitCodes is { Count: > 0 })
                 {
@@ -268,6 +259,35 @@ public static partial class CleanupCatalogLoader
                 break;
             case "thisPcNamespaceLinks":
                 break;
+            case "pythonScript":
+                Require(!string.IsNullOrWhiteSpace(operation.Script), file, label + " 的 pythonScript 缺少 script。");
+                var script = operation.Script!.Trim();
+                Require(
+                    script.Length <= 256
+                    && script.EndsWith(".py", StringComparison.OrdinalIgnoreCase)
+                    && !script.Contains("..", StringComparison.Ordinal)
+                    && !script.StartsWith('\\')
+                    && !script.StartsWith('/')
+                    && !script.Contains(':'),
+                    file,
+                    label + " 的 pythonScript 脚本路径非法：" + script);
+                ValidateCommandArgs(operation.Args, label, file);
+                Require(operation.TimeoutMinutes is > 0 and <= 240, file, label + " 的 timeoutMinutes 必须在 1..240 之间。");
+                break;
+        }
+    }
+
+    private static void ValidateCommandArgs(List<string>? args, string label, string file)
+    {
+        var values = args ?? [];
+        Require(values.Count <= MaxCommandArgs, file, label + " 的命令参数过多。");
+        foreach (var argument in values)
+        {
+            Require(
+                !string.IsNullOrEmpty(argument) && argument.Length <= 256
+                && argument.IndexOfAny(['\r', '\n', '\0']) < 0,
+                file,
+                label + " 的命令参数非法。");
         }
     }
 

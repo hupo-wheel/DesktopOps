@@ -129,17 +129,20 @@ public sealed class AppServices : IDisposable
             _httpClient,
             ProcessRunner,
             Logger);
-        SystemCleanup = SystemCleanupService.LoadFromDirectory(
-            Path.Combine(manifestDirectory, "cleanup"),
-            ProcessRunner,
-            Logger);
-        var toolsDirectory = Path.Combine(manifestDirectory, "tools");
+        var cleanupDirectory = Path.Combine(manifestDirectory, "cleanup");
         Python = new BundledPythonRuntime(
             new PythonRuntimeOptions(
                 Path.Combine(AppContext.BaseDirectory, "assets", "python", "python_embed_3153.zip"),
                 Path.Combine(Paths.RootDirectory, "python", "3.15.3")),
             ProcessRunner,
             Logger);
+        SystemCleanup = SystemCleanupService.LoadFromDirectory(
+            cleanupDirectory,
+            ProcessRunner,
+            Logger,
+            python: Python,
+            cleanupScriptsDirectory: Path.Combine(cleanupDirectory, "scripts"));
+        var toolsDirectory = Path.Combine(manifestDirectory, "tools");
         UrlLauncher = new ShellUrlLauncher(Logger);
         var toolProbe = new WindowsToolSystemProbe();
         var toolDownloader = new ToolArtifactDownloader(_httpClient, routeSelector, Paths.SoftwareCacheDirectory, Logger);

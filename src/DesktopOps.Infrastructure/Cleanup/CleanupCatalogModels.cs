@@ -116,8 +116,11 @@ public sealed class CleanupCondition
 /// <summary>单条清理操作。</summary>
 public sealed class CleanupOperation
 {
-    /// <summary>操作类型：folderContents / file / recycleBin / command / shellNewOrphans / restorePointsKeepLatest / thisPcNamespaceLinks。</summary>
+    /// <summary>操作类型：folderContents / file / recycleBin / command / shellNewOrphans / restorePointsKeepLatest / thisPcNamespaceLinks / pythonScript。</summary>
     public string? Kind { get; set; }
+
+    /// <summary>pythonScript 的脚本相对路径（相对 manifests/cleanup/scripts）。</summary>
+    public string? Script { get; set; }
 
     /// <summary>folderContents / file 的目标路径（支持 %变量%；file 的末段可含通配符）。</summary>
     public string? Path { get; set; }

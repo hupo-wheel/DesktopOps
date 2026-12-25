@@ -154,7 +154,8 @@ metadata:
   - `shellNewOrphans`：`hive`（`HKLM` / `HKCU`）、`rootKey`（默认 `Software\Classes`）；仅删除缺少默认 ProgID 且无 `OpenWithProgids` 的扩展名键下的 `ShellNew` 子键。
   - `restorePointsKeepLatest`：通过 `vssadmin list shadows` 计数，用 `/oldest` 逐个删除系统盘较旧还原点，保留最新 1 个。
   - `thisPcNamespaceLinks`：删除 `Explorer\MyComputer\NameSpace`（HKLM 64/32 位与 HKCU）下非系统自带的 GUID 子键，清除百度网盘、123 云盘、WPS 云盘等注入“此电脑”的快捷方式，保留系统文件夹与磁盘。
-- 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留/此电脑净化）。
+  - `pythonScript`：`script`（相对 `manifests/cleanup/scripts` 的 `.py` 路径）、`args[]`、`timeoutMinutes`（1..240）；由内置 Python 运行时以 `python cleanup_ops.py <scan|execute> <args...>` 调用，脚本最后一行输出 JSON `{"ok":true,"bytes":123,"message":"..."}`；扫描与 dry-run 使用 `scan`，实际执行使用 `execute`，失败时 fail-closed。
+- 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留/此电脑净化）、`desktopops-cleanup.yaml`（WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、旧驱动包、被取代的 Appx 旧包，均通过 `scripts/cleanup_ops.py` 执行）。
 
 ### 5.5 `tools/`（小工具目录，kind: `tool.catalog`）
 

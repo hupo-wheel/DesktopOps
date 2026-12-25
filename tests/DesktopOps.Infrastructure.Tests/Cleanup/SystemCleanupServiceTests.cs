@@ -1,5 +1,6 @@
 using DesktopOps.Core.Cleanup;
 using DesktopOps.Core.Logging;
+using DesktopOps.Core.Tools;
 using DesktopOps.Infrastructure.Cleanup;
 using DesktopOps.Infrastructure.Processes;
 using FluentAssertions;
@@ -12,6 +13,8 @@ public sealed class SystemCleanupServiceTests : IDisposable
     private const string FakeSystemDirectory = @"C:\FakeWindows\System32";
 
     private static readonly string[] ShadowDeleteArguments = ["delete", "shadows", "/for=C:", "/oldest", "/quiet"];
+    private static readonly string[] PythonScanArguments = ["scan", "demo"];
+    private static readonly string[] PythonExecuteArguments = ["execute", "demo"];
 
     private readonly string _root = Path.Combine(
         Path.GetTempPath(),
@@ -312,6 +315,75 @@ public sealed class SystemCleanupServiceTests : IDisposable
         scan.Items.Select(item => item.Id).Should().Equal("win10-plus");
     }
 
+    [Fact]
+    public async Task PythonScript_Operation_Uses_Runtime_And_Json_Result()
+    {
+        var scripts = Path.Combine(_root, "scripts");
+        Directory.CreateDirectory(scripts);
+        File.WriteAllText(Path.Combine(scripts, "cleanup_ops.py"), "# test");
+        var python = new FakePythonRuntime
+        {
+            Handler = request =>
+            {
+                var json = request.Arguments[0] == "scan"
+                    ? """{"ok":true,"bytes":123,"message":"扫描到 3 项"}"""
+                    : """{"ok":true,"bytes":456,"message":"已清理 3 项"}""";
+                return new PythonExecutionResult(true, 0, json + "\n", string.Empty, TimeSpan.Zero, "ok");
+            }
+        };
+        var service = CreateServiceWithPython(
+            python,
+            scripts,
+            Catalog(Item(
+                "clean-python",
+                risk: "medium",
+                requiresConfirmation: true,
+                ops: new CleanupOperation
+                {
+                    Kind = "pythonScript",
+                    Script = "cleanup_ops.py",
+                    Args = ["demo"],
+                    TimeoutMinutes = 5
+                })));
+
+        var scan = await service.ScanAsync();
+        scan.Items.Single().EstimatedBytes.Should().Be(123);
+
+        var dryRun = await service.ExecuteAsync(new CleanupRequest(["clean-python"]));
+        dryRun.Items[0].Message.Should().Contain("预演").And.Contain("扫描到 3 项");
+
+        var result = await service.ExecuteAsync(new CleanupRequest(
+            ["clean-python"],
+            DryRun: false,
+            ConfirmedCategoryIds: ["clean-python"]));
+        result.Succeeded.Should().BeTrue();
+        result.Items[0].FreedBytes.Should().Be(456);
+        result.Items[0].Message.Should().Contain("已清理 3 项");
+
+        python.Requests.Should().Contain(request => request.Arguments.SequenceEqual(PythonScanArguments));
+        python.Requests.Should().Contain(request => request.Arguments.SequenceEqual(PythonExecuteArguments));
+        python.Requests.Should().OnlyContain(request => request.ScriptPath == Path.Combine(scripts, "cleanup_ops.py"));
+    }
+
+    [Fact]
+    public async Task PythonScript_Without_Runtime_Fails_Closed()
+    {
+        var service = CreateService(Catalog(Item(
+            "clean-python",
+            risk: "medium",
+            requiresConfirmation: true,
+            ops: new CleanupOperation { Kind = "pythonScript", Script = "cleanup_ops.py", Args = ["demo"], TimeoutMinutes = 5 })));
+
+        var result = await service.ExecuteAsync(new CleanupRequest(
+            ["clean-python"],
+            DryRun: false,
+            ConfirmedCategoryIds: ["clean-python"]));
+
+        result.Succeeded.Should().BeFalse();
+        result.Items[0].Succeeded.Should().BeFalse();
+        result.Items[0].Message.Should().Contain("未配置内置 Python 运行时");
+    }
+
     private SystemCleanupService CreateService(params CleanupCatalog[] catalogs)
         => new(
             catalogs,
@@ -319,6 +391,19 @@ public sealed class SystemCleanupServiceTests : IDisposable
             _logger,
             systemDirectory: FakeSystemDirectory,
             osVersionProvider: () => new Version(10, 0, 22631));
+
+    private SystemCleanupService CreateServiceWithPython(
+        IPythonRuntime python,
+        string scriptsDirectory,
+        params CleanupCatalog[] catalogs)
+        => new(
+            catalogs,
+            _runner,
+            _logger,
+            systemDirectory: FakeSystemDirectory,
+            osVersionProvider: () => new Version(10, 0, 22631),
+            python: python,
+            cleanupScriptsDirectory: scriptsDirectory);
 
     private static CleanupCatalog Catalog(params CleanupItem[] items)
         => CatalogWithGroup("g1", "测试分组", items);
@@ -375,6 +460,25 @@ public sealed class SystemCleanupServiceTests : IDisposable
             Args = [.. args],
             TimeoutMinutes = 5
         };
+
+    private sealed class FakePythonRuntime : IPythonRuntime
+    {
+        public List<PythonExecutionRequest> Requests { get; } = [];
+
+        public Func<PythonExecutionRequest, PythonExecutionResult> Handler { get; set; }
+            = _ => new PythonExecutionResult(true, 0, """{"ok":true,"bytes":0,"message":"ok"}""", string.Empty, TimeSpan.Zero, "ok");
+
+        public Task<PythonRuntimeStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new PythonRuntimeStatus(true, "3.15.3", "python.exe", "ok"));
+
+        public Task<PythonExecutionResult> ExecuteAsync(
+            PythonExecutionRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Requests.Add(request);
+            return Task.FromResult(Handler(request));
+        }
+    }
 
     private sealed class FakeProcessRunner : IProcessRunner
     {
