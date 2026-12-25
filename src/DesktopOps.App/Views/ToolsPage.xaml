@@ -71,10 +71,42 @@
                     <DataTemplate x:DataType="viewModels:ToolItemViewModel">
                         <Border Padding="16" Style="{StaticResource Gnome.CardStyle}">
                             <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                                <TextBlock
-                                    Style="{StaticResource BodyStrongTextBlockStyle}"
-                                    Text="{x:Bind Name}"
-                                    TextWrapping="Wrap" />
+                                <Grid ColumnSpacing="{StaticResource Md3.Spacing.Sm}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                                        Text="{x:Bind Name}"
+                                        TextWrapping="Wrap" />
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Top"
+                                        Orientation="Horizontal"
+                                        Spacing="{StaticResource Md3.Spacing.Xs}">
+                                        <Border
+                                            Padding="8,2"
+                                            Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
+                                            CornerRadius="{StaticResource Md3.Shape.Full}"
+                                            Visibility="{x:Bind StatusIsNormal, Mode=OneWay}">
+                                            <TextBlock
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Foreground="{ThemeResource Gnome.SwitcherForegroundBrush}"
+                                                Text="{x:Bind StatusTag, Mode=OneWay}" />
+                                        </Border>
+                                        <Border
+                                            Padding="8,2"
+                                            Background="{ThemeResource InfoBarErrorSeverityBackgroundBrush}"
+                                            CornerRadius="{StaticResource Md3.Shape.Full}"
+                                            Visibility="{x:Bind StatusIsErrorVisibility, Mode=OneWay}">
+                                            <TextBlock
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                Text="{x:Bind StatusTag, Mode=OneWay}" />
+                                        </Border>
+                                    </StackPanel>
+                                </Grid>
                                 <StackPanel
                                     Orientation="Horizontal"
                                     Spacing="{StaticResource Md3.Spacing.Sm}">
@@ -114,15 +146,39 @@
                                 <TextBlock
                                     Style="{StaticResource CaptionTextBlockStyle}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind MetaText}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind MetaVisibility}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind StatusText, Mode=OneWay}"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind StatusTextVisibility, Mode=OneWay}" />
+                                <TextBlock
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Text="{x:Bind RecoveryText}"
                                     TextWrapping="Wrap"
                                     Visibility="{x:Bind RecoveryVisibility}" />
-                                <Button
-                                    HorizontalAlignment="Left"
-                                    Click="OnRunToolClick"
-                                    Content="{StaticResource Tools.RunAction}"
-                                    ToolTipService.ToolTip="{x:Bind Name}"
-                                    Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                <StackPanel
+                                    Orientation="Horizontal"
+                                    Spacing="{StaticResource Md3.Spacing.Sm}">
+                                    <Button
+                                        Click="OnPreviewToolClick"
+                                        Content="{StaticResource Tools.PreviewAction}"
+                                        Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                                    <Button
+                                        Click="OnRunToolClick"
+                                        Content="{x:Bind ActionLabel}"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <Button
+                                        Click="OnOpenHomepageClick"
+                                        Content="{StaticResource Tools.HomepageAction}"
+                                        Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                                        Visibility="{x:Bind HomepageVisibility}" />
+                                </StackPanel>
                                 <TextBlock
                                     IsTextSelectionEnabled="True"
                                     Style="{StaticResource CaptionTextBlockStyle}"

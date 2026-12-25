@@ -25,6 +25,7 @@ using DesktopOps.Infrastructure.SelfCheck;
 using DesktopOps.Infrastructure.Settings;
 using DesktopOps.Infrastructure.Software;
 using DesktopOps.Infrastructure.Tools;
+using DesktopOps.Infrastructure.Tools.FontChanger;
 using Microsoft.UI.Dispatching;
 
 namespace DesktopOps.App.Services;
@@ -133,9 +134,22 @@ public sealed class AppServices : IDisposable
                 Path.Combine(Paths.RootDirectory, "python", "3.15.3")),
             ProcessRunner,
             Logger);
+        UrlLauncher = new ShellUrlLauncher(Logger);
+        var toolProbe = new WindowsToolSystemProbe();
+        var toolDownloader = new ToolArtifactDownloader(_httpClient, routeSelector, Paths.SoftwareCacheDirectory, Logger);
+        var fontChanger = new FontChangerService(
+            new SystemFontApi(),
+            Path.Combine(Paths.RootDirectory, "tools", "font-changer-backup.json"));
         Tools = ToolService.LoadFromDirectory(
             toolsDirectory,
-            new IToolHandler[] { new PythonToolHandler(Python, Path.Combine(toolsDirectory, "scripts")) },
+            new IToolHandler[]
+            {
+                new PythonToolHandler(Python, Path.Combine(toolsDirectory, "scripts")),
+                new LinkToolHandler(UrlLauncher, toolProbe),
+                new DownloadInstallToolHandler(toolDownloader, ProcessRunner, toolProbe),
+                new FontChangerToolHandler(fontChanger, toolProbe),
+                new ProfileRelocationToolHandler(ProcessRunner)
+            },
             Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
@@ -248,8 +262,11 @@ public sealed class AppServices : IDisposable
     /// <summary>系统垃圾清理服务（由 manifests/cleanup/*.yaml 驱动；扫描只读、执行需确认、默认 dry-run）。</summary>
     public ISystemCleanupService SystemCleanup { get; }
 
-    /// <summary>重装后「小工具」服务（由 manifests/tools/*.yaml 驱动；已接入内置 Python 处理器）。</summary>
+    /// <summary>重装后「小工具」服务（由 manifests/tools/*.yaml 驱动）。</summary>
     public IToolService Tools { get; }
+
+    /// <summary>外部 HTTPS 链接启动器（官方页面/主题站跳转）。</summary>
+    public IUrlLauncher UrlLauncher { get; }
 
     /// <summary>内置 Python 运行时（随程序分发的 embeddable Python，经 IProcessRunner 子进程隔离执行）。</summary>
     public IPythonRuntime Python { get; }

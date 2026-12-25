@@ -14,7 +14,13 @@
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <!-- 仅引用 WinUI 实际需要的组件，排除未使用的 AI/ML/Search/Widgets（物理体积与运行依赖均显著减小）。 -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
   </ItemGroup>
 
   <ItemGroup>
@@ -120,7 +126,9 @@
       <_PePayloadDir>$([MSBuild]::NormalizePath('$(PublishDir)', 'payload'))</_PePayloadDir>
       <_PeCliProject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', 'DesktopOps.Cli', 'DesktopOps.Cli.csproj'))</_PeCliProject>
     </PropertyGroup>
-    <Exec Command="dotnet publish &quot;$(_PeCliProject)&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o &quot;$(_PePayloadDir)&quot; --no-restore" />
+    <Exec Command="dotnet publish &quot;$(_PeCliProject)&quot; -c $(Configuration) -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o &quot;$(_PePayloadDir)&quot; --no-restore" />
+    <!-- PE 载荷只用于 PE 内系统部署，不含小工具 Python 运行时；移除重复的随包 Python 以控制发行体积。 -->
+    <RemoveDir Directories="$(_PePayloadDir)\assets\python" />
     <Error Condition="!Exists('$(_PePayloadDir)\DesktopOps.Cli.exe')"
            Text="PE 载荷发布失败：未生成 payload\DesktopOps.Cli.exe" />
   </Target>

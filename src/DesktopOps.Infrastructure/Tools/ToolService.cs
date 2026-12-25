@@ -60,7 +60,10 @@ public sealed class ToolService : IToolService, IToolCatalogProvider
             return new ToolCatalogResult(false, message, []);
         }
 
-        var items = catalogs.SelectMany(catalog => catalog.Tools).Select(ToDescriptor).ToList();
+        var items = catalogs
+            .SelectMany(catalog => catalog.Tools.Select(item => (Tool: item, Policy: catalog.RoutePolicy)))
+            .Select(entry => ToDescriptor(entry.Tool, entry.Policy))
+            .ToList();
         await LogAsync(LogLevel.Information, "tools.listed", null, new Dictionary<string, object?>
         {
             ["toolCount"] = items.Count
@@ -69,6 +72,48 @@ public sealed class ToolService : IToolService, IToolCatalogProvider
             ? "小工具目录已加载：当前未配置具体工具。"
             : string.Create(CultureInfo.CurrentCulture, $"小工具目录已加载：共 {items.Count} 项。");
         return new ToolCatalogResult(true, summary, items);
+    }
+
+    /// <inheritdoc />
+    public async Task<ToolStatus> GetStatusAsync(string toolId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(toolId))
+        {
+            return new ToolStatus(ToolStatusKind.Unknown, "未指定小工具 id。");
+        }
+
+        var catalogs = EnsureCatalogs();
+        if (catalogs is null)
+        {
+            return new ToolStatus(ToolStatusKind.Error, "小工具清单加载失败：" + _loadError);
+        }
+
+        var tool = catalogs
+            .SelectMany(catalog => catalog.Tools.Select(item => (Tool: item, Policy: catalog.RoutePolicy)))
+            .Select(entry => ToDescriptor(entry.Tool, entry.Policy))
+            .FirstOrDefault(item => string.Equals(item.Id, toolId, StringComparison.Ordinal));
+        if (tool is null)
+        {
+            return new ToolStatus(ToolStatusKind.Unknown, "未找到小工具：" + toolId);
+        }
+
+        if (!_handlers.TryGetValue(tool.Kind, out var handler) || handler is not IToolStatusHandler statusHandler)
+        {
+            return new ToolStatus(ToolStatusKind.Unknown, string.Empty);
+        }
+
+        try
+        {
+            var status = await statusHandler.GetStatusAsync(tool, cancellationToken).ConfigureAwait(false);
+            return status ?? new ToolStatus(ToolStatusKind.Unknown, string.Empty);
+        }
+#pragma warning disable CA1031 // 状态探测故障转为未知状态，不阻断列表加载
+        catch (Exception exception) when (exception is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return new ToolStatus(ToolStatusKind.Error, "状态探测失败：" + exception.Message);
+        }
     }
 
     /// <inheritdoc />
@@ -90,7 +135,10 @@ public sealed class ToolService : IToolService, IToolCatalogProvider
             return new ToolExecutionResult(false, request.DryRun, "小工具清单加载失败：" + _loadError);
         }
 
-        var allItems = catalogs.SelectMany(catalog => catalog.Tools).Select(ToDescriptor).ToList();
+        var allItems = catalogs
+            .SelectMany(catalog => catalog.Tools.Select(item => (Tool: item, Policy: catalog.RoutePolicy)))
+            .Select(entry => ToDescriptor(entry.Tool, entry.Policy))
+            .ToList();
         var tool = allItems.FirstOrDefault(item => string.Equals(item.Id, request.ToolId, StringComparison.Ordinal));
         if (tool is null)
         {
@@ -169,7 +217,7 @@ public sealed class ToolService : IToolService, IToolCatalogProvider
         return _catalogs;
     }
 
-    private static ToolDescriptor ToDescriptor(ToolManifestItem item)
+    private static ToolDescriptor ToDescriptor(ToolManifestItem item, Software.RoutePolicySection? routePolicy)
         => new(
             item.Id!,
             item.Name!,
@@ -183,7 +231,23 @@ public sealed class ToolService : IToolService, IToolCatalogProvider
         {
             Script = item.Script ?? string.Empty,
             Arguments = item.Args ?? [],
-            TimeoutMinutes = item.TimeoutMinutes
+            TimeoutMinutes = item.TimeoutMinutes,
+            Source = item.Source ?? string.Empty,
+            License = item.License ?? string.Empty,
+            Version = item.Version ?? string.Empty,
+            HomepageUrl = item.Homepage ?? string.Empty,
+            Url = item.Url ?? string.Empty,
+            DownloadUrl = item.DownloadUrl ?? string.Empty,
+            Sha256 = item.Sha256 ?? string.Empty,
+            FileName = item.FileName ?? string.Empty,
+            InstallArgs = item.InstallArgs ?? [],
+            Detect = item.Detect ?? string.Empty,
+            ConflictsWith = item.ConflictsWith ?? [],
+            ActionLabel = item.ActionLabel ?? string.Empty,
+            RoutePolicy = routePolicy is null
+                ? null
+                : new ToolRoutePolicy(
+                    (routePolicy.GithubMirrors ?? []).Select(mirror => new ToolMirror(mirror.Id ?? string.Empty, mirror.Prefix ?? string.Empty)).ToList())
         };
 
     private static ToolRiskLevel ParseRiskLevel(string riskLevel) => riskLevel switch

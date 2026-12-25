@@ -70,7 +70,7 @@
     <x:String x:Key="DeployCenter.ArtifactsHeader">导出配置包与部署计划</x:String>
     <x:String x:Key="DeployCenter.ManualHeader">高级设置（PE 引导部署参数与手动步骤）</x:String>
     <x:String x:Key="DeployCenter.TerminalAria">终端执行日志</x:String>
-    <x:String x:Key="DeployCenter.TerminalStatus">kitty 终端 · JetBrainsMono Nerd Font 全套 + 文鼎方新书 · UTF-8</x:String>
+    <x:String x:Key="DeployCenter.TerminalStatus">kitty 终端 · JetBrainsMono Nerd Font + 文鼎方新书 · UTF-8</x:String>
     <x:String x:Key="DeployCenter.TerminalTitleBar">kitty — DesktopOps 执行日志</x:String>
 
 </ResourceDictionary>

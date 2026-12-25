@@ -100,8 +100,29 @@ public static partial class ToolCatalogLoader
         Require(catalog.SchemaVersion == 1, fileLabel, "schemaVersion 必须为 1。");
         Require(string.Equals(catalog.Kind, ExpectedKind, StringComparison.Ordinal), fileLabel, "kind 必须为 " + ExpectedKind);
         ValidateMetadata(catalog.Metadata, fileLabel);
+        ValidateRoutePolicy(catalog.RoutePolicy, fileLabel);
         ValidateTools(catalog, fileLabel);
         return catalog;
+    }
+
+    private static void ValidateRoutePolicy(Software.RoutePolicySection? policy, string file)
+    {
+        if (policy is null)
+        {
+            return;
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var mirror in policy.GithubMirrors ?? [])
+        {
+            Require(IsId(mirror.Id), file, "routePolicy.githubMirrors.id 非法：" + mirror.Id);
+            Require(ids.Add(mirror.Id!), file, "routePolicy.githubMirrors.id 重复：" + mirror.Id);
+            Require(mirror.Prefix is not null, file, "routePolicy.githubMirrors.prefix 不能为空：" + mirror.Id);
+            Require(
+                string.IsNullOrEmpty(mirror.Prefix) || (Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps),
+                file,
+                "routePolicy.githubMirrors.prefix 必须为空或 HTTPS 绝对地址：" + mirror.Id);
+        }
     }
 
     private static void ValidateMetadata(ToolCatalogMetadata? metadata, string file)
@@ -143,11 +164,75 @@ public static partial class ToolCatalogLoader
                 Require(IsSafeScriptPath(item.Script), file, label + " 为 python 类型，script 必须是 scripts 目录下的相对 .py 路径。");
             }
 
+            if (item.Homepage is not null)
+            {
+                Require(IsHttpsUrl(item.Homepage), file, label + " 的 homepage 必须是 HTTPS 绝对地址。");
+            }
+
+            if (string.Equals(item.Kind, "link", StringComparison.Ordinal))
+            {
+                Require(IsHttpsUrl(item.Url), file, label + " 为 link 类型，url 必须是 HTTPS 绝对地址。");
+            }
+
+            if (string.Equals(item.Kind, "download-install", StringComparison.Ordinal))
+            {
+                Require(IsHttpsUrl(item.DownloadUrl), file, label + " 的 downloadUrl 必须是 HTTPS 绝对地址。");
+                Require(IsSha256(item.Sha256), file, label + " 的 sha256 必须是 64 位十六进制。");
+                Require(IsSafeFileName(item.FileName), file, label + " 的 fileName 必须是安全的文件名（.exe/.msi）。");
+                Require(!string.IsNullOrWhiteSpace(item.Detect) && IsId(item.Detect), file, label + " 缺少合法的 detect 探测标识。");
+            }
+
+            if (item.Detect is not null)
+            {
+                Require(IsId(item.Detect), file, label + " 的 detect 非法（需为小写字母/数字/连字符）。");
+            }
+
+            if (item.ActionLabel is not null)
+            {
+                Require(
+                    !string.IsNullOrWhiteSpace(item.ActionLabel) && item.ActionLabel.Length <= 16,
+                    file,
+                    label + " 的 actionLabel 不能为空且不超过 16 个字符。");
+            }
+
+            foreach (var conflict in item.ConflictsWith ?? [])
+            {
+                Require(IsId(conflict), file, label + " 的 conflictsWith 含非法 id：" + conflict);
+            }
+
             if (string.Equals(item.RiskLevel, "high", StringComparison.Ordinal))
             {
                 Require(item.RequiresConfirmation, file, label + " 为高风险，requiresConfirmation 必须为 true。");
             }
         }
+    }
+
+    private static bool IsHttpsUrl(string? value)
+        => !string.IsNullOrWhiteSpace(value)
+            && value.Length <= 512
+            && Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps;
+
+    private static bool IsSha256(string? value)
+        => value is { Length: 64 } && Sha256Regex().IsMatch(value);
+
+    private static bool IsSafeFileName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 128)
+        {
+            return false;
+        }
+
+        if (Path.IsPathRooted(value)
+            || value != Path.GetFileName(value)
+            || value.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|', '\0']) >= 0
+            || value is "." or "..")
+        {
+            return false;
+        }
+
+        return value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || value.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsSafeScriptPath(string? script)
@@ -180,4 +265,7 @@ public static partial class ToolCatalogLoader
 
     [GeneratedRegex(@"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
     private static partial Regex IdRegex();
+
+    [GeneratedRegex(@"^[0-9a-fA-F]{64}$")]
+    private static partial Regex Sha256Regex();
 }

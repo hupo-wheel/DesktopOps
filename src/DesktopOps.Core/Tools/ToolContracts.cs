@@ -37,7 +37,55 @@ public sealed record ToolDescriptor(
 
     /// <summary>执行超时（分钟，1..240）。</summary>
     public int TimeoutMinutes { get; init; } = 10;
+
+    /// <summary>来源/项目说明。</summary>
+    public string Source { get; init; } = string.Empty;
+
+    /// <summary>许可证说明。</summary>
+    public string License { get; init; } = string.Empty;
+
+    /// <summary>版本说明。</summary>
+    public string Version { get; init; } = string.Empty;
+
+    /// <summary>官方页面地址（可选）。</summary>
+    public string HomepageUrl { get; init; } = string.Empty;
+
+    /// <summary>kind=link 时打开的地址。</summary>
+    public string Url { get; init; } = string.Empty;
+
+    /// <summary>kind=download-install 时的安装包下载地址。</summary>
+    public string DownloadUrl { get; init; } = string.Empty;
+
+    /// <summary>kind=download-install 时安装包的 SHA256（小写十六进制）。</summary>
+    public string Sha256 { get; init; } = string.Empty;
+
+    /// <summary>kind=download-install 时的安装包文件名。</summary>
+    public string FileName { get; init; } = string.Empty;
+
+    /// <summary>kind=download-install 时传给安装程序的参数；为空表示以交互方式运行。</summary>
+    public IReadOnlyList<string> InstallArgs { get; init; } = [];
+
+    /// <summary>状态探测标识（由处理器解释，如 uxtheme-patched / mactype / oldnewexplorer）。</summary>
+    public string Detect { get; init; } = string.Empty;
+
+    /// <summary>与之互斥的小工具 id 列表。</summary>
+    public IReadOnlyList<string> ConflictsWith { get; init; } = [];
+
+    /// <summary>主操作按钮文案（清单驱动，缺省为“执行”）。</summary>
+    public string ActionLabel { get; init; } = string.Empty;
+
+    /// <summary>下载选路策略（来自清单 routePolicy，可为空）。</summary>
+    public ToolRoutePolicy? RoutePolicy { get; init; }
 }
+
+/// <summary>GitHub 下载线路镜像。</summary>
+/// <param name="Id">线路标识。</param>
+/// <param name="Prefix">镜像前缀；空字符串表示直连。</param>
+public sealed record ToolMirror(string Id, string Prefix);
+
+/// <summary>小工具下载线路策略（BGP 风格选路，复用软件下载的镜像策略）。</summary>
+/// <param name="GithubMirrors">GitHub 镜像线路。</param>
+public sealed record ToolRoutePolicy(IReadOnlyList<ToolMirror> GithubMirrors);
 
 /// <summary>小工具目录查询结果。</summary>
 /// <param name="Available">清单是否可用。</param>
@@ -55,7 +103,27 @@ public sealed record ToolCatalogResult(
 public sealed record ToolExecutionRequest(
     string ToolId,
     bool DryRun = true,
-    bool Confirmed = false);
+    bool Confirmed = false)
+{
+    /// <summary>处理器自定义参数（如字体名称、字号、恢复动作等），缺省为空。</summary>
+    public IReadOnlyDictionary<string, string>? Parameters { get; init; }
+}
+
+/// <summary>小工具状态类别。</summary>
+public enum ToolStatusKind
+{
+    Unknown,
+    Ready,
+    Installed,
+    NotInstalled,
+    Conflict,
+    Error
+}
+
+/// <summary>单个小工具的状态探测结果。</summary>
+/// <param name="Kind">状态类别（界面据此着色）。</param>
+/// <param name="Message">状态说明。</param>
+public sealed record ToolStatus(ToolStatusKind Kind, string Message);
 
 /// <summary>单个小工具的执行结果。</summary>
 /// <param name="Succeeded">是否成功。</param>
@@ -75,6 +143,9 @@ public interface IToolService
 {
     /// <summary>读取小工具目录。</summary>
     Task<ToolCatalogResult> ListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>探测指定小工具的当前状态（不修改系统）。</summary>
+    Task<ToolStatus> GetStatusAsync(string toolId, CancellationToken cancellationToken = default);
 
     /// <summary>执行或预演指定小工具。</summary>
     Task<ToolExecutionResult> ExecuteAsync(
@@ -98,4 +169,20 @@ public interface IToolHandler
         ToolExecutionRequest request,
         IProgress<double>? progress,
         CancellationToken cancellationToken);
+}
+
+/// <summary>支持状态探测的小工具处理器（可选实现）；实现必须只读、不得修改系统。</summary>
+public interface IToolStatusHandler
+{
+    /// <summary>探测工具的当前状态。</summary>
+    Task<ToolStatus> GetStatusAsync(
+        ToolDescriptor tool,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>通过系统默认程序打开网址的抽象（便于测试替换）。</summary>
+public interface IUrlLauncher
+{
+    /// <summary>打开指定 HTTPS 地址。</summary>
+    Task<bool> OpenAsync(Uri uri, CancellationToken cancellationToken = default);
 }

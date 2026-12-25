@@ -23,6 +23,40 @@ public sealed record DownloadRouteChoice(
     IReadOnlyList<DownloadRouteProbeResult> Probes,
     string Reason);
 
+/// <summary>下载线路候选构建：GitHub 资源同时生成直连与镜像线路，其余地址仅直连。</summary>
+public static class DownloadCandidateBuilder
+{
+    /// <summary>为下载地址构建候选线路（复用 routePolicy.githubMirrors）。</summary>
+    /// <param name="original">官方下载地址。</param>
+    /// <param name="policy">线路策略（可为空）。</param>
+    /// <returns>候选线路（至少一条）。</returns>
+    public static IReadOnlyList<DownloadCandidate> Build(Uri original, RoutePolicySection? policy)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        var candidates = new List<DownloadCandidate> { new("official", original, IsMirror: false) };
+        if (!original.AbsoluteUri.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+        {
+            return candidates;
+        }
+
+        foreach (var mirror in policy?.GithubMirrors ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
+            {
+                continue;
+            }
+
+            var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
+            if (Uri.TryCreate(prefix + original.AbsoluteUri, UriKind.Absolute, out var mirrorUri))
+            {
+                candidates.Add(new DownloadCandidate("mirror-" + mirror.Id, mirrorUri, IsMirror: true));
+            }
+        }
+
+        return candidates;
+    }
+}
+
 /// <summary>下载线路探测接口。</summary>
 public interface IDownloadRouteProbe
 {

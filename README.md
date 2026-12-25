@@ -144,11 +144,28 @@
 - **优化目录工具**：`optimize import-dismpp`（把 Dism++ 导出的优化数据转成 yaml 清单）、`optimize check`（校验清单）、`optimize audit`（按 Win7/8/8.1/10/11 审计重名与冲突）。
 - **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。
 - **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`（Dism++ 空间回收 + 小鱼儿yr 清理项）。先只读扫描，勾选后二次确认再执行；默认 dry-run，高风险项与需确认项必须显式确认，删除不可恢复。
-- **小工具（内置 Python）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/`。主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，官方 `python-3.15.3-embed-amd64`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`manifests/tools/catalog.yaml` 中的 `kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本，默认 dry-run、支持二次确认与回滚说明。当前内置「Python 环境自检」工具。
+- **小工具（重装后执行）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/catalog.yaml`，全部条目驱动自清单、支持只读预演（界面「预演」/ CLI 默认 dry-run）、需二次确认的工具会弹窗确认。当前包含：
+  - **Python 环境自检**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本。
+  - **转移当前用户家目录**：完整迁移完全交由用户操作——程序不自动判定旧家目录在哪个磁盘、不自动修改 `ProfileList`；点击后打开 `C:\Users` 并给出离线/新建账户迁移步骤与注册表位置。
+  - **主题解锁（UltraUXThemePatcher）**：不移植该软件，仅从作者官网下载固定版本 4.6.1 并校验 SHA256；下载后自动启动安装向导（请一直点“下一步”，协议页选择“我同意此许可协议”）。安装结束后自动用 WinVerifyTrust 探测 `uxtheme.dll / themeui.dll / uxinit.dll` 是否已变为 patched 并提示重启生效。
+  - **MacType 字体渲染**：开源（GPL-3.0）但需 hook 系统渲染，不移植；直接下载官方安装包 `v1.2025.6.9`，复用软件下载的 BGP 风格选路（首包延迟 0.6 + 吞吐 0.4 加权、GitHub 直连/gh-proxy/ghfast/ghproxy.net 镜像）并校验官方 Release 摘要，安装后自动探测是否已安装。
+  - **OldNewExplorer**：闭源免费软件，不移植、不代下，点击直接跳转到官方下载页，并自动检测是否已安装。
+  - **字体修改（No!! MeiryoUI 移植）**：见下方“二创说明”。支持统一设置标题栏/图标/调色板/状态栏/消息框/菜单字体、执行前自动备份原始字体并一键恢复；**与 MacType 冲突**，检测到 MacType 已安装时自动阻止执行。
+  - **成品美化主题下载**：直接跳转到致美化 `zhutix.com`，不内置、不托管任何主题包。
+- **发行体积治理**：最终发行包控制在 150 MB 以内：仅引用 WinUI 实际需要的 Windows App SDK 组件（排除未使用的 AI/ML/Search/Widgets，去掉 `onnxruntime.dll`、`DirectML.dll` 等），PE 单文件载荷启用压缩；字体只保留界面实际引用的 `JetBrainsMonoNerdFont-Regular/SemiBold/Bold` 与 `ARFangXinShuH7GBK-HV`、`Blueaka`，**界面已用字体全部保留**，不靠阉割功能或破坏 UI 设计压缩体积。
 - **外观**：GNOME 外壳 × Material 3 调色。默认从当前壁纸取色（纯灰等取不到合格颜色时回退到系统强调色，再回退默认蓝 `#00639B`）；「设置」页可切 9 种调色方案、4 档对比度，也能改用系统强调色或自定义种子色。
 
 > **终端记录**
 > 所有带 `--allow-mutations` 的命令都要先跑一遍 `--dry-run`；红线步骤（B11/B71/B72/B80/B85/B86/B89）真实执行前要逐条 `--approve`。诊断和恢复见 [docs/failure-recovery.md](docs/failure-recovery.md)。
+
+### 小工具二创说明（字体修改模块）
+
+「字体修改（No!! MeiryoUI 移植）」模块是**基于 GitHub 项目 [Tatsu-syo/noMeiryoUI](https://github.com/Tatsu-syo/noMeiryoUI) 的二创移植**：
+
+- 上游项目：`Tatsu-syo/noMeiryoUI`（版权归 Tatsu-syo 及贡献者所有），许可证 **MIT**；参考版本为 `TAG-3.5.2.1`（noMeiryoUI 3.5.2.1）。
+- 移植范围：仅移植“读取/设置 Windows 系统界面字体”的核心能力（对应上游 `program/noMeiryoUI.cpp` 的 `setFont` / `setFontAdjusted` 与 `NONCLIENTMETRICS` / 图标标题 `LOGFONT` 逻辑）：通过 `SystemParametersInfo(SPI_SETNONCLIENTMETRICS / SPI_SETICONTITLELOGFONT)` 修改标题栏、图标、调色板标题、状态栏/提示、消息框、菜单六类字体，并像上游一样调整标题高度与 Windows 11 内边距。
+- 本项目改动：以 C# + WinUI 3 重新实现（不再分发原 MFC/Win32 可执行文件）；新增执行前一次性原始字体备份（`C:\ProgramData\DesktopOps\tools\font-changer-backup.json`）与“恢复备份”；新增 MacType 冲突检测（检测到 MacType 时禁止执行）；接入小工具清单、dry-run、二次确认与日志。
+- 依据 MIT 许可，上游版权与许可声明随本说明保留；上游的商标、名称仅用于说明来源与致谢。
 
 ## 第八章：鸣潮守则——默认拒绝，不会乱来
 
@@ -243,6 +260,7 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
 3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自行遵守 FirPE 的授权条款（README 旧版写作 LPL 2.0，全称与具体条款以 FirPE 仓库的 LICENSE 为准）以及其中各个第三方组件各自的许可。
 4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MPL 2.0 许可提供。
+5. **美化小工具第三方说明**：UltraUXThemePatcher、MacType、OldNewExplorer 均不随本仓库或 Release 分发，仅在用户点击后从官方渠道下载或跳转官方页面；MacType 为 GPL-3.0 项目 `snowie2000/mactype`，仅按清单下载其官方发布包；成品主题由第三方站点致美化提供。字体修改模块基于 `Tatsu-syo/noMeiryoUI`（MIT）二创移植，详见上方“小工具二创说明”。安装或应用第三方主题、字体的风险由使用者自行承担，操作前请创建系统还原点。
 
 **免责声明**：本软件按 MPL 2.0 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
 

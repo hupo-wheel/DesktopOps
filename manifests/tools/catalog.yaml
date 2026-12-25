@@ -1,21 +1,147 @@
 # DesktopOps 重装后「小工具」目录。
 # 每项须声明 id/name/description/kind/riskLevel/recovery，且 supportsDryRun 必须为 true。
-# kind=python 的条目额外声明 script（相对 manifests/tools/scripts 的 .py 路径）与可选 args/timeoutMinutes。
+# kind=python：script（相对 manifests/tools/scripts 的 .py 路径）与可选 args/timeoutMinutes。
+# kind=link：url（HTTPS，仅打开官方页面，不下载不修改系统）。
+# kind=download-install：downloadUrl + sha256 + fileName + detect（下载校验后运行官方安装程序，结束后自动探测状态）。
+# kind=font-changer：移植自 noMeiryoUI 的字体修改（与 MacType 冲突，检测到 MacType 时禁止执行）。
+# kind=profile-relocation：家目录完整迁移完全交由用户操作（仅打开 C:\Users 并给出步骤）。
+# routePolicy 复用软件下载的 GitHub 镜像与选路策略（延迟 + 吞吐加权，BGP 风格）。
 schemaVersion: 1
 kind: 'tool.catalog'
 metadata:
   id: 'post-deploy-tools'
   displayName: '小工具'
-  description: '重装后执行阶段的小工具目录；当前内置 Python 运行时与 Python 环境自检工具。'
+  description: '重装后执行阶段的小工具目录：内置 Python 环境自检、家目录迁移指引、主题解锁、MacType、OldNewExplorer、字体修改与成品主题下载。'
+routePolicy:
+  githubMirrors:
+    - id: direct
+      prefix: ''
+    - id: ghproxy
+      prefix: 'https://gh-proxy.com/'
+    - id: ghfast
+      prefix: 'https://ghfast.top/'
+    - id: ghproxy-net
+      prefix: 'https://ghproxy.net/'
 tools:
   - id: 'python-env-check'
     name: 'Python 环境自检'
     description: '使用主程序内置的 Python 3.15.3 运行只读自检脚本，输出解释器版本、平台与标准流编码信息。'
     kind: 'python'
-    group: 'Python'
+    group: '运行环境'
     script: 'python_env_check.py'
     riskLevel: 'low'
     requiresConfirmation: false
     supportsDryRun: true
     timeoutMinutes: 30
+    source: 'DesktopOps 内置脚本'
+    license: '随本程序分发'
+    version: '3.15.3'
+    actionLabel: '运行自检'
     recovery: '仅输出环境信息，不修改系统；异常时忽略结果即可。'
+
+  - id: 'profile-relocation'
+    name: '转移当前用户家目录'
+    description: '完整迁移当前用户家目录（C:\Users\<用户名>）到其他磁盘：不自动判定旧家目录位置，完全由你操作；点击后打开 C:\Users 并给出离线/新建账户迁移步骤。'
+    kind: 'profile-relocation'
+    group: '重装后'
+    riskLevel: 'medium'
+    requiresConfirmation: false
+    supportsDryRun: true
+    timeoutMinutes: 2
+    source: 'Windows 离线迁移/新建账户方案'
+    license: '系统操作指引'
+    version: 'Windows 11'
+    actionLabel: '打开并查看步骤'
+    recovery: '本工具不自动修改 ProfileList 或移动文件；如需手动修改注册表，请先备份注册表与重要数据。'
+
+  - id: 'theme-unlock'
+    name: '主题解锁（UltraUXThemePatcher）'
+    description: '下载官方 UltraUXThemePatcher 4.6.1 并启动安装向导（请一直点击“下一步”，出现许可协议时选择“我同意此许可协议”）；安装结束后自动探测 uxtheme.dll 等主题文件是否已正确破解（patched）。不移植该软件，仅从官方渠道下载。'
+    kind: 'download-install'
+    group: '美化'
+    riskLevel: 'high'
+    requiresConfirmation: true
+    supportsDryRun: true
+    timeoutMinutes: 30
+    source: 'UltraUXThemePatcher（M. Hoefs 官方页面）'
+    license: '免费软件（闭源）'
+    version: '4.6.1'
+    homepage: 'https://mhoefs.eu/software_uxtheme.php?lang=en'
+    downloadUrl: 'https://mhoefs.eu/software_count.php?Uxtheme=UltraUXThemePatcher&id=Uxtheme'
+    fileName: 'UltraUXThemePatcher_4.6.1.exe'
+    sha256: '1fc8dca765dec7cf55571d81bc9fc442d53dc381c7474394b928379f36f87993'
+    detect: 'uxtheme-patched'
+    actionLabel: '下载并安装'
+    recovery: '使用前请创建系统还原点；重大 Windows 更新前先切回默认主题并卸载 UltraUXThemePatcher（备份的原始系统文件会自动恢复）；安装后需重启生效。'
+
+  - id: 'mactype'
+    name: 'MacType 字体渲染'
+    description: '下载 MacType 官方安装包（v1.2025.6.9，经延迟+吞吐加权选路选择官方直连或 GitHub 镜像线路并校验 SHA256）并启动安装向导；安装结束后自动探测是否已安装。开源项目但不移植，直接提供官方安装包。'
+    kind: 'download-install'
+    group: '美化'
+    riskLevel: 'medium'
+    requiresConfirmation: true
+    supportsDryRun: true
+    timeoutMinutes: 30
+    source: 'GitHub: snowie2000/mactype'
+    license: 'GPL-3.0'
+    version: 'v1.2025.6.9'
+    homepage: 'https://github.com/snowie2000/mactype'
+    downloadUrl: 'https://github.com/snowie2000/mactype/releases/download/v1.2025.6.9/MacTypeInstaller_2025.6.9.exe'
+    fileName: 'MacTypeInstaller_2025.6.9.exe'
+    sha256: '66678f5535c2e2aa24d20d538612cf340acf9113b63579f722404e4ece9dd0de'
+    detect: 'mactype'
+    actionLabel: '下载并安装'
+    recovery: '通过“设置 > 应用”卸载 MacType 并重启即可恢复默认字体渲染；使用 MacType 后请勿再使用字体修改模块（两者冲突）。'
+
+  - id: 'oldnewexplorer'
+    name: 'OldNewExplorer（Explorer 美化）'
+    description: '不移植、不代下 OldNewExplorer（闭源免费软件）；点击直接跳转官方下载页，自行下载解压后用 OldNewExplorerCfg.exe 配置 Explorer 风格。安装后本工具会自动检测是否已安装。'
+    kind: 'link'
+    group: '美化'
+    riskLevel: 'low'
+    requiresConfirmation: false
+    supportsDryRun: true
+    timeoutMinutes: 2
+    source: 'Tihiy（OldNewExplorer 官方站点）'
+    license: '免费软件（闭源）'
+    version: '1.1.9'
+    homepage: 'https://tihiy.net/'
+    url: 'https://tihiy.net/files/OldNewExplorer.rar'
+    detect: 'oldnewexplorer'
+    actionLabel: '打开官方下载'
+    recovery: '打开 OldNewExplorerCfg.exe 取消全部勾选并点击 Uninstall，重启资源管理器或系统即可恢复。'
+
+  - id: 'font-changer'
+    name: '字体修改（No!! MeiryoUI 移植）'
+    description: '移植自 GitHub 开源项目 Tatsu-syo/noMeiryoUI（MIT）的 Windows 界面字体修改：统一设置标题栏、图标、调色板、状态栏、消息框、菜单字体，执行前自动备份原始字体并支持一键恢复。注意：与 MacType 冲突，检测到 MacType 时会禁止执行。'
+    kind: 'font-changer'
+    group: '美化'
+    riskLevel: 'medium'
+    requiresConfirmation: true
+    supportsDryRun: true
+    timeoutMinutes: 5
+    source: '二创移植自 GitHub: Tatsu-syo/noMeiryoUI（MIT）'
+    license: 'MIT（基于 noMeiryoUI 3.5.2.1 移植）'
+    version: '3.5.2.1'
+    homepage: 'https://github.com/Tatsu-syo/noMeiryoUI'
+    conflictsWith:
+      - 'mactype'
+    actionLabel: '设置字体'
+    recovery: '原始字体自动备份到 ProgramData\DesktopOps\tools\font-changer-backup.json，可在本工具中点击“恢复备份”；与 MacType 冲突，使用 MacType 后请勿使用本模块。'
+
+  - id: 'theme-download'
+    name: '成品美化主题下载'
+    description: '直接跳转到致美化（zhutix.com）浏览并下载第三方成品主题；本程序不内置、不托管任何主题包。'
+    kind: 'link'
+    group: '美化'
+    riskLevel: 'low'
+    requiresConfirmation: false
+    supportsDryRun: true
+    timeoutMinutes: 2
+    source: '致美化 zhutix.com'
+    license: '第三方网站内容，遵循站点条款与主题作者许可'
+    homepage: 'https://zhutix.com/'
+    url: 'https://zhutix.com/'
+    actionLabel: '打开致美化'
+    recovery: '仅打开网页，不修改系统；主题包为第三方内容，使用风险自负。'

@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行） |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移指引 |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
@@ -60,7 +60,7 @@ DesktopOps 就像一个分工明确的小队：
 
 ### `src/DesktopOps.App`
 
-- `Views/`：执行页、部署向导各步骤（目标/镜像源/镜像选择/账户/域名加入/网络配置/确认）、执行中心、优化步骤页、软件安装页、系统清理页、小工具页（接口预留）、日志页、设置页。
+- `Views/`：执行页、部署向导各步骤（目标/镜像源/镜像选择/账户/域名加入/网络配置/确认）、执行中心、优化步骤页、软件安装页、系统清理页、小工具页（清单卡片、状态胶囊、预演/主操作/打开官网、字体设置对话框）、日志页、设置页。
 - `Services/`：主题服务、设置服务、日志存储、向导会话、PE 部署服务、快捷键/导航等。
 - `Design/Tokens/`、`Themes/`、`Controls/`、`Strings/`：MD3 令牌、GNOME 主题字典、自绘控件（HeaderBar、Toast、Spinner 等）与中文文案字典。
 

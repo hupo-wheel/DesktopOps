@@ -28,6 +28,9 @@ public sealed class ToolCatalog
 
     /// <summary>声明的小工具列表；允许为空（接口预留阶段）。</summary>
     public List<ToolManifestItem> Tools { get; set; } = [];
+
+    /// <summary>GitHub 下载镜像策略（复用软件下载的 routePolicy 结构）。</summary>
+    public Software.RoutePolicySection? RoutePolicy { get; set; }
 }
 
 /// <summary>小工具清单元数据。</summary>
@@ -81,4 +84,40 @@ public sealed class ToolManifestItem
 
     /// <summary>执行超时（分钟，1..240）；缺省 10。</summary>
     public int TimeoutMinutes { get; set; } = 10;
+
+    /// <summary>来源/项目说明。</summary>
+    public string? Source { get; set; }
+
+    /// <summary>许可证说明。</summary>
+    public string? License { get; set; }
+
+    /// <summary>版本说明。</summary>
+    public string? Version { get; set; }
+
+    /// <summary>官方页面地址（HTTPS）。</summary>
+    public string? Homepage { get; set; }
+
+    /// <summary>kind=link 时打开的地址（HTTPS）。</summary>
+    public string? Url { get; set; }
+
+    /// <summary>kind=download-install 时的安装包下载地址（HTTPS）。</summary>
+    public string? DownloadUrl { get; set; }
+
+    /// <summary>kind=download-install 时安装包的 SHA256（64 位十六进制）。</summary>
+    public string? Sha256 { get; set; }
+
+    /// <summary>kind=download-install 时的安装包文件名。</summary>
+    public string? FileName { get; set; }
+
+    /// <summary>kind=download-install 时传给安装程序的参数；为空表示交互安装。</summary>
+    public List<string>? InstallArgs { get; set; }
+
+    /// <summary>状态探测标识。</summary>
+    public string? Detect { get; set; }
+
+    /// <summary>与之互斥的小工具 id 列表。</summary>
+    public List<string>? ConflictsWith { get; set; }
+
+    /// <summary>主操作按钮文案。</summary>
+    public string? ActionLabel { get; set; }
 }

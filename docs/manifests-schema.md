@@ -158,12 +158,16 @@ metadata:
 
 由界面「小工具」与 `tools list/run` 消费；已接入内置 Python 运行时（官方 embeddable 3.15.3，首次使用解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，经 `IProcessRunner` 子进程隔离调用）。
 
-- 通用字段：`metadata.{id, displayName, description}`、`tools[]`。
-- 通用条目：`id`（跨清单唯一）、`name`、`description`、`kind`（处理器类型，小写字母/数字/连字符，与 `IToolHandler.Kind` 对应）、`group`、`riskLevel: low|medium|high`、`requiresConfirmation`、`supportsDryRun`（缺省 `true` 且必须为 `true`）、`recovery`（恢复说明，必填）、`timeoutMinutes`（1..240，缺省 10）、`args[]`（可选参数）。
-- `kind: python` 额外要求：`script` 必须是 `manifests/tools/scripts/` 下的相对 `.py` 路径（禁止 `..`、盘符与通配符）。
-- 约束：`high` 必须 `requiresConfirmation: true`；缺少处理器时执行明确失败、不做任何系统变更；Python 处理器 dry-run 只返回计划不运行脚本，实际执行以当前管理员权限在子进程运行。
-- 示例条目见 `manifests/tools/catalog.yaml` 的 `python-env-check`（脚本 `manifests/tools/scripts/python_env_check.py`）。
-- 预留接口：`IToolCatalogProvider`、`IToolService`、`IToolHandler`（见 `src/DesktopOps.Core/Tools/`），分派实现见 `src/DesktopOps.Infrastructure/Tools/ToolService.cs`，Python 处理器与运行时见同目录 `PythonToolHandler.cs`、`BundledPythonRuntime.cs`。
+- 通用字段：`metadata.{id, displayName, description}`、可选顶层 `routePolicy.githubMirrors[]`（复用软件下载的 GitHub 镜像策略）、`tools[]`。
+- 通用条目：`id`（跨清单唯一）、`name`、`description`、`kind`（处理器类型，小写字母/数字/连字符，与 `IToolHandler.Kind` 对应）、`group`、`riskLevel: low|medium|high`、`requiresConfirmation`、`supportsDryRun`（缺省 `true` 且必须为 `true`）、`recovery`（恢复说明，必填）、`timeoutMinutes`（1..240，缺省 10）、`args[]`（可选参数）、`source`、`license`、`version`、`homepage`（HTTPS）、`actionLabel`（主按钮文案）、`conflictsWith[]`（互斥工具 id）。
+- `kind: python`：`script` 必须是 `manifests/tools/scripts/` 下的相对 `.py` 路径（禁止 `..`、盘符与通配符）。
+- `kind: link`：`url`（HTTPS）必填；仅打开官方页面，不下载不修改系统；`detect: oldnewexplorer` 时展示安装状态。
+- `kind: download-install`：`downloadUrl`（HTTPS）、`sha256`（64 位十六进制）、`fileName`（安全的 `.exe/.msi` 文件名）、`detect`（`uxtheme-patched` / `mactype` / `oldnewexplorer`）必填；`installArgs[]` 为空表示交互安装向导。下载经 `ToolArtifactDownloader` 复用 `DownloadRouteSelector`（延迟 + 吞吐加权）与 `routePolicy.githubMirrors`，校验 SHA256 后经 `IProcessRunner` 运行安装程序，结束自动探测状态。
+- `kind: font-changer`：基于 `Tatsu-syo/noMeiryoUI`（MIT）移植的字体修改；参数 `action=apply|restore`、`face`、`size`、`bold`；检测到 MacType 时禁止执行；`conflictsWith` 建议声明 `mactype`。
+- `kind: profile-relocation`：仅打开 `C:\Users` 并返回迁移步骤，不自动判定旧家目录位置、不自动修改 `ProfileList`。
+- 约束：`high` 必须 `requiresConfirmation: true`；缺少处理器时执行明确失败、不做任何系统变更；所有处理器 dry-run 只返回计划不修改系统；状态探测实现 `IToolStatusHandler`（只读）。
+- 示例条目见 `manifests/tools/catalog.yaml`（`python-env-check`、`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`）。
+- 接口：`IToolCatalogProvider`、`IToolService`、`IToolHandler`、`IToolStatusHandler`、`IUrlLauncher`（`src/DesktopOps.Core/Tools/`）；实现在 `src/DesktopOps.Infrastructure/Tools/`（`ToolService`、`PythonToolHandler`、`BundledPythonRuntime`、`ToolArtifactDownloader`、`LinkToolHandler`、`DownloadInstallToolHandler`、`FontChanger/`、`ProfileRelocationToolHandler`、`IToolSystemProbe`）。
 
 ### 5.6 其余
 

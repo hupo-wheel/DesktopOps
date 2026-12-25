@@ -15,6 +15,8 @@ public sealed partial class ToolItemViewModel : ObservableObject
     {
         Model = model;
         _strings = strings;
+        StatusTag = string.Empty;
+        StatusText = string.Empty;
     }
 
     public ToolDescriptor Model { get; }
@@ -26,6 +28,10 @@ public sealed partial class ToolItemViewModel : ObservableObject
     public string Description => Model.Description;
 
     public string Kind => Model.Kind;
+
+    public string ActionLabel => string.IsNullOrWhiteSpace(Model.ActionLabel)
+        ? _strings.Get("Tools.RunAction")
+        : Model.ActionLabel;
 
     public string RiskText => Model.RiskLevel switch
     {
@@ -43,15 +49,89 @@ public sealed partial class ToolItemViewModel : ObservableObject
     public Visibility RecoveryVisibility
         => string.IsNullOrWhiteSpace(RecoveryText) ? Visibility.Collapsed : Visibility.Visible;
 
+    public string MetaText
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(Model.Source))
+            {
+                parts.Add(_strings.Format("Tools.SourceFormat", Model.Source));
+            }
+
+            if (!string.IsNullOrWhiteSpace(Model.License))
+            {
+                parts.Add(_strings.Format("Tools.LicenseFormat", Model.License));
+            }
+
+            if (!string.IsNullOrWhiteSpace(Model.Version))
+            {
+                parts.Add(_strings.Format("Tools.VersionFormat", Model.Version));
+            }
+
+            return string.Join(_strings.Get("Tools.MetaSeparator"), parts);
+        }
+    }
+
+    public Visibility MetaVisibility => string.IsNullOrWhiteSpace(MetaText) ? Visibility.Collapsed : Visibility.Visible;
+
+    public bool HasHomepage => !string.IsNullOrWhiteSpace(Model.HomepageUrl);
+
+    public Visibility HomepageVisibility => HasHomepage ? Visibility.Visible : Visibility.Collapsed;
+
+    public string HomepageUrl => Model.HomepageUrl;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusVisibility))]
+    [NotifyPropertyChangedFor(nameof(StatusIsError))]
+    [NotifyPropertyChangedFor(nameof(StatusIsNormal))]
+    public partial string StatusTag { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusTextVisibility))]
+    public partial string StatusText { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusIsNormal))]
+    [NotifyPropertyChangedFor(nameof(StatusIsErrorVisibility))]
+    public partial bool StatusIsError { get; set; }
+
+    public Visibility StatusVisibility => string.IsNullOrWhiteSpace(StatusTag) ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility StatusTextVisibility => string.IsNullOrWhiteSpace(StatusText) ? Visibility.Collapsed : Visibility.Visible;
+
+    public Visibility StatusIsNormal => StatusVisibility == Visibility.Visible && !StatusIsError ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility StatusIsErrorVisibility => StatusVisibility == Visibility.Visible && StatusIsError ? Visibility.Visible : Visibility.Collapsed;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ResultVisibility))]
     public partial string ResultText { get; set; } = string.Empty;
 
     public Visibility ResultVisibility
         => string.IsNullOrWhiteSpace(ResultText) ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>应用状态探测结果。</summary>
+    public void ApplyStatus(ToolStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        StatusTag = status.Kind switch
+        {
+            ToolStatusKind.Installed => _strings.Get("Tools.StatusTagInstalled"),
+            ToolStatusKind.NotInstalled => _strings.Get("Tools.StatusTagNotInstalled"),
+            ToolStatusKind.Ready => _strings.Get("Tools.StatusTagReady"),
+            ToolStatusKind.Conflict => _strings.Get("Tools.StatusTagConflict"),
+            ToolStatusKind.Error => _strings.Get("Tools.StatusTagError"),
+            _ => string.Empty
+        };
+        StatusIsError = status.Kind is ToolStatusKind.Conflict or ToolStatusKind.Error;
+        StatusText = string.IsNullOrWhiteSpace(status.Message)
+            ? string.Empty
+            : _strings.Format("Tools.StatusFormat", status.Message);
+    }
 }
 
-/// <summary>小工具页状态模型：读取清单、展示内置 Python 状态并执行选中的小工具。</summary>
+/// <summary>小工具页状态模型：读取清单与状态、展示内置 Python 状态并执行选中的小工具。</summary>
 public sealed partial class ToolsViewModel : ObservableObject
 {
     private readonly IToolService _tools;
@@ -93,7 +173,7 @@ public sealed partial class ToolsViewModel : ObservableObject
 
     public Visibility ItemsVisibility => Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-    /// <summary>读取小工具清单与内置 Python 状态并刷新列表。</summary>
+    /// <summary>读取小工具清单、逐项状态与内置 Python 状态并刷新列表。</summary>
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         if (IsBusy)
@@ -119,6 +199,11 @@ public sealed partial class ToolsViewModel : ObservableObject
             {
                 Items.Clear();
                 StatusText = _strings.Format("Tools.LoadFailedFormat", exception.Message);
+            }
+
+            foreach (var item in Items)
+            {
+                await RefreshStatusAsync(item, cancellationToken);
             }
 
             try
@@ -151,8 +236,12 @@ public sealed partial class ToolsViewModel : ObservableObject
             + "\n\n"
             + _strings.Get("Tools.ConfirmWarning");
 
-    /// <summary>执行指定小工具并写入结果文案。</summary>
-    public async Task ExecuteAsync(ToolItemViewModel item, CancellationToken cancellationToken = default)
+    /// <summary>执行（或预演）指定小工具并写入结果文案；执行后刷新该项状态。</summary>
+    public async Task ExecuteAsync(
+        ToolItemViewModel item,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        bool dryRun = false,
+        CancellationToken cancellationToken = default)
     {
         if (IsBusy)
         {
@@ -160,17 +249,19 @@ public sealed partial class ToolsViewModel : ObservableObject
         }
 
         IsBusy = true;
-        item.ResultText = _strings.Get("Tools.RunningMessage");
+        item.ResultText = _strings.Get(dryRun ? "Tools.PreviewRunningMessage" : "Tools.RunningMessage");
         try
         {
-            var result = await _tools.ExecuteAsync(
-                new ToolExecutionRequest(item.Id, DryRun: false, Confirmed: true),
-                null,
-                cancellationToken);
+            var request = new ToolExecutionRequest(item.Id, DryRun: dryRun, Confirmed: true)
+            {
+                Parameters = parameters
+            };
+            var result = await _tools.ExecuteAsync(request, null, cancellationToken);
             var prefix = result.Succeeded
                 ? _strings.Get("Tools.ResultSuccessPrefix")
                 : _strings.Get("Tools.ResultFailurePrefix");
             item.ResultText = prefix + result.Message;
+            await RefreshStatusAsync(item, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -179,6 +270,18 @@ public sealed partial class ToolsViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    private async Task RefreshStatusAsync(ToolItemViewModel item, CancellationToken cancellationToken)
+    {
+        try
+        {
+            item.ApplyStatus(await _tools.GetStatusAsync(item.Id, cancellationToken));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            item.ApplyStatus(new ToolStatus(ToolStatusKind.Error, exception.Message));
         }
     }
 

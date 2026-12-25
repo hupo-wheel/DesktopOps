@@ -46,6 +46,11 @@ internal sealed class CommandOptions
     /// <returns>值；不存在时为 null。</returns>
     public string? Get(string key) => _values.TryGetValue(key, out var value) ? value : null;
 
+    /// <summary>返回全部选项的只读快照。</summary>
+    /// <returns>选项字典副本。</returns>
+    public IReadOnlyDictionary<string, string> Snapshot()
+        => new Dictionary<string, string>(_values, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>读取必填选项。</summary>
     /// <param name="key">选项名。</param>
     /// <returns>非空值。</returns>
