@@ -49,7 +49,7 @@ groups:
         description: '清理已失去文件关联的“新建”菜单残留模板：仅当扩展名键缺少默认 ProgID 且没有 OpenWithProgids 时，删除该扩展名下的 ShellNew 子键。'
         riskLevel: 'medium'
         requiresConfirmation: true
-        defaultSelected: false
+        defaultSelected: true
         recovery: '已删除的 ShellNew 子键需通过重新安装对应软件或手工重建注册表项恢复；不会删除扩展名键本身。'
         operations:
           - kind: 'shellNewOrphans'

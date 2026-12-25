@@ -120,7 +120,9 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                 long estimated;
                 try
                 {
-                    estimated = MeasureItem(item, nowUtc, cancellationToken);
+                    estimated = await Task.Run(
+                        () => MeasureItem(item, nowUtc, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
                 }
                 catch (CleanupPathException exception)
                 {

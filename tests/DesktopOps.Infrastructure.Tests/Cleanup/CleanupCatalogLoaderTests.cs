@@ -140,7 +140,7 @@ public sealed class CleanupCatalogLoaderTests
         var shellNew = items.Single(item => item.Id == "xy-shellnew-orphans");
         shellNew.RiskLevel.Should().Be("medium");
         shellNew.RequiresConfirmation.Should().BeTrue();
-        shellNew.DefaultSelected.Should().BeFalse();
+        shellNew.DefaultSelected.Should().BeTrue();
         shellNew.Operations.Should().OnlyContain(op => op.Kind == "shellNewOrphans");
         shellNew.Operations.Select(op => op.Hive).Should().BeEquivalentTo(["HKLM", "HKCU"]);
 
@@ -163,7 +163,6 @@ public sealed class CleanupCatalogLoaderTests
         items.Where(item => item.RiskLevel == "high")
             .Should().OnlyContain(item => item.RequiresConfirmation && !item.DefaultSelected);
         items.Where(item => item.RiskLevel is "low" or "medium")
-            .Where(item => item.Id != "xy-shellnew-orphans" && item.Id != "do-prefetch-cache")
             .Should().OnlyContain(item => item.DefaultSelected);
     }
 

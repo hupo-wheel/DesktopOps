@@ -74,7 +74,7 @@ groups:
         description: '清理 %SystemRoot%\Prefetch 下的 *.pf 预读缓存文件；删除后首次启动常用程序与系统组件会稍慢，随后自动重建。'
         riskLevel: 'medium'
         requiresConfirmation: true
-        defaultSelected: false
+        defaultSelected: true
         recovery: 'Prefetch 为可再生的系统预读缓存，删除不会丢失数据，但下次启动程序会稍慢。'
         operations:
           - kind: 'pythonScript'
