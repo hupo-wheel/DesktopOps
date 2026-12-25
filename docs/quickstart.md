@@ -86,7 +86,7 @@
 - **本地文件**：填绝对路径，比如 `D:\images\install.wim`（相对路径和 UNC 不支持）。
 - **局域网共享**：`\\server\share\install.wim`，用当前 Windows 登录身份访问，不保存共享凭据。
 - **HTTP/HTTPS**：填直链，匿名下载，地址里不能带用户名密码。
-- **ED2K / 磁力链接**：直接粘贴。ED2K 服务器清单在 `manifests/ed2k/servers.yaml`；BT 连接数上限与 CPU 核心数挂钩（每核心 4 条，限制在 8–48 条），分段并行最多 8 路。
+- **ED2K / 磁力链接**：直接粘贴。ED2K 优先使用 Aria2 Next（服务器清单来自 `manifests/ed2k/servers.yaml`，可选 Kad 引导 `nodes.dat`）；用 `scripts/fetch-aria2.ps1` 按固定版本与 SHA256 下载到 `assets/aria2`，缺失或启动失败时自动回退内置 ED2K 客户端。磁力链接缺少 Tracker 时会自动追加 `manifests/bt/trackers.yaml` 中的公共 Tracker；BT 连接数上限与 CPU 核心数挂钩（每核心 4 条，限制在 8–48 条），分段并行最多 8 路。
 
 SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后核对，不匹配立即失败。同一条镜像只缓存一份，第二次获取直接命中缓存。下载中断后保留断点，下次续传。
 

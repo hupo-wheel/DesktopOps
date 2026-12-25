@@ -2,20 +2,26 @@ using System.Globalization;
 using DesktopOps.Core.Images;
 using MonoTorrent;
 using MonoTorrent.Client;
+using MonoTorrent.Dht;
 
 namespace DesktopOps.Infrastructure.Images.P2P;
 
 /// <summary>基于 MonoTorrent 的单文件 BitTorrent 下载器（磁力与 .torrent）。</summary>
 public sealed class MonoTorrentImageDownloader : IBitTorrentImageDownloader
 {
+    private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan DhtLostGracePeriod = TimeSpan.FromSeconds(15);
     private readonly HttpClient _httpClient;
+    private readonly string _trackersManifestPath;
 
     /// <summary>创建下载器。</summary>
     /// <param name="httpClient">用于读取 http(s) .torrent 地址的客户端。</param>
-    public MonoTorrentImageDownloader(HttpClient httpClient)
+    /// <param name="trackersManifestPath">公共 Tracker 清单路径（trackers.yaml，可选）。</param>
+    public MonoTorrentImageDownloader(HttpClient httpClient, string trackersManifestPath = "")
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         _httpClient = httpClient;
+        _trackersManifestPath = trackersManifestPath ?? string.Empty;
     }
 
     /// <inheritdoc />
@@ -139,26 +145,32 @@ public sealed class MonoTorrentImageDownloader : IBitTorrentImageDownloader
     {
         if (P2PLinkParser.TryParseMagnet(request.Location, out _))
         {
-            if (!MagnetLink.TryParse(request.Location.Trim(), out var magnet) || magnet is null)
+            var magnetLocation = request.Location.Trim();
+            if (!MagnetLink.TryParse(magnetLocation, out var magnet) || magnet is null)
             {
                 throw new ImageAcquisitionException("磁力链接格式无效。");
+            }
+
+            var trackers = TorrentTrackerList.Load(_trackersManifestPath);
+            if (trackers.Count > 0)
+            {
+                var augmented = TorrentTrackerList.AppendMissing(
+                    magnetLocation,
+                    magnet.AnnounceUrls,
+                    trackers);
+                if (!string.Equals(augmented, magnetLocation, StringComparison.Ordinal)
+                    && MagnetLink.TryParse(augmented, out var augmentedMagnet)
+                    && augmentedMagnet is not null)
+                {
+                    magnetLocation = augmented;
+                    magnet = augmentedMagnet;
+                }
             }
 
             progress?.Report(new ImageTransferProgress("下载", 0, magnet.Size, "正在通过 Tracker 与 DHT 获取种子元数据…"));
             var manager = await engine.AddAsync(magnet, dataDirectory, torrentSettings).ConfigureAwait(false);
             await manager.StartAsync().ConfigureAwait(false);
-            using var metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            metadataTimeout.CancelAfter(TimeSpan.FromSeconds(120));
-            try
-            {
-                await manager.WaitForMetadataAsync(metadataTimeout.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                await SafeStopAsync(manager).ConfigureAwait(false);
-                throw new ImageAcquisitionException("获取种子元数据超时；请检查磁力链接的 Tracker 或稍后重试。");
-            }
-
+            await WaitForMetadataAsync(engine, manager, cancellationToken).ConfigureAwait(false);
             return manager;
         }
 
@@ -210,6 +222,54 @@ public sealed class MonoTorrentImageDownloader : IBitTorrentImageDownloader
         }
 
         return await engine.AddAsync(torrent, dataDirectory, torrentSettings).ConfigureAwait(false);
+    }
+
+    private static async Task WaitForMetadataAsync(
+        ClientEngine engine,
+        TorrentManager manager,
+        CancellationToken cancellationToken)
+    {
+        var deadline = Environment.TickCount64 + (long)MetadataTimeout.TotalMilliseconds;
+        var sawDhtActive = false;
+        var sawPeers = false;
+        var dhtLostSince = 0L;
+        while (!manager.HasMetadata)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (manager.Peers.Available > 0 || manager.OpenConnections > 0)
+            {
+                sawPeers = true;
+            }
+
+            var dhtState = engine.Dht?.State;
+            if (dhtState is DhtState.Initialising or DhtState.Ready)
+            {
+                sawDhtActive = true;
+                dhtLostSince = 0;
+            }
+            else if (dhtState == DhtState.NotReady && sawDhtActive && !sawPeers)
+            {
+                var now = Environment.TickCount64;
+                if (dhtLostSince == 0)
+                {
+                    dhtLostSince = now;
+                }
+                else if (now - dhtLostSince >= (long)DhtLostGracePeriod.TotalMilliseconds)
+                {
+                    await SafeStopAsync(manager).ConfigureAwait(false);
+                    throw new ImageAcquisitionException(
+                        "DHT 引导失败且未发现可用节点；请使用带 Tracker 的磁力链接、改用 .torrent 种子文件或稍后重试。");
+                }
+            }
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                await SafeStopAsync(manager).ConfigureAwait(false);
+                throw new ImageAcquisitionException("获取种子元数据超时；请检查磁力链接的 Tracker 或稍后重试。");
+            }
+
+            await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static async Task SafeStopAsync(TorrentManager manager)

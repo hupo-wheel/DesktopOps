@@ -18,6 +18,8 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
     private const int ChunkSize = 184320;
     private const int MaxChunksPerRequest = 3;
     private const int MaxSourcesPerFile = 256;
+    private static readonly TimeSpan ServerLoginTimeout = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan SourceQueryTimeout = TimeSpan.FromSeconds(10);
     private readonly string _serversManifestPath;
     private readonly byte[] _clientHash = RandomNumberGenerator.GetBytes(16);
 
@@ -119,7 +121,8 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
             if (Volatile.Read(ref completedCount) < chunks.Count)
             {
                 SaveState(statePath, states);
-                throw new ImageAcquisitionException("ED2K 下载未完成：没有可用源或源连接超时；已下载的分片已保留，可重试续传。");
+                throw new ImageAcquisitionException(
+                    "ED2K 下载未完成：服务器未返回可用源，或可用源均连接失败/超时；已下载的分片已保留，可重试续传。");
             }
         }
 
@@ -346,16 +349,22 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
             throw new ImageAcquisitionException("ED2K 服务器清单中没有可用地址。");
         }
 
-        // 并发登录全部服务器并测延迟：优先使用响应快的服务器，其余作为回退保障稳定。
+        // 并发登录服务器：达到目标数量后立即取消其余慢/死服务器，不再等待全部超时。
+        var desired = Math.Clamp(Math.Max(parallelism, 2), 2, 4);
+        using var loginCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var loginTasks = endpoints.Distinct().Select(async endpoint =>
         {
             var probe = Stopwatch.StartNew();
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(6));
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(loginCts.Token);
+                timeout.CancelAfter(ServerLoginTimeout);
                 var session = await Ed2kServerSession.LoginAsync(endpoint, _clientHash, timeout.Token).ConfigureAwait(false);
                 return (Session: session, LatencyMs: probe.ElapsedMilliseconds);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception exception) when (
                 exception is IOException or SocketException or TimeoutException or OperationCanceledException or Ed2kProtocolException)
@@ -363,17 +372,55 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
                 return (Session: (Ed2kServerSession?)null, LatencyMs: long.MaxValue);
             }
         }).ToList();
-        var loggedIn = (await Task.WhenAll(loginTasks).ConfigureAwait(false))
-            .Where(item => item.Session is not null)
+
+        var loggedIn = new List<(Ed2kServerSession Session, long LatencyMs)>();
+        var pending = new List<Task<(Ed2kServerSession? Session, long LatencyMs)>>(loginTasks);
+        try
+        {
+            while (pending.Count > 0 && loggedIn.Count < desired)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var done = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(done);
+                var item = await done.ConfigureAwait(false);
+                if (item.Session is not null)
+                {
+                    loggedIn.Add((item.Session, item.LatencyMs));
+                }
+            }
+
+            if (loggedIn.Count >= desired)
+            {
+                loginCts.Cancel();
+            }
+
+            var rest = await Task.WhenAll(pending).ConfigureAwait(false);
+            foreach (var item in rest)
+            {
+                item.Session?.Dispose();
+            }
+        }
+        catch
+        {
+            foreach (var item in loggedIn)
+            {
+                item.Session.Dispose();
+            }
+
+            throw;
+        }
+
+        if (loggedIn.Count == 0)
+        {
+            throw new ImageAcquisitionException(
+                "无法登录任何 ED2K 服务器（清单中的服务器均不可达或拒绝登录），请检查网络连接或更新 manifests/ed2k/servers.yaml。");
+        }
+
+        loggedIn = loggedIn
             .OrderBy(item => preferFastServers ? item.LatencyMs : 0)
             .ThenBy(item => item.LatencyMs)
             .ToList();
-        if (loggedIn.Count == 0)
-        {
-            return [];
-        }
-
-        var selected = loggedIn.Take(Math.Clamp(Math.Max(parallelism, 2), 2, 4)).ToList();
+        var selected = loggedIn.Take(desired).ToList();
         try
         {
             var askTasks = selected.Select(async item =>
@@ -381,8 +428,13 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(6));
-                    return await item.Session!.AskSourcesAsync(link.FileHashHex, timeout.Token).ConfigureAwait(false);
+                    timeout.CancelAfter(SourceQueryTimeout);
+                    return await item.Session.AskSourcesAsync(link.FileHashHex, link.SizeBytes, timeout.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception exception) when (
                     exception is IOException or SocketException or TimeoutException or OperationCanceledException or Ed2kProtocolException)
@@ -400,9 +452,9 @@ public sealed class Ed2kImageDownloader : IEd2kImageDownloader
         }
         finally
         {
-            foreach (var item in selected)
+            foreach (var item in loggedIn)
             {
-                item.Session?.Dispose();
+                item.Session.Dispose();
             }
         }
     }
@@ -588,13 +640,66 @@ internal sealed class Ed2kProtocolException : Exception
     }
 }
 
+/// <summary>ED2K 旧式标签编码（u8 type + u16 nameLength=1 + u8 nameId + value）。</summary>
+internal static class Ed2kTagWriter
+{
+    internal const byte Name = 0x01;
+    internal const byte Port = 0x0F;
+    internal const byte Version = 0x11;
+    internal const byte ServerFlags = 0x20;
+    internal const byte EmuleVersion = 0xFB;
+    internal const byte MiscOptions2 = 0xFE;
+
+    internal const uint Ed2kVersion = 0x3C;
+    // compatClient=0, major=0, minor=70, update=1：对应 eMule 0.70b。
+    internal const uint EmuleVersionValue = (70u << 10) | (1u << 7);
+    // SRVCAP_NEWTAGS | SRVCAP_UNICODE | SRVCAP_LARGEFILES。
+    internal const uint ServerFlagsValue = 0x0008 | 0x0010 | 0x0100;
+    // 大文件支持 | SourceExchange2 | FileIdentifiers。
+    internal const uint MiscOptions2Value = (1u << 4) | (1u << 10) | (1u << 13);
+
+    internal static void WriteString(List<byte> buffer, byte nameId, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        buffer.Add(0x02);
+        buffer.Add(1);
+        buffer.Add(0);
+        buffer.Add(nameId);
+        buffer.Add((byte)(bytes.Length & 0xFF));
+        buffer.Add((byte)(bytes.Length >> 8));
+        buffer.AddRange(bytes);
+    }
+
+    internal static void WriteUInt32(List<byte> buffer, byte nameId, uint value)
+    {
+        buffer.Add(0x03);
+        buffer.Add(1);
+        buffer.Add(0);
+        buffer.Add(nameId);
+        buffer.Add((byte)(value & 0xFF));
+        buffer.Add((byte)((value >> 8) & 0xFF));
+        buffer.Add((byte)((value >> 16) & 0xFF));
+        buffer.Add((byte)((value >> 24) & 0xFF));
+    }
+
+    internal static void WriteUInt16(List<byte> buffer, byte nameId, ushort value)
+    {
+        buffer.Add(0x08);
+        buffer.Add(1);
+        buffer.Add(0);
+        buffer.Add(nameId);
+        buffer.Add((byte)(value & 0xFF));
+        buffer.Add((byte)((value >> 8) & 0xFF));
+    }
+}
+
 /// <summary>eD2k 服务器登录与源查询会话。</summary>
 internal sealed class Ed2kServerSession : IDisposable
 {
     private readonly TcpClient _client;
     private readonly NetworkStream _stream;
 
-    private Ed2kServerSession(TcpClient client)
+    internal Ed2kServerSession(TcpClient client)
     {
         _client = client;
         _stream = client.GetStream();
@@ -607,7 +712,7 @@ internal sealed class Ed2kServerSession : IDisposable
         {
             await client.ConnectAsync(endpoint.Address, endpoint.Port, cancellationToken).ConfigureAwait(false);
             var session = new Ed2kServerSession(client);
-            await session.SendPacketAsync(0x01, BuildHelloPayload(clientHash), cancellationToken).ConfigureAwait(false);
+            await session.SendPacketAsync(0x01, BuildLoginPayload(clientHash), cancellationToken).ConfigureAwait(false);
             while (true)
             {
                 var packet = await session.ReadPacketAsync(cancellationToken).ConfigureAwait(false);
@@ -624,29 +729,22 @@ internal sealed class Ed2kServerSession : IDisposable
         }
     }
 
-    public async Task<IReadOnlyList<IPEndPoint>> AskSourcesAsync(string fileHashHex, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<IPEndPoint>> AskSourcesAsync(
+        string fileHashHex,
+        long sizeBytes,
+        CancellationToken cancellationToken)
     {
         var hash = Convert.FromHexString(fileHashHex);
-        await SendPacketAsync(0x19, hash, cancellationToken).ConfigureAwait(false);
-        var result = new List<IPEndPoint>();
-        try
+        await SendPacketAsync(0x19, BuildGetSourcesPayload(hash, sizeBytes), cancellationToken).ConfigureAwait(false);
+        while (true)
         {
-            while (true)
+            var packet = await ReadPacketAsync(cancellationToken).ConfigureAwait(false);
+            if (packet.Opcode is 0x42 or 0x44
+                && packet.Payload.Length >= 16
+                && packet.Payload.Span[..16].SequenceEqual(hash))
             {
-                var packet = await ReadPacketAsync(cancellationToken).ConfigureAwait(false);
-                if (packet.Opcode is 0x42 or 0x36 or 0x37)
-                {
-                    result.AddRange(ParseFoundSources(packet.Payload.Span, hash));
-                    if (result.Count > 0)
-                    {
-                        return result;
-                    }
-                }
+                return ParseFoundSources(packet.Payload.Span, hash);
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && result.Count > 0)
-        {
-            return result;
         }
     }
 
@@ -662,11 +760,58 @@ internal sealed class Ed2kServerSession : IDisposable
         _client.Dispose();
     }
 
-    internal static byte[] BuildHelloPayload(byte[] clientHash)
+    internal static byte[] BuildLoginPayload(byte[] clientHash)
     {
-        var payload = new byte[16 + 4 + 2 + 4];
-        clientHash.CopyTo(payload, 0);
+        var tags = new List<byte>();
+        Ed2kTagWriter.WriteString(tags, Ed2kTagWriter.Name, "DesktopOps");
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.Version, Ed2kTagWriter.Ed2kVersion);
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.ServerFlags, Ed2kTagWriter.ServerFlagsValue);
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.EmuleVersion, Ed2kTagWriter.EmuleVersionValue);
+
+        var payload = new byte[16 + 4 + 2 + 4 + tags.Count];
+        clientHash.AsSpan(0, 16).CopyTo(payload);
+        // 客户端 ID 与监听端口未知时为 0；后续阶段只做服务器会话。
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(16, 4), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(20, 2), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(22, 4), 4);
+        tags.CopyTo(payload, 26);
         return payload;
+    }
+
+    internal static byte[] BuildClientHelloPayload(byte[] clientHash)
+    {
+        var tags = new List<byte>();
+        Ed2kTagWriter.WriteString(tags, Ed2kTagWriter.Name, "DesktopOps");
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.Version, Ed2kTagWriter.Ed2kVersion);
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.EmuleVersion, Ed2kTagWriter.EmuleVersionValue);
+        Ed2kTagWriter.WriteUInt32(tags, Ed2kTagWriter.MiscOptions2, Ed2kTagWriter.MiscOptions2Value);
+
+        var payload = new byte[1 + 16 + 4 + 2 + 4 + tags.Count];
+        payload[0] = 0x10;
+        clientHash.AsSpan(0, 16).CopyTo(payload.AsSpan(1));
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(17, 4), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(21, 2), 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(23, 4), 4);
+        tags.CopyTo(payload, 27);
+        return payload;
+    }
+
+    internal static byte[] BuildGetSourcesPayload(byte[] hash, long sizeBytes)
+    {
+        if (sizeBytes > uint.MaxValue)
+        {
+            // 大文件：hash + uint32(0) 标记 + uint64 文件大小，共 28 字节。
+            var large = new byte[16 + 4 + 8];
+            hash.AsSpan(0, 16).CopyTo(large);
+            BinaryPrimitives.WriteUInt32LittleEndian(large.AsSpan(16, 4), 0);
+            BinaryPrimitives.WriteUInt64LittleEndian(large.AsSpan(20, 8), (ulong)Math.Max(0, sizeBytes));
+            return large;
+        }
+
+        var small = new byte[16 + 4];
+        hash.AsSpan(0, 16).CopyTo(small);
+        BinaryPrimitives.WriteUInt32LittleEndian(small.AsSpan(16, 4), (uint)Math.Max(0, sizeBytes));
+        return small;
     }
 
     internal static async Task SendPacketAsync(
@@ -708,7 +853,7 @@ internal sealed class Ed2kServerSession : IDisposable
         return (protocol, payload[0], payload.AsMemory(1));
     }
 
-    private static IReadOnlyList<IPEndPoint> ParseFoundSources(ReadOnlySpan<byte> payload, byte[] expectedHash)
+    internal static IReadOnlyList<IPEndPoint> ParseFoundSources(ReadOnlySpan<byte> payload, byte[] expectedHash)
     {
         if (payload.Length < 17 || !payload[..16].SequenceEqual(expectedHash))
         {
@@ -716,36 +861,37 @@ internal sealed class Ed2kServerSession : IDisposable
         }
 
         var rest = payload[16..];
-        var entries = Array.Empty<byte>();
+        ReadOnlySpan<byte> entries;
         if (rest.Length >= 1 && rest.Length == 1 + rest[0] * 6)
         {
-            entries = rest[1..].ToArray();
+            entries = rest[1..];
         }
         else if (rest.Length >= 2)
         {
             var count16 = BinaryPrimitives.ReadUInt16LittleEndian(rest);
-            if (rest.Length == 2 + count16 * 6)
+            if (rest.Length != 2 + count16 * 6)
             {
-                entries = rest[2..].ToArray();
+                return Array.Empty<IPEndPoint>();
             }
-        }
 
-        if (entries.Length == 0 && rest.Length >= 6)
+            entries = rest[2..];
+        }
+        else
         {
-            entries = rest.ToArray();
+            return Array.Empty<IPEndPoint>();
         }
 
         var result = new List<IPEndPoint>();
         for (var offset = 0; offset + 6 <= entries.Length; offset += 6)
         {
-            var addressBytes = entries.AsSpan(offset, 4).ToArray();
+            var addressBytes = entries.Slice(offset, 4);
             if (addressBytes[0] == 0)
             {
                 continue;
             }
 
             var address = new IPAddress(addressBytes);
-            var port = BinaryPrimitives.ReadUInt16LittleEndian(entries.AsSpan(offset + 4, 2));
+            var port = BinaryPrimitives.ReadUInt16LittleEndian(entries.Slice(offset + 4, 2));
             if (port == 0 || IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any))
             {
                 continue;
@@ -921,15 +1067,40 @@ internal sealed class Ed2kPeerConnection : IDisposable
 
     private async Task HandshakeAsync(byte[] clientHash, CancellationToken cancellationToken)
     {
-        await SendPacketAsync(0x01, Ed2kServerSession.BuildHelloPayload(clientHash), cancellationToken).ConfigureAwait(false);
-        await WaitForOpcodeAsync([0x4C], TimeSpan.FromSeconds(6), cancellationToken).ConfigureAwait(false);
-        await SendPacketAsync(0x58, _hash, cancellationToken).ConfigureAwait(false);
-        await SendPacketAsync(0x4F, _hash, cancellationToken).ConfigureAwait(false);
-        await WaitForOpcodeAsync([0x50, 0x48], TimeSpan.FromSeconds(8), cancellationToken).ConfigureAwait(false);
-        await SendPacketAsync(0x54, _hash, cancellationToken).ConfigureAwait(false);
-        var state = await WaitForOpcodeAsync([0x55, 0x5C, 0x48], TimeSpan.FromSeconds(15), cancellationToken)
+        await SendPacketAsync(0x01, Ed2kServerSession.BuildClientHelloPayload(clientHash), cancellationToken)
             .ConfigureAwait(false);
-        if (state != 0x55)
+        var helloAnswer = await WaitForOpcodeAsync([0x4C, 0x48], TimeSpan.FromSeconds(8), cancellationToken)
+            .ConfigureAwait(false);
+        if (helloAnswer != 0x4C)
+        {
+            throw new Ed2kProtocolException("对端拒绝了连接握手。");
+        }
+
+        await SendPacketAsync(0x58, _hash, cancellationToken).ConfigureAwait(false);
+        var fileNameAnswer = await WaitForOpcodeAsync([0x59, 0x48], TimeSpan.FromSeconds(8), cancellationToken)
+            .ConfigureAwait(false);
+        if (fileNameAnswer != 0x59)
+        {
+            throw new Ed2kProtocolException("对端未响应文件名请求。");
+        }
+
+        await SendPacketAsync(0x4F, _hash, cancellationToken).ConfigureAwait(false);
+        var fileStatus = await WaitForOpcodeAsync([0x50, 0x48], TimeSpan.FromSeconds(10), cancellationToken)
+            .ConfigureAwait(false);
+        if (fileStatus != 0x50)
+        {
+            throw new Ed2kProtocolException("对端未共享该文件。");
+        }
+
+        await SendPacketAsync(0x54, _hash, cancellationToken).ConfigureAwait(false);
+        var uploadState = await WaitForOpcodeAsync([0x55, 0x60, 0x5C, 0x48, 0x49], TimeSpan.FromSeconds(15), cancellationToken)
+            .ConfigureAwait(false);
+        if (uploadState == 0x48 || uploadState == 0x49)
+        {
+            throw new Ed2kProtocolException("对端拒绝了上传请求。");
+        }
+
+        if (uploadState != 0x55)
         {
             throw new Ed2kProtocolException("对端未接受上传请求（排队或未共享）。");
         }

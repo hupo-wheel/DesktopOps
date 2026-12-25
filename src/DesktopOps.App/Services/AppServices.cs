@@ -76,12 +76,23 @@ public sealed class AppServices : IDisposable
             Path.Combine(Paths.RootDirectory, "temp"),
             Logger,
             new WimApiAppxDirectScanner()));
+        var ed2kServersManifest = Path.Combine(AppContext.BaseDirectory, "manifests", "ed2k", "servers.yaml");
+        var aria2Executable = ResolveAria2NextExecutable();
+        var aria2Nodes = Path.Combine(Path.GetDirectoryName(aria2Executable) ?? string.Empty, "nodes.dat");
+        IEd2kImageDownloader ed2kDownloader = new Aria2NextEd2kImageDownloader(
+            new Aria2NextEd2kOptions(
+                aria2Executable,
+                File.Exists(aria2Nodes) ? aria2Nodes : null),
+            ProcessRunner,
+            ed2kServersManifest,
+            Logger,
+            fallback: new Ed2kImageDownloader(ed2kServersManifest));
         ImageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
             _httpClient,
             Logger,
-            new MonoTorrentImageDownloader(_httpClient),
-            new Ed2kImageDownloader(Path.Combine(AppContext.BaseDirectory, "manifests", "ed2k", "servers.yaml")));
+            new MonoTorrentImageDownloader(_httpClient, Path.Combine(AppContext.BaseDirectory, "manifests", "bt", "trackers.yaml")),
+            ed2kDownloader);
         ImageIndexes = new WimImageIndexService(DismService, Logger);
         SelfCheck = new SelfCheckService(new WindowsSelfCheckProbe(), Logger);
         StartupSelfCheck = new StartupSelfCheckViewModel(
@@ -341,6 +352,18 @@ public sealed class AppServices : IDisposable
             DeployPlans,
             Paths.DeployDirectory);
         return review.Generate() ? (true, null) : (false, review.StatusMessage);
+    }
+
+    private string ResolveAria2NextExecutable()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "assets", "aria2", "aria2-next.exe");
+        if (File.Exists(bundled))
+        {
+            return bundled;
+        }
+
+        var installed = Path.Combine(Paths.RootDirectory, "tools", "aria2-next", "aria2-next.exe");
+        return File.Exists(installed) ? installed : bundled;
     }
 
     /// <summary>窗口关闭：未在复制暂存介质时自动清空镜像/探测缓存（已准备的暂存介质不受影响），再释放服务。</summary>

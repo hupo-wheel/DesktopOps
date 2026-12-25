@@ -41,7 +41,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Dism/` | DISM 封装（索引读取、挂载、Apply-Image 等） |
 | `Deployment/` | 部署链执行（宿主机段、WinRE 段、PE 段）、首登脚本构建 |
 | `Pe/` | `pe build`、`pe boot`、`pe-guided` 的执行实现与计划/报告落盘 |
-| `Images/` | 镜像获取（本地/SMB/HTTP 断点续传与去重）、P2P 下载器（ED2K、MonoTorrent） |
+| `Images/` | 镜像获取（本地/SMB/HTTP 断点续传与去重）、P2P 下载器（Aria2 Next ED2K + 内置回退、MonoTorrent） |
 | `Configuration/` | P4-B 在线后配置：脚本生成（Apply/Base/Rollback）、计划工厂、报告构建 |
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |

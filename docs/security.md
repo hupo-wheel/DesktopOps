@@ -166,7 +166,7 @@ Windows 应答文件规范要求账户密码以节点形式写进 `unattend.xml`
 | 场景 | 会不会联网 | 说明 |
 |---|---|---|
 | 镜像获取（HTTP/HTTPS） | 会 | 用户主动填地址；匿名下载，URL 里不允许带用户名密码 |
-| 镜像获取（ED2K/BT） | 会 | 走用户粘贴的链接与 `manifests/ed2k/servers.yaml` 里的服务器 |
+| 镜像获取（ED2K/BT） | 会 | 走用户粘贴的链接与 `manifests/ed2k/servers.yaml` 里的服务器；Aria2 Next 仅监听本机回环随机端口，RPC 密钥写入临时配置且不进入日志 |
 | 软件安装下载与状态检测 | 会 | 按 `manifests/software/catalog.yaml` 的官方/开源来源或 GitHub 镜像下载；状态检测会联网查询 GitHub Release / winget 最新版本（只读查询，内存缓存 20 分钟） |
 | 驱动更新比对/抓取 | 会 | 按 `manifests/drivers/vendor-sources.yaml` 允许的官方更新源（当前为 Microsoft Update Catalog）与 Windows Update 查询、下载驱动包；真实下载需显式放行并校验 SHA-256 |
 | 小工具官方下载 | 会 | 仅对清单内的 `download-install` 条目按官方地址与 SHA256 下载（UltraUXThemePatcher 4.6.1、MacType 官方安装包） |

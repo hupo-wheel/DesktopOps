@@ -80,6 +80,12 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
 
+    <!-- BitTorrent 公共 Tracker 清单（磁力链接缺少 tr= 或 DHT 引导失败时补全）。 -->
+    <Content Include="..\..\manifests\bt\**\*.yaml"
+             Link="manifests\bt\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
     <!-- 软件安装目录清单：全部软件、阶段顺序、来源与线路策略均由清单驱动。 -->
     <Content Include="..\..\manifests\software\**\*.yaml"
              Link="manifests\software\%(RecursiveDir)%(Filename)%(Extension)"
@@ -92,6 +98,12 @@
     <!-- 内置 Python 运行时：官方 embeddable 包首次使用时解压到 ProgramData，再经 IProcessRunner 子进程调用。 -->
     <Content Include="..\..\assets\python\**\*"
              Link="assets\python\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <!-- Aria2 Next（原生 ED2K/Kad 下载引擎，由 scripts/fetch-aria2.ps1 按清单下载并校验；缺失时回退内置客户端）。 -->
+    <Content Include="..\..\assets\aria2\**\*"
+             Condition="Exists('..\..\assets\aria2')"
+             Link="assets\aria2\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\templates\diskpart\**\*.tpl"

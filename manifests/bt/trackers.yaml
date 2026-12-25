@@ -1,0 +1,14 @@
+schemaVersion: 1
+kind: bt.trackers
+
+# BitTorrent 公共 Tracker 清单。磁力链接缺少 tr= 参数或 DHT 引导失败时，会把这些 Tracker 追加到磁力链接中。
+# 仅支持 http / https / udp 协议；可按需增删。
+trackers:
+  - http://tracker.opentrackr.org:1337/announce
+  - https://tracker.opentrackr.org:443/announce
+  - udp://tracker.opentrackr.org:1337/announce
+  - udp://tracker.torrent.eu.org:451/announce
+  - udp://open.demonii.com:1337/announce
+  - udp://exodus.desync.com:6969/announce
+  - http://tracker.openbittorrent.com:80/announce
+  - udp://tracker.openbittorrent.com:6969/announce
