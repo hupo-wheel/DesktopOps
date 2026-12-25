@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/` | 免疫占位、OEM 信息、软件目录与安装、清理占位实现 |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务 |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
@@ -56,7 +56,7 @@ DesktopOps 就像一个分工明确的小队：
 
 ### `src/DesktopOps.Cli/Commands`
 
-每个文件对应一个命令族：`RemoteCommands`、`ImageCommands`、`DeployCommands`、`StageCommands`、`PeCommands`、`PeGuidedCommands`、`OptimizeCommands`、`DriversCommands`、`DebloatCommands`、`P4BConfigureCommands`；`CommandOptions` 负责参数解析，`CliRuntime` 负责运行时装配。参数以 [cli-reference.md](cli-reference.md) 为准。
+每个文件对应一个命令族：`RemoteCommands`、`ImageCommands`、`DeployCommands`、`StageCommands`、`PeCommands`、`PeGuidedCommands`、`OptimizeCommands`、`CleanupCommands`、`DriversCommands`、`DebloatCommands`、`P4BConfigureCommands`；`CommandOptions` 负责参数解析，`CliRuntime` 负责运行时装配。参数以 [cli-reference.md](cli-reference.md) 为准。
 
 ### `src/DesktopOps.App`
 
@@ -131,7 +131,6 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 |---|---|
 | `DesktopOps.Agent` | 骨架：只输出版本与阶段提示，尚未承担 WinPE/首登执行 |
 | `DesktopOps.Plugins` | 占位工程，无实际源码/加载逻辑 |
-| 界面「系统清理」 | 接口与占位实现，不执行真实清理 |
 | MSIX 打包 | 当前仓库无 MSIX 工程；发布为解包自包含 |
 
 ## 7. 测试布局

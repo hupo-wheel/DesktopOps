@@ -1,0 +1,677 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using DesktopOps.Core.Cleanup;
+using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Processes;
+using Microsoft.Win32;
+
+namespace DesktopOps.Infrastructure.Cleanup;
+
+/// <summary>
+/// 清单驱动的系统垃圾清理服务：扫描严格只读；执行默认 dry-run，需二次确认项必须显式确认；
+/// 逐项隔离失败、占用中的文件跳过、全程结构化日志与进度回调。
+/// </summary>
+public sealed partial class SystemCleanupService : ISystemCleanupService
+{
+    private readonly Func<IReadOnlyList<CleanupCatalog>> _catalogFactory;
+    private readonly IProcessRunner _processRunner;
+    private readonly IStructuredLogger _logger;
+    private readonly string _systemDirectory;
+    private readonly Func<Version> _osVersion;
+    private IReadOnlyList<CleanupCatalog>? _catalogs;
+    private string? _loadError;
+
+    /// <summary>使用已加载的清单创建服务。</summary>
+    /// <param name="catalogs">已校验的清理清单。</param>
+    /// <param name="processRunner">外部进程执行器。</param>
+    /// <param name="logger">结构化日志器。</param>
+    /// <param name="systemDirectory">System32 目录（默认当前系统 System32）。</param>
+    /// <param name="osVersionProvider">当前系统版本提供器（默认 Environment.OSVersion）。</param>
+    public SystemCleanupService(
+        IReadOnlyList<CleanupCatalog> catalogs,
+        IProcessRunner processRunner,
+        IStructuredLogger logger,
+        string? systemDirectory = null,
+        Func<Version>? osVersionProvider = null)
+        : this(() => catalogs, processRunner, logger, systemDirectory, osVersionProvider)
+    {
+    }
+
+    /// <summary>使用惰性清单工厂创建服务；清单加载失败时 Scan 返回 Available=false 而不抛出。</summary>
+    /// <param name="catalogFactory">清单工厂。</param>
+    /// <param name="processRunner">外部进程执行器。</param>
+    /// <param name="logger">结构化日志器。</param>
+    /// <param name="systemDirectory">System32 目录（默认当前系统 System32）。</param>
+    /// <param name="osVersionProvider">当前系统版本提供器。</param>
+    public SystemCleanupService(
+        Func<IReadOnlyList<CleanupCatalog>> catalogFactory,
+        IProcessRunner processRunner,
+        IStructuredLogger logger,
+        string? systemDirectory = null,
+        Func<Version>? osVersionProvider = null)
+    {
+        _catalogFactory = catalogFactory ?? throw new ArgumentNullException(nameof(catalogFactory));
+        _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _systemDirectory = systemDirectory ?? Environment.SystemDirectory;
+        _osVersion = osVersionProvider ?? (() => Environment.OSVersion.Version);
+    }
+
+    /// <summary>从清单目录加载并创建服务。</summary>
+    /// <param name="manifestsDirectory">manifests/cleanup 目录。</param>
+    /// <param name="processRunner">外部进程执行器。</param>
+    /// <param name="logger">结构化日志器。</param>
+    /// <param name="systemDirectory">System32 目录（默认当前系统 System32）。</param>
+    /// <param name="osVersionProvider">当前系统版本提供器。</param>
+    /// <returns>清理服务。</returns>
+    public static SystemCleanupService LoadFromDirectory(
+        string manifestsDirectory,
+        IProcessRunner processRunner,
+        IStructuredLogger logger,
+        string? systemDirectory = null,
+        Func<Version>? osVersionProvider = null)
+        => new(
+            () => CleanupCatalogLoader.LoadDirectory(manifestsDirectory),
+            processRunner,
+            logger,
+            systemDirectory,
+            osVersionProvider);
+
+    /// <inheritdoc />
+    public async Task<CleanupScanResult> ScanAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var catalogs = EnsureCatalogs();
+        if (catalogs is null)
+        {
+            return new CleanupScanResult(false, "清理清单加载失败：" + _loadError, Array.Empty<CleanupCategoryItem>());
+        }
+
+        var items = new List<CleanupCategoryItem>();
+        var nowUtc = DateTime.UtcNow;
+        foreach (var group in catalogs.SelectMany(catalog => catalog.Groups))
+        {
+            foreach (var item in group.Items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!EvaluateCondition(item.Condition))
+                {
+                    continue;
+                }
+
+                long estimated;
+                try
+                {
+                    estimated = MeasureItem(item, nowUtc, cancellationToken);
+                }
+                catch (CleanupPathException exception)
+                {
+                    await LogAsync(LogLevel.Warning, "cleanup.scan.path-rejected", item.Id, new Dictionary<string, object?>
+                    {
+                        ["categoryId"] = item.Id,
+                        ["error"] = exception.Message
+                    }).ConfigureAwait(false);
+                    estimated = 0;
+                }
+
+                items.Add(new CleanupCategoryItem(
+                    item.Id!,
+                    item.Name!,
+                    item.Description!,
+                    ParseRiskLevel(item.RiskLevel!),
+                    item.RequiresConfirmation,
+                    estimated,
+                    group.Id!,
+                    group.Name!,
+                    item.DefaultSelected,
+                    item.Recovery));
+            }
+        }
+
+        var totalBytes = items.Sum(item => item.EstimatedBytes);
+        var message = string.Create(
+            CultureInfo.CurrentCulture,
+            $"扫描完成：共 {items.Count} 项，预计可释放 {CleanupFormat.Bytes(totalBytes)}。");
+        await LogAsync(LogLevel.Information, "cleanup.scanned", null, new Dictionary<string, object?>
+        {
+            ["itemCount"] = items.Count,
+            ["estimatedBytes"] = totalBytes
+        }).ConfigureAwait(false);
+        return new CleanupScanResult(true, message, items);
+    }
+
+    /// <inheritdoc />
+    public async Task<CleanupExecutionResult> ExecuteAsync(
+        CleanupRequest request,
+        IProgress<double>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+        var catalogs = EnsureCatalogs();
+        if (catalogs is null)
+        {
+            return new CleanupExecutionResult(false, request.DryRun, "清理清单加载失败：" + _loadError, Array.Empty<CleanupItemResult>());
+        }
+
+        var allItems = catalogs.SelectMany(catalog => catalog.Groups).SelectMany(group => group.Items).ToList();
+        var byId = allItems.ToDictionary(item => item.Id!, StringComparer.Ordinal);
+        var requested = (request.CategoryIds ?? [])
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (requested.Count == 0)
+        {
+            return new CleanupExecutionResult(false, request.DryRun, "未选择任何清理项。", Array.Empty<CleanupItemResult>());
+        }
+
+        var unknown = requested.Where(id => !byId.ContainsKey(id)).ToList();
+        if (unknown.Count > 0)
+        {
+            return new CleanupExecutionResult(
+                false,
+                request.DryRun,
+                "未知清理项：" + string.Join("、", unknown),
+                Array.Empty<CleanupItemResult>());
+        }
+
+        var selected = allItems.Where(item => requested.Contains(item.Id!, StringComparer.Ordinal)).ToList();
+        if (!request.DryRun)
+        {
+            var confirmed = request.ConfirmedCategoryIds?.ToHashSet(StringComparer.Ordinal) ?? [];
+            var unconfirmed = selected
+                .Where(item => item.RequiresConfirmation && !confirmed.Contains(item.Id!))
+                .Select(item => item.Id!)
+                .ToList();
+            if (unconfirmed.Count > 0)
+            {
+                return new CleanupExecutionResult(
+                    false,
+                    false,
+                    "以下清理项需要显式确认后才能执行：" + string.Join("、", unconfirmed),
+                    Array.Empty<CleanupItemResult>());
+            }
+        }
+
+        var results = new List<CleanupItemResult>();
+        var total = selected.Count;
+        try
+        {
+            for (var index = 0; index < selected.Count; index++)
+            {
+                var item = selected[index];
+                cancellationToken.ThrowIfCancellationRequested();
+                var itemIndex = index;
+                void ItemProgress(int done, int count)
+                {
+                    if (count > 0)
+                    {
+                        progress?.Report(Math.Min(1d, (itemIndex + (double)done / count) / total));
+                    }
+                }
+
+                var result = request.DryRun
+                    ? await Task.Run(() => BuildDryRunResult(item, ItemProgress, cancellationToken), cancellationToken).ConfigureAwait(false)
+                    : await Task.Run(
+                        () => ExecuteItem(item, DateTime.UtcNow, ItemProgress, cancellationToken),
+                        cancellationToken).ConfigureAwait(false);
+                results.Add(result);
+                progress?.Report((double)(index + 1) / total);
+                await LogAsync(
+                    result.Succeeded ? LogLevel.Information : LogLevel.Warning,
+                    "cleanup.item.executed",
+                    item.Id,
+                    new Dictionary<string, object?>
+                    {
+                        ["categoryId"] = item.Id,
+                        ["dryRun"] = request.DryRun,
+                        ["succeeded"] = result.Succeeded,
+                        ["freedBytes"] = result.FreedBytes,
+                        ["message"] = result.Message
+                    }).ConfigureAwait(false);
+            }
+
+            var succeededCount = results.Count(result => result.Succeeded);
+            var freed = results.Sum(result => result.FreedBytes);
+            var message = request.DryRun
+                ? string.Create(
+                    CultureInfo.CurrentCulture,
+                    $"预演完成：共 {results.Count} 项，预计可释放 {CleanupFormat.Bytes(freed)}（未执行任何删除）。")
+                : string.Create(
+                    CultureInfo.CurrentCulture,
+                    $"清理完成：{succeededCount} 项成功，{results.Count - succeededCount} 项失败，共释放 {CleanupFormat.Bytes(freed)}。");
+            progress?.Report(1d);
+            return new CleanupExecutionResult(succeededCount == results.Count, request.DryRun, message, results);
+        }
+        catch (OperationCanceledException)
+        {
+            foreach (var item in selected.Skip(results.Count))
+            {
+                results.Add(new CleanupItemResult(item.Id!, false, "已取消，未处理。"));
+            }
+
+            return new CleanupExecutionResult(false, request.DryRun, "清理已取消。", results);
+        }
+    }
+
+    /// <summary>解析 vssadmin list shadows 输出中的卷影副本（非集合）数量。</summary>
+    /// <param name="output">命令输出文本。</param>
+    /// <returns>卷影副本数量。</returns>
+    internal static int ParseShadowCopyCount(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return 0;
+        }
+
+        var count = 0;
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (!ShadowCopyIdRegex().IsMatch(line))
+            {
+                continue;
+            }
+
+            if (line.Contains("set", StringComparison.OrdinalIgnoreCase)
+                || line.Contains('集')
+                || line.Contains("Provider", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            count++;
+        }
+
+        return count;
+    }
+
+    private IReadOnlyList<CleanupCatalog>? EnsureCatalogs()
+    {
+        if (_catalogs is not null)
+        {
+            return _catalogs;
+        }
+
+        if (_loadError is not null)
+        {
+            return null;
+        }
+
+        try
+        {
+            _catalogs = _catalogFactory();
+        }
+        catch (Exception exception) when (
+            exception is CleanupCatalogException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _loadError = exception.Message;
+        }
+
+        return _catalogs;
+    }
+
+    private static CleanupItemResult BuildDryRunResult(CleanupItem item, Action<int, int> itemProgress, CancellationToken cancellationToken)
+    {
+        var estimated = MeasureItem(item, DateTime.UtcNow, cancellationToken);
+        itemProgress(1, 1);
+        return new CleanupItemResult(
+            item.Id!,
+            true,
+            string.Create(
+                CultureInfo.CurrentCulture,
+                $"预演：预计可释放 {CleanupFormat.Bytes(estimated)}，未执行任何删除。"),
+            estimated);
+    }
+
+    private static long MeasureItem(CleanupItem item, DateTime nowUtc, CancellationToken cancellationToken)
+    {
+        long bytes = 0;
+        foreach (var operation in item.Operations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            switch (operation.Kind)
+            {
+                case "folderContents":
+                    bytes += CleanupFileEngine.MeasureFolderContents(operation.Path!, ToFolderRules(operation), nowUtc).Bytes;
+                    break;
+                case "file":
+                    bytes += CleanupFileEngine.MeasureFiles(operation.Path!, ToFileRules(operation), nowUtc).Bytes;
+                    break;
+                case "recycleBin":
+                    bytes += CleanupFileEngine.MeasureRecycleBin(CleanupFileEngine.FindRecycleBinRoots(), nowUtc).Bytes;
+                    break;
+                case "shellNewOrphans":
+                case "restorePointsKeepLatest":
+                case "command":
+                    break;
+            }
+        }
+
+        return bytes;
+    }
+
+    private CleanupItemResult ExecuteItem(
+        CleanupItem item,
+        DateTime nowUtc,
+        Action<int, int> itemProgress,
+        CancellationToken cancellationToken)
+    {
+        long freed = 0;
+        var failed = false;
+        var messages = new List<string>();
+        foreach (var operation in item.Operations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            switch (operation.Kind)
+            {
+                case "folderContents":
+                {
+                    var outcome = CleanupFileEngine.DeleteFolderContents(
+                        operation.Path!,
+                        ToFolderRules(operation),
+                        nowUtc,
+                        itemProgress,
+                        cancellationToken);
+                    freed += outcome.FreedBytes;
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                        messages.Add($"{operation.Path}：{(string.IsNullOrEmpty(outcome.Error) ? "清理失败" : outcome.Error)}");
+                    }
+                    else
+                    {
+                        messages.Add($"{operation.Path}：删除 {outcome.DeletedFiles} 个文件，释放 {CleanupFormat.Bytes(outcome.FreedBytes)}"
+                            + FormatSkipped(outcome.SkippedFiles));
+                    }
+
+                    break;
+                }
+
+                case "file":
+                {
+                    var outcome = CleanupFileEngine.DeleteFiles(
+                        operation.Path!,
+                        ToFileRules(operation),
+                        nowUtc,
+                        itemProgress,
+                        cancellationToken);
+                    freed += outcome.FreedBytes;
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                        messages.Add($"{operation.Path}：{(string.IsNullOrEmpty(outcome.Error) ? "清理失败" : outcome.Error)}");
+                    }
+                    else
+                    {
+                        messages.Add($"{operation.Path}：删除 {outcome.DeletedFiles} 个文件，释放 {CleanupFormat.Bytes(outcome.FreedBytes)}"
+                            + FormatSkipped(outcome.SkippedFiles));
+                    }
+
+                    break;
+                }
+
+                case "recycleBin":
+                {
+                    var outcome = CleanupFileEngine.DeleteRecycleBin(
+                        CleanupFileEngine.FindRecycleBinRoots(),
+                        nowUtc,
+                        itemProgress,
+                        cancellationToken);
+                    freed += outcome.FreedBytes;
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                        messages.Add("回收站：" + (string.IsNullOrEmpty(outcome.Error) ? "清理失败" : outcome.Error));
+                    }
+                    else
+                    {
+                        messages.Add($"回收站：删除 {outcome.DeletedFiles} 个文件，释放 {CleanupFormat.Bytes(outcome.FreedBytes)}"
+                            + FormatSkipped(outcome.SkippedFiles));
+                    }
+
+                    break;
+                }
+
+                case "shellNewOrphans":
+                {
+                    var hive = ParseHive(operation.Hive!);
+                    var rootKey = operation.RootKey ?? "Software\\Classes";
+                    var outcome = CleanupRegistryEngine.DeleteShellNewOrphans(hive, rootKey, cancellationToken);
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                        messages.Add($"{operation.Hive}: {(string.IsNullOrEmpty(outcome.Error) ? "注册表清理失败" : outcome.Error)}");
+                    }
+                    else
+                    {
+                        messages.Add($"{operation.Hive}: 清理 {outcome.DeletedCount} 个 ShellNew 残留项");
+                    }
+
+                    break;
+                }
+
+                case "restorePointsKeepLatest":
+                {
+                    var outcome = DeleteOldRestorePoints(cancellationToken);
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                    }
+
+                    messages.Add(outcome.Message);
+                    break;
+                }
+
+                case "command":
+                {
+                    var outcome = RunCommand(operation, cancellationToken);
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                    }
+
+                    messages.Add(outcome.Message);
+                    break;
+                }
+            }
+        }
+
+        return new CleanupItemResult(
+            item.Id!,
+            !failed,
+            messages.Count == 0 ? "该清理项没有可执行的操作。" : string.Join("；", messages),
+            freed);
+    }
+
+    private (bool Succeeded, string Message) RunCommand(CleanupOperation operation, CancellationToken cancellationToken)
+    {
+        var timeoutMinutes = operation.TimeoutMinutes > 0 ? operation.TimeoutMinutes : 30;
+        var result = RunProcess(operation.FileName!, operation.Args ?? [], timeoutMinutes, cancellationToken);
+        var okCodes = operation.OkExitCodes is { Count: > 0 } ? operation.OkExitCodes : [0];
+        if (result.TimedOut)
+        {
+            return (false, $"{operation.FileName} 执行超时（{timeoutMinutes} 分钟）。");
+        }
+
+        if (okCodes.Contains(result.ExitCode))
+        {
+            return (true, $"{operation.FileName} 执行完成（退出码 {result.ExitCode}）。");
+        }
+
+        return (false, $"{operation.FileName} 执行失败（退出码 {result.ExitCode}）：{Snippet(result.StandardError, result.StandardOutput)}");
+    }
+
+    private (bool Succeeded, string Message) DeleteOldRestorePoints(CancellationToken cancellationToken)
+    {
+        var drive = GetSystemDriveSpec();
+        var listResult = RunProcess("vssadmin", ["list", "shadows", $"/for={drive}"], 2, cancellationToken);
+        if (!listResult.Succeeded)
+        {
+            return (false, $"读取系统还原点失败（退出码 {listResult.ExitCode}）：{Snippet(listResult.StandardError, listResult.StandardOutput)}");
+        }
+
+        var count = ParseShadowCopyCount(listResult.StandardOutput);
+        if (count <= 1)
+        {
+            return (true, $"当前系统盘还原点 {count} 个，无需清理（保留最新 1 个）。");
+        }
+
+        var toDelete = count - 1;
+        for (var index = 0; index < toDelete; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var deleteResult = RunProcess(
+                "vssadmin",
+                ["delete", "shadows", $"/for={drive}", "/oldest", "/quiet"],
+                15,
+                cancellationToken);
+            if (!deleteResult.Succeeded)
+            {
+                return (false, $"删除旧还原点失败（已删除 {index}/{toDelete}，退出码 {deleteResult.ExitCode}）：{Snippet(deleteResult.StandardError, deleteResult.StandardOutput)}");
+            }
+        }
+
+        return (true, $"已删除 {toDelete} 个较旧的系统还原点，保留最新 1 个。");
+    }
+
+    private ProcessResult RunProcess(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        int timeoutMinutes,
+        CancellationToken cancellationToken)
+    {
+        var request = new ProcessRequest
+        {
+            FileName = Path.Combine(_systemDirectory, fileName + ".exe"),
+            Arguments = arguments,
+            Timeout = TimeSpan.FromMinutes(timeoutMinutes)
+        };
+        return _processRunner.RunAsync(request, cancellationToken).GetAwaiter().GetResult();
+    }
+
+    private string GetSystemDriveSpec()
+    {
+        var root = Path.GetPathRoot(_systemDirectory);
+        return string.IsNullOrEmpty(root) ? "C:" : root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private bool EvaluateCondition(CleanupCondition? condition)
+    {
+        if (condition is null)
+        {
+            return true;
+        }
+
+        return condition.Kind switch
+        {
+            "os" => CompareOsVersion(condition),
+            "file" => !string.IsNullOrWhiteSpace(condition.Path) && File.Exists(CleanupPathGuard.Expand(condition.Path)),
+            "and" => condition.Children.All(EvaluateCondition),
+            "or" => condition.Children.Any(EvaluateCondition),
+            "not" => condition.Children.Count == 0 || !EvaluateCondition(condition.Children[0]),
+            _ => false
+        };
+    }
+
+    private bool CompareOsVersion(CleanupCondition condition)
+    {
+        if (string.IsNullOrWhiteSpace(condition.Version))
+        {
+            return false;
+        }
+
+        var actual = _osVersion();
+        int[] actualParts = [actual.Major, actual.Minor, actual.Build, actual.Revision];
+        var parts = condition.Version.Split('.');
+        var compare = 0;
+        for (var index = 0; index < parts.Length && index < actualParts.Length; index++)
+        {
+            var expected = int.Parse(parts[index], CultureInfo.InvariantCulture);
+            if (actualParts[index] < expected)
+            {
+                compare = -1;
+                break;
+            }
+
+            if (actualParts[index] > expected)
+            {
+                compare = 1;
+                break;
+            }
+        }
+
+        return condition.Op switch
+        {
+            null or "" or "=" => compare == 0,
+            "<" => compare < 0,
+            "<=" => compare <= 0,
+            ">" => compare > 0,
+            ">=" => compare >= 0,
+            "<>" => compare != 0,
+            _ => false
+        };
+    }
+
+    private static CleanupFolderRules ToFolderRules(CleanupOperation operation)
+        => new(
+            operation.Include is { Count: > 0 } ? operation.Include : ["*"],
+            operation.Exclude ?? [],
+            operation.Recurse,
+            operation.MinAgeHours);
+
+    private static CleanupFolderRules ToFileRules(CleanupOperation operation)
+        => new([], operation.Exclude ?? [], Recurse: false, operation.MinAgeHours);
+
+    private static CleanupRiskLevel ParseRiskLevel(string riskLevel) => riskLevel switch
+    {
+        "low" => CleanupRiskLevel.Low,
+        "medium" => CleanupRiskLevel.Medium,
+        _ => CleanupRiskLevel.High
+    };
+
+    private static RegistryHive ParseHive(string hive)
+        => string.Equals(hive, "HKCU", StringComparison.Ordinal) ? RegistryHive.CurrentUser : RegistryHive.LocalMachine;
+
+    private static string FormatSkipped(int skipped)
+        => skipped > 0 ? $"，跳过 {skipped} 个占用或失败文件" : string.Empty;
+
+    private static string Snippet(string standardError, string standardOutput)
+    {
+        var text = string.IsNullOrWhiteSpace(standardError) ? standardOutput : standardError;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return "无输出。";
+        }
+
+        var singleLine = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return singleLine.Length <= 200 ? singleLine : singleLine[..200] + "…";
+    }
+
+    private Task LogAsync(LogLevel level, string message, string? stepId, IReadOnlyDictionary<string, object?> properties)
+        => _logger.LogAsync(LogEntry.Create(level, message, stepId, properties), CancellationToken.None);
+
+    [GeneratedRegex(@"\bID\s*[:：]\s*\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}\s*$")]
+    private static partial Regex ShadowCopyIdRegex();
+}
+
+/// <summary>清理模块的字节格式化。</summary>
+internal static class CleanupFormat
+{
+    /// <summary>把字节数格式化为 GB/MB/KB/B。</summary>
+    /// <param name="bytes">字节数。</param>
+    /// <returns>显示文本。</returns>
+    public static string Bytes(long bytes)
+    {
+        const double Gib = 1024d * 1024d * 1024d;
+        const double Mib = 1024d * 1024d;
+        const double Kib = 1024d;
+        return bytes >= Gib
+            ? string.Create(CultureInfo.CurrentCulture, $"{bytes / Gib:F2} GB")
+            : bytes >= Mib
+                ? string.Create(CultureInfo.CurrentCulture, $"{bytes / Mib:F1} MB")
+                : bytes >= Kib
+                    ? string.Create(CultureInfo.CurrentCulture, $"{bytes / Kib:F0} KB")
+                    : string.Create(CultureInfo.CurrentCulture, $"{bytes} B");
+    }
+}

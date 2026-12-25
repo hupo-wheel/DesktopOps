@@ -16,6 +16,7 @@ manifests/
     assets/onBootFinished.cmd
     firpe.yaml
   optimize/                 Dism++ 等来源的系统优化目录（含 gpo/ 等价表、overrides/ 覆盖与冲突规则）
+  cleanup/                  垃圾清理目录（Dism++ 空间回收、小鱼儿yr 清理项，kind: cleanup.catalog）
   software/catalog.yaml     界面「软件安装」的分阶段软件目录
   drivers/                  驱动备份排除、WU 驱动过滤、存储控制器、虚拟化等规则
   debloat/                  AppX 去留名单、首登优化与 Defender 策略
@@ -136,7 +137,23 @@ metadata:
 | `appx-selection.yaml` | `debloat.appx` | `protected[]`（保留名单，如商店、winget、Edge、照片、计算器、记事本、截图、画图、终端）、`packages[].{name, displayName, remove, group}`；框架包/资源包/依赖由引擎保护 |
 | `optimizations.yaml` | `debloat.optimizations` | `defenderPolicy{enabled, mode: policy-disable, secHealthUi, tamperProtection{policies 等}, order}` + 注册表/服务/计划任务项；**不删文件**，只写策略并读回验证；重启后生效 |
 
-### 5.4 其余
+### 5.4 `cleanup/`（垃圾清理清单，kind: `cleanup.catalog`）
+
+由界面「系统清理」与 `cleanup scan/run` 消费；加载器 fail-closed：路径不安全、命令不在白名单、高风险未要求确认、未知操作类型都会使整份清单加载失败。
+
+- 通用字段：`metadata.{id, displayName, description, attribution}`、`groups[].{id, name, items[]}`。
+- 条目：`id`（跨清单唯一）、`name`、`description`、`riskLevel: low|medium|high`、`requiresConfirmation`、`defaultSelected`、`recovery`（恢复说明）、可选 `condition`（`os` / `file` / `and` / `or` / `not`）、`operations[]`。
+- 约束：`high` 必须 `requiresConfirmation: true` 且 `defaultSelected: false`；`folderContents` 路径禁止通配符与 `..`，`%SystemRoot%`、磁盘根、用户目录等受保护路径与其祖先目录由路径守卫拒绝。
+- 操作类型：
+  - `folderContents`：`path`（支持 `%变量%`）、`include[]`（默认 `*`）、`exclude[]`、`recurse`（默认 `true`）、`minAgeHours`；删除目录内容并保留目录本身，跳过重解析点与占用文件。
+  - `file`：`path`（仅末段可含通配符）、`exclude[]`、`minAgeHours`；删除匹配文件。
+  - `recycleBin`：清空所有固定磁盘 `$Recycle.Bin` 内容，保留回收站与 SID 目录。
+  - `command`：`fileName` 必须在白名单（`dism`、`wevtutil`、`vssadmin`，固定解析到 System32）、`args[]`、`okExitCodes[]`、`timeoutMinutes`（1..240），经 `IProcessRunner` 执行。
+  - `shellNewOrphans`：`hive`（`HKLM` / `HKCU`）、`rootKey`（默认 `Software\Classes`）；仅删除缺少默认 ProgID 且无 `OpenWithProgids` 的扩展名键下的 `ShellNew` 子键。
+  - `restorePointsKeepLatest`：通过 `vssadmin list shadows` 计数，用 `/oldest` 逐个删除系统盘较旧还原点，保留最新 1 个。
+- 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留）。
+
+### 5.5 其余
 
 | 文件 | 说明 |
 |---|---|

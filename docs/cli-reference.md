@@ -198,6 +198,22 @@ optimize audit [--root <manifests/optimize>]
 
 ---
 
+## 6.1 `cleanup` —— 垃圾清理
+
+```text
+cleanup scan [--catalog <dir>]
+cleanup run  --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]
+```
+
+| 子命令 | 做什么 |
+|---|---|
+| `scan` | 只读扫描 `manifests/cleanup/` 清单中的可清理项与预计空间（不删除任何文件） |
+| `run` | 默认 dry-run 只报告预计释放量；加 `--apply` 才真实执行，需二次确认的项（如回收站、WinSxS、系统还原点、右键新建残留）必须同时列入 `--confirm` |
+
+示例：`cleanup scan`；`cleanup run --categories dp-temp-user,xy-recent-items`；`cleanup run --categories dp-temp-user,xy-recycle-bin --apply --confirm xy-recycle-bin`。清单字段见 [manifests-schema.md](manifests-schema.md) 5.4。
+
+---
+
 ## 7. `drivers` —— 驱动迁移
 
 ```text

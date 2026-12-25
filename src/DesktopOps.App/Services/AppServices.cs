@@ -119,7 +119,10 @@ public sealed class AppServices : IDisposable
             Paths.SoftwareToolsDirectory,
             Logger,
             Paths.InboxDirectory);
-        SystemCleanup = new UnconfiguredSystemCleanupService();
+        SystemCleanup = SystemCleanupService.LoadFromDirectory(
+            Path.Combine(manifestDirectory, "cleanup"),
+            ProcessRunner,
+            Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
         Wizard = new WizardSession();
@@ -228,7 +231,7 @@ public sealed class AppServices : IDisposable
     /// <summary>软件安装服务；不内置安装包，均为下载后安装。</summary>
     public ISoftwareInstallService SoftwareInstall { get; }
 
-    /// <summary>预留的系统清理服务；未接入时不执行任何清理。</summary>
+    /// <summary>系统垃圾清理服务（由 manifests/cleanup/*.yaml 驱动；扫描只读、执行需确认、默认 dry-run）。</summary>
     public ISystemCleanupService SystemCleanup { get; }
 
     /// <summary>离线注册表注入清单。</summary>

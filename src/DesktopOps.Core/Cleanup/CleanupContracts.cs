@@ -15,7 +15,11 @@ public sealed record CleanupCategoryItem(
     string Description,
     CleanupRiskLevel RiskLevel,
     bool RequiresConfirmation,
-    long EstimatedBytes);
+    long EstimatedBytes,
+    string GroupId = "",
+    string GroupName = "",
+    bool DefaultSelected = false,
+    string? RecoveryNote = null);
 
 /// <summary>系统清理扫描结果。</summary>
 public sealed record CleanupScanResult(
@@ -23,11 +27,14 @@ public sealed record CleanupScanResult(
     string Message,
     IReadOnlyList<CleanupCategoryItem> Items);
 
-/// <summary>系统清理执行请求；默认 dry-run，只有人工确认后才可关闭。</summary>
-public sealed record CleanupRequest(IReadOnlyList<string> CategoryIds, bool DryRun = true);
+/// <summary>系统清理执行请求；默认 dry-run，只有人工确认后才可关闭。需二次确认的项必须出现在 ConfirmedCategoryIds 中。</summary>
+public sealed record CleanupRequest(
+    IReadOnlyList<string> CategoryIds,
+    bool DryRun = true,
+    IReadOnlyList<string>? ConfirmedCategoryIds = null);
 
 /// <summary>单个清理类别的执行结果。</summary>
-public sealed record CleanupItemResult(string CategoryId, bool Succeeded, string Message);
+public sealed record CleanupItemResult(string CategoryId, bool Succeeded, string Message, long FreedBytes = 0);
 
 /// <summary>系统清理执行结果。</summary>
 public sealed record CleanupExecutionResult(

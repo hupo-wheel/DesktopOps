@@ -34,6 +34,7 @@ internal static class Program
                 "pe" => await PeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "pe-guided" => await PeGuidedCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "optimize" => await OptimizeCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "cleanup" => await CleanupCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "drivers" => await DriversCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "help" or "--help" or "-h" => PrintUsage(),
                 _ => UnknownCommand(args[0])
@@ -96,6 +97,8 @@ internal static class Program
         Console.WriteLine("  optimize import-dismpp --data <Data.xml> --out <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize check   --catalog <dismpp-catalog.yaml>");
         Console.WriteLine("  optimize audit   [--root <manifests/optimize>]");
+        Console.WriteLine("  cleanup scan     [--catalog <dir>]");
+        Console.WriteLine("  cleanup run      --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]");
         Console.WriteLine("  drivers probe    [--manifest-root <dir>] [--out <file>]");
         Console.WriteLine("  drivers backup   --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]");
         Console.WriteLine("  drivers prepare  --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update]");

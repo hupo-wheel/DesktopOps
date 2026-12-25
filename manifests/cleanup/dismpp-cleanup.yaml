@@ -1,0 +1,255 @@
+# DesktopOps 垃圾清理清单（来源：Dism++ 空间回收）。
+# 数据来源：Dism++ 10.1.1002.1B（Copyright (c) 2016 Chuyu-Team，MIT License）空间回收项目，结合 Windows 10/11 常见垃圾路径整理。
+# 说明：路径在运行期展开环境变量并经 CleanupPathGuard 复核；扫描只读；执行需人工确认并支持 dry-run；占用中的文件一律跳过。
+schemaVersion: 1
+kind: 'cleanup.catalog'
+metadata:
+  id: 'dismpp-cleanup'
+  displayName: 'Dism++ 空间回收'
+  description: '参考 Dism++ 空间回收整理的文件、缓存、日志与系统组件清理项，全部由本清单驱动。'
+  attribution: 'Copyright (c) 2016 Chuyu-Team, MIT License（Dism++ 空间回收项目）；结合小鱼儿yr系统封装优化设置辅助工具清理项。'
+groups:
+  - id: 'dp-g-temp'
+    name: '临时文件'
+    items:
+      - id: 'dp-temp-user'
+        name: '用户临时文件'
+        description: '清理当前用户 %TEMP% 下的文件与子目录，正在被占用的文件自动跳过。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '临时文件删除后不可恢复，系统与应用会按需重新生成。'
+        operations:
+          - kind: 'folderContents'
+            path: '%TEMP%'
+            include: ['*']
+            recurse: true
+      - id: 'dp-temp-system'
+        name: 'Windows 系统临时文件'
+        description: '清理 %SystemRoot%\Temp 下的文件与子目录，正在被占用的文件自动跳过。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '临时文件删除后不可恢复，系统会按需重新创建。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\Temp'
+            include: ['*']
+            recurse: true
+      - id: 'dp-update-cache'
+        name: 'Windows 更新下载缓存'
+        description: '清理 Windows 更新已下载的安装包缓存（SoftwareDistribution\Download）；占用中的文件跳过。'
+        riskLevel: 'medium'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '删除后系统会在下次更新时重新下载所需内容。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\SoftwareDistribution\Download'
+            include: ['*']
+            recurse: true
+      - id: 'dp-delivery-optimization'
+        name: '传递优化缓存'
+        description: '清理 Windows 传递优化（P2P 更新分发）的缓存文件。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '缓存删除后系统会按需重新生成。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\SoftwareDistribution\DeliveryOptimization'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%ProgramData%\Microsoft\Windows\DeliveryOptimization\Cache'
+            include: ['*']
+            recurse: true
+      - id: 'dp-d3d-cache'
+        name: 'DirectX 着色器缓存'
+        description: '清理当前用户的 DirectX 着色器缓存（D3DSCache），释放空间且不影响系统稳定性。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '删除后游戏与图形程序会在首次运行时重新编译着色器。'
+        operations:
+          - kind: 'folderContents'
+            path: '%LOCALAPPDATA%\D3DSCache'
+            include: ['*']
+            recurse: true
+  - id: 'dp-g-cache'
+    name: '缓存文件'
+    items:
+      - id: 'dp-thumbnail-cache'
+        name: '缩略图与图标缓存'
+        description: '清理资源管理器生成的缩略图与图标缓存数据库；被资源管理器占用的文件会自动跳过。'
+        riskLevel: 'medium'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '删除后资源管理器会重新生成缩略图与图标；如未完全释放可重启资源管理器后再清理。'
+        operations:
+          - kind: 'file'
+            path: '%LOCALAPPDATA%\Microsoft\Windows\Explorer\thumbcache_*.db'
+          - kind: 'file'
+            path: '%LOCALAPPDATA%\Microsoft\Windows\Explorer\iconcache_*.db'
+      - id: 'dp-font-cache'
+        name: '字体缓存'
+        description: '清理本地服务与当前用户的字体缓存文件，被字体缓存服务占用的文件自动跳过。'
+        riskLevel: 'medium'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '字体缓存会在需要时重新生成，不会删除已安装的字体文件。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\ServiceProfiles\LocalService\AppData\Local\FontCache'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%LOCALAPPDATA%\FontCache'
+            include: ['*']
+            recurse: true
+  - id: 'dp-g-logs'
+    name: '日志与错误报告'
+    items:
+      - id: 'dp-wer'
+        name: 'Windows 错误报告'
+        description: '清理系统与当前用户累积的 Windows 错误报告（WER）归档与队列文件。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '错误报告删除后不可恢复，不影响系统运行。'
+        operations:
+          - kind: 'folderContents'
+            path: '%ProgramData%\Microsoft\Windows\WER\ReportArchive'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%ProgramData%\Microsoft\Windows\WER\ReportQueue'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%LOCALAPPDATA%\Microsoft\Windows\WER\ReportArchive'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%LOCALAPPDATA%\Microsoft\Windows\WER\ReportQueue'
+            include: ['*']
+            recurse: true
+      - id: 'dp-crash-dumps'
+        name: '崩溃转储与内核转储'
+        description: '清理系统蓝屏与内核转储文件（Minidump、MEMORY.DMP、LiveKernelReports）。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '转储文件删除后不可恢复，不影响系统运行。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\Minidump'
+            include: ['*.dmp']
+            recurse: true
+          - kind: 'file'
+            path: '%SystemRoot%\MEMORY.DMP'
+          - kind: 'folderContents'
+            path: '%SystemRoot%\LiveKernelReports'
+            include: ['*.dmp']
+            recurse: true
+      - id: 'dp-cbs-logs'
+        name: 'CBS 与 DISM 日志'
+        description: '清理组件服务与 DISM 产生的日志文件（CBS、DISM、WindowsUpdate 日志）。'
+        riskLevel: 'low'
+        requiresConfirmation: false
+        defaultSelected: true
+        recovery: '日志删除后不可恢复，不影响系统组件功能。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemRoot%\Logs\CBS'
+            include: ['*.log']
+            recurse: false
+          - kind: 'folderContents'
+            path: '%SystemRoot%\Logs\DISM'
+            include: ['*.log']
+            recurse: false
+          - kind: 'folderContents'
+            path: '%SystemRoot%\Logs\WindowsUpdate'
+            include: ['*.log', '*.etl']
+            recurse: true
+          - kind: 'file'
+            path: '%SystemRoot%\WindowsUpdate.log'
+      - id: 'dp-event-logs'
+        name: '系统事件日志'
+        description: '通过 wevtutil 清除 Application 与 System 事件日志；日志中的历史审计信息将永久丢失。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '事件日志清空后不可恢复，请先导出需要保留的日志。'
+        operations:
+          - kind: 'command'
+            fileName: 'wevtutil'
+            args: ['cl', 'Application']
+            timeoutMinutes: 5
+          - kind: 'command'
+            fileName: 'wevtutil'
+            args: ['cl', 'System']
+            timeoutMinutes: 5
+  - id: 'dp-g-component'
+    name: '更新与组件'
+    items:
+      - id: 'dp-winsxs-superseded'
+        name: '被取代的 WinSxS 组件'
+        description: '通过 DISM 清理组件存储中被新版本取代的旧组件（StartComponentCleanup），耗时可能较长。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '清理耗时较长且执行后不可回滚，但不会删除当前系统正在使用的组件。'
+        operations:
+          - kind: 'command'
+            fileName: 'dism'
+            args: ['/Online', '/Cleanup-Image', '/StartComponentCleanup', '/Quiet']
+            timeoutMinutes: 120
+      - id: 'dp-winsxs-resetbase'
+        name: '深度组件清理（重置 WinSxS 基）'
+        description: '通过 DISM 执行 StartComponentCleanup 并重置组件基（/ResetBase），清理后已安装的更新将无法卸载。'
+        riskLevel: 'high'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: '执行后无法卸载已安装的 Windows 更新，也无法回退到清理前的组件状态。'
+        operations:
+          - kind: 'command'
+            fileName: 'dism'
+            args: ['/Online', '/Cleanup-Image', '/StartComponentCleanup', '/ResetBase', '/Quiet']
+            timeoutMinutes: 120
+      - id: 'dp-windows-old'
+        name: '旧版 Windows 安装文件'
+        description: '删除系统盘下的 Windows.old 与升级临时目录（$WINDOWS.~BT、$WINDOWS.~WS）。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '删除后无法回退到上一个版本的 Windows。'
+        operations:
+          - kind: 'folderContents'
+            path: '%SystemDrive%\Windows.old'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%SystemDrive%\$WINDOWS.~BT'
+            include: ['*']
+            recurse: true
+          - kind: 'folderContents'
+            path: '%SystemDrive%\$WINDOWS.~WS'
+            include: ['*']
+            recurse: true
+  - id: 'dp-g-restore'
+    name: '系统保护'
+    items:
+      - id: 'dp-restore-points'
+        name: '系统还原点（保留最新一个）'
+        description: '通过 vssadmin 删除系统盘较旧的卷影副本（系统还原点），仅保留最新一个。'
+        riskLevel: 'high'
+        requiresConfirmation: true
+        defaultSelected: false
+        recovery: '旧还原点删除后无法恢复；保留的最新还原点不受影响。'
+        condition:
+          kind: 'os'
+          op: '>='
+          version: '6.1'
+        operations:
+          - kind: 'restorePointsKeepLatest'

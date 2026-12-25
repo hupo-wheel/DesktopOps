@@ -40,6 +40,10 @@
              Link="manifests\optimize\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\manifests\cleanup\**\*.yaml"
+             Link="manifests\cleanup\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\manifests\oem\**\*.yaml"
              Link="manifests\oem\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
