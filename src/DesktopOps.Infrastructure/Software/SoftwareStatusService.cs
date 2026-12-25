@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -328,8 +329,13 @@ public static class SoftwareInstallationMatcher
 /// <summary>最新版本解析器：GitHub Release / winget show / 直链与清单版本。</summary>
 public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolver
 {
+    private const int GitHubEndpointTimeoutSeconds = 8;
+    private const int WingetTimeoutSeconds = 10;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(20);
+
     private readonly HttpClient _httpClient;
     private readonly IProcessRunner _processRunner;
+    private readonly ConcurrentDictionary<string, (string Version, DateTimeOffset ExpiresAt)> _cache = new(StringComparer.Ordinal);
 
     private static readonly Regex UrlVersionRegex = new(@"(?<![0-9.])(\d+(?:\.\d+){1,3})(?![0-9.])", RegexOptions.Compiled);
     private static readonly Regex WingetVersionRegex = new(@"(?im)^\s*(?:Version|版本)\s*[:：]\s*(\S+)", RegexOptions.Compiled);
@@ -348,7 +354,20 @@ public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolv
         CancellationToken cancellationToken = default)
     {
         var kind = item.DownloadKind.ToLowerInvariant();
-        return kind switch
+        var cacheKey = kind switch
+        {
+            "githubrelease" when !string.IsNullOrWhiteSpace(item.GitHubRepo)
+                => $"github:{item.GitHubRepo}|{item.GitHubAssetRegex}",
+            "winget" when !string.IsNullOrWhiteSpace(item.WingetPackageId)
+                => $"winget:{item.WingetPackageId}",
+            _ => null
+        };
+        if (cacheKey is not null && TryGetCached(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var version = kind switch
         {
             "githubrelease" when !string.IsNullOrWhiteSpace(item.GitHubRepo)
                 => await ResolveGitHubAsync(item, githubMirrorPrefixes, cancellationToken).ConfigureAwait(false) ?? ResolveStaticOrUrl(item),
@@ -357,6 +376,29 @@ public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolv
             "direct" => ResolveStaticOrUrl(item),
             _ => ResolveStaticVersion(item.Version)
         };
+        if (cacheKey is not null && !string.IsNullOrWhiteSpace(version))
+        {
+            _cache[cacheKey] = (version, DateTimeOffset.UtcNow.Add(CacheTtl));
+        }
+
+        return version;
+    }
+
+    private bool TryGetCached(string key, out string? version)
+    {
+        if (_cache.TryGetValue(key, out var entry))
+        {
+            if (entry.ExpiresAt > DateTimeOffset.UtcNow)
+            {
+                version = entry.Version;
+                return true;
+            }
+
+            _cache.TryRemove(key, out _);
+        }
+
+        version = null;
+        return false;
     }
 
     /// <summary>从直链中提取版本号（取最后一个版本形态的片段）。</summary>
@@ -464,42 +506,71 @@ public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolv
             endpoints.Add(normalized + apiUrl);
         }
 
-        foreach (var endpoint in endpoints)
+        using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pending = endpoints
+            .Select(endpoint => FetchGitHubVersionAsync(endpoint, item.GitHubAssetRegex, raceCts.Token, cancellationToken))
+            .ToList();
+        while (pending.Count > 0)
         {
+            var completed = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(completed);
+            string? version;
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(12));
-                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint));
-                request.Headers.Accept.ParseAdd("application/vnd.github+json");
-                using var response = await _httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode)
-                {
-                    continue;
-                }
-
-                var json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                var version = ParseGitHubReleaseVersion(json, item.GitHubAssetRegex);
-                if (!string.IsNullOrWhiteSpace(version))
-                {
-                    return version;
-                }
+                version = await completed.ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                continue;
             }
-            catch (HttpRequestException)
+
+            if (!string.IsNullOrWhiteSpace(version))
             {
-            }
-            catch (UriFormatException)
-            {
-            }
-            catch (JsonException)
-            {
+                raceCts.Cancel();
+                return version;
             }
         }
 
         return null;
+    }
+
+    private async Task<string?> FetchGitHubVersionAsync(
+        string endpoint,
+        string? assetRegex,
+        CancellationToken raceToken,
+        CancellationToken outerToken)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(raceToken, outerToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(GitHubEndpointTimeoutSeconds));
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint));
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            using var response = await _httpClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            return ParseGitHubReleaseVersion(json, assetRegex);
+        }
+        catch (OperationCanceledException) when (!outerToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private async Task<string?> ResolveWingetAsync(string packageId, CancellationToken cancellationToken)
@@ -511,7 +582,7 @@ public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolv
                 {
                     FileName = "winget",
                     Arguments = ["show", "--id", packageId, "--exact", "--disable-interactivity", "--accept-source-agreements"],
-                    Timeout = TimeSpan.FromSeconds(15)
+                    Timeout = TimeSpan.FromSeconds(WingetTimeoutSeconds)
                 },
                 cancellationToken).ConfigureAwait(false);
             if (result.ExitCode != 0)
@@ -579,17 +650,27 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
         {
             var index = SoftwareCatalogIndex.Load(_manifestPath);
             var items = index.OrderedItems().Select(index.ToCatalogItem).ToArray();
-            var entries = await _installedSource.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var installedTask = _installedSource.ReadAsync(cancellationToken);
             var mirrorPrefixes = (index.Document.RoutePolicy?.GithubMirrors ?? [])
                 .Select(mirror => mirror.Prefix)
                 .Where(prefix => !string.IsNullOrWhiteSpace(prefix))
                 .Select(prefix => prefix!)
                 .ToArray();
 
-            using var gate = new SemaphoreSlim(6);
+            using var githubGate = new SemaphoreSlim(8);
+            using var wingetGate = new SemaphoreSlim(12);
             var latestTasks = items.Select(async item =>
             {
-                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                var gate = string.Equals(item.DownloadKind, "githubRelease", StringComparison.OrdinalIgnoreCase)
+                    ? githubGate
+                    : string.Equals(item.DownloadKind, "winget", StringComparison.OrdinalIgnoreCase)
+                        ? wingetGate
+                        : null;
+                if (gate is not null)
+                {
+                    await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+
                 try
                 {
                     return (Id: item.Id!, Version: await _latestResolver.ResolveAsync(item, mirrorPrefixes, cancellationToken).ConfigureAwait(false));
@@ -604,9 +685,10 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
                 }
                 finally
                 {
-                    gate.Release();
+                    gate?.Release();
                 }
             }).ToArray();
+            var entries = await installedTask.ConfigureAwait(false);
             var latestByItem = (await Task.WhenAll(latestTasks).ConfigureAwait(false))
                 .ToDictionary(pair => pair.Id, pair => pair.Version, StringComparer.Ordinal);
 
