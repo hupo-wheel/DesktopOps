@@ -761,16 +761,20 @@ items:
     version: latest
     category: 商业客户端
     group: 商业客户端
-    description: 可选多端互联客户端（默认不勾选），官方入口获取。
+    description: 可选多端互联客户端（默认不勾选）；自动从官方 CDN 下载后启动安装器。
     phase: 3
     order: 90
     requiresAdmin: true
     download:
-      type: manual
+      type: direct
+      url: 'https://hyperconnect.hyperos.mi.com/hyper-connect/HyperConnect_AI.exe'
+      fileName: HyperConnect_AI.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；仅支持非小米品牌 Windows 11 及以上电脑。
   - id: microsoft-office
     name: Microsoft Office（Office Tool Plus 入口）
     publisher: Microsoft / Office Tool Plus
@@ -1134,16 +1138,18 @@ items:
     version: latest
     category: eNSP
     group: eNSP 选装包
-    description: CE6800/CE12800 镜像（CE.zip 内含 CE.img，解压约 1.36GB），可选。
+    description: CE6800/CE12800 镜像（CE.img，约 1.36GB），从 GitHub 镜像自动下载后手工导入 eNSP，可选。
     phase: 5
     order: 30
     requiresAdmin: false
     dependsOn: [ensp]
-    note: 由用户提供或官方渠道获取，不内置；解压后供 eNSP 导入。
+    note: 下载完成后点击“手工导入”查看文件路径，在 eNSP「导入设备包」中选择 CE.img；不内置镜像。
     download:
-      type: manual
+      type: direct
+      url: 'https://media.githubusercontent.com/media/smsufi/eNSP-images/master/CE.img'
+      fileName: CE.img
     install:
-      kind: manual
+      kind: manualImport
       successExitCodes: [0]
       timeoutMinutes: 10
   - id: ensp-usg-image
@@ -1152,16 +1158,17 @@ items:
     version: latest
     category: eNSP
     group: eNSP 选装包
-    description: USG6000V.zip 内 vfw_usg.vdi（约 940MB），经 eNSP「导入设备包」，不可改名。
+    description: USG6000V.zip 内 vfw_usg.vdi（约 940MB），经 eNSP「导入设备包」手工导入，不可改名。
     phase: 5
     order: 40
     requiresAdmin: false
     dependsOn: [ensp]
-    note: 由用户提供或官方渠道获取，不内置；不可改名为其他文件名。
+    note: GitHub 未找到公开镜像；请从官方渠道获取 USG6000V.zip，解压出 vfw_usg.vdi（或直接选择 zip）后选择本地文件手工导入；不内置镜像。
     download:
-      type: manual
+      type: local
+      fileNameRegex: '(?i)(USG6000V.*\.zip|vfw_usg\.vdi)$'
     install:
-      kind: manual
+      kind: manualImport
       successExitCodes: [0]
       timeoutMinutes: 10
   - id: ensp-loopback
@@ -1312,19 +1319,20 @@ items:
     version: latest
     category: 开发
     group: 开发工具
-    description: 归档进开发大类。
+    description: 从 GitHub Release 下载最新官方 msixbundle 并通过 Add-AppxPackage 静默安装，安装后不自动启动。
     phase: 6
     order: 70
     isDeveloperTool: true
     requiresAdmin: true
     download:
-      type: winget
-      packageId: Microsoft.PowerShell
+      type: githubRelease
+      repo: PowerShell/PowerShell
+      assetRegex: 'PowerShell-.*\.msixbundle$'
     install:
-      kind: winget
-      args: '--silent'
+      kind: msix
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    note: 默认安装最新稳定版；MSIX 安装后不自动运行，重启终端后可使用 pwsh；不需要时可在“应用和功能”中卸载。
   - id: clink
     name: Clink
     publisher: chrisant996

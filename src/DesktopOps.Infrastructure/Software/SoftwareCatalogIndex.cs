@@ -88,17 +88,26 @@ internal sealed class SoftwareCatalogIndex
             return "未配置";
         }
 
+        var isManualImport = string.Equals(item.Install?.Kind, "manualImport", StringComparison.OrdinalIgnoreCase);
         return download.Type?.ToLowerInvariant() switch
         {
             "githubrelease" => $"GitHub Release：{download.Repo}（自动选路）",
-            "direct" => "官方直链（自动选路）",
+            "direct" => IsGitHubUrl(download.Url)
+                ? "GitHub 镜像（自动选路）"
+                : "官方直链（自动选路）",
             "winget" => $"winget：{download.PackageId}",
             "command" => $"官方命令：{download.Command}",
             "manual" => string.IsNullOrWhiteSpace(download.Url) ? "官方入口（手动下载）" : $"官方入口：{download.Url}",
-            "local" => "本地安装包（用户指定路径）",
+            "local" => isManualImport ? "手工导入（用户指定本地文件）" : "本地安装包（用户指定路径）",
             _ => download.Type ?? "未配置"
         };
     }
+
+    private static bool IsGitHubUrl(string? url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.Equals("raw.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.Equals("media.githubusercontent.com", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>基于 manifests/software/catalog.yaml 的软件目录提供程序。</summary>

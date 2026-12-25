@@ -16,6 +16,7 @@
     <x:String x:Key="Software.Downloading">正在下载…</x:String>
     <x:String x:Key="Software.Installing">正在安装…</x:String>
     <x:String x:Key="Software.DownloadReady">已下载，点击“安装”按钮执行。</x:String>
+    <x:String x:Key="Software.ManualImportReady">已就绪，点击“手工导入”查看导入路径与步骤。</x:String>
     <x:String x:Key="Software.InstallReadyNoDownload">点击“安装”按钮执行。</x:String>
     <x:String x:Key="Software.ManualRequired">需从官方入口手动下载并安装。</x:String>
     <x:String x:Key="Software.ManualRequiredWithUrlFormat">需从官方入口手动处理：{0}</x:String>
@@ -51,6 +52,7 @@
     <x:String x:Key="Software.PlanStaleSelection">选择已变更，请重新生成计划。</x:String>
     <x:String x:Key="Software.WarningPrefix">提示：{0}</x:String>
     <x:String x:Key="Software.ActionManual">人工官方入口</x:String>
+    <x:String x:Key="Software.ActionManualImport">手工导入</x:String>
     <x:String x:Key="Software.ActionCommand">执行官方命令</x:String>
     <x:String x:Key="Software.ActionDownload">下载后安装</x:String>
     <x:String x:Key="Software.ConfirmTitle">确认安装所选软件？</x:String>
@@ -87,4 +89,5 @@
     <x:String x:Key="Software.BadgeDev">开发工具·默认不勾选</x:String>
     <x:String x:Key="Software.BadgeSingleChoice">单选互斥</x:String>
     <x:String x:Key="Software.BadgeManual">官方入口手动下载</x:String>
+    <x:String x:Key="Software.BadgeManualImport">手工导入</x:String>
 </ResourceDictionary>

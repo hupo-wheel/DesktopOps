@@ -75,6 +75,8 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
 
     public bool ManualDownload => Model.ManualDownload;
 
+    public bool ManualImport => string.Equals(Model.InstallKind, "manualImport", StringComparison.OrdinalIgnoreCase);
+
     public bool IsManualEntry => string.Equals(Model.DownloadKind, "manual", StringComparison.OrdinalIgnoreCase);
 
     public bool CanOpenManual => IsManualEntry && !string.IsNullOrWhiteSpace(Model.ManualUrl);
@@ -117,6 +119,13 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
             if (IsManualEntry)
             {
                 return _strings.Get("Software.OpenOfficialPage");
+            }
+
+            if (ManualImport && (ActionState == SoftwareItemActionState.Downloaded
+                || !string.IsNullOrWhiteSpace(DownloadedPath)
+                || !NeedsDownload))
+            {
+                return _strings.Get("Software.ActionManualImport");
             }
 
             if (ActionState == SoftwareItemActionState.Installed)
@@ -196,6 +205,11 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
             if (ManualDownload)
             {
                 badges.Add(_strings.Get("Software.BadgeManual"));
+            }
+
+            if (ManualImport)
+            {
+                badges.Add(_strings.Get("Software.BadgeManualImport"));
             }
 
             return string.Join(" · ", badges);
@@ -494,7 +508,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 {
                     item.DownloadedPath = result.FilePath;
                     item.ActionState = SoftwareItemActionState.Downloaded;
-                    item.ActionStatus = _strings.Get("Software.DownloadReady");
+                    item.ActionStatus = _strings.Get(item.ManualImport ? "Software.ManualImportReady" : "Software.DownloadReady");
                     succeeded++;
                 }
                 else
@@ -574,7 +588,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             {
                 item.DownloadedPath = result.FilePath;
                 item.ActionState = SoftwareItemActionState.Downloaded;
-                item.ActionStatus = _strings.Get("Software.DownloadReady");
+                item.ActionStatus = _strings.Get(item.ManualImport ? "Software.ManualImportReady" : "Software.DownloadReady");
                 StatusText = _strings.Format("Software.DownloadItemDoneFormat", item.Name);
                 ProgressPercent = 100;
             }
@@ -948,6 +962,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 .Append(step.Action switch
                 {
                     "manual" => _strings.Get("Software.ActionManual"),
+                    "manualImport" => _strings.Get("Software.ActionManualImport"),
                     "command" => _strings.Get("Software.ActionCommand"),
                     _ => _strings.Get("Software.ActionDownload")
                 })

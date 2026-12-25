@@ -189,6 +189,11 @@ public sealed class SoftwarePlanner : ISoftwarePlanner
 
     private static string ResolveAction(string downloadKind, string installKind)
     {
+        if (string.Equals(installKind, "manualImport", StringComparison.OrdinalIgnoreCase))
+        {
+            return "manualImport";
+        }
+
         if (string.Equals(installKind, "manual", StringComparison.OrdinalIgnoreCase)
             || string.Equals(installKind, "interactive", StringComparison.OrdinalIgnoreCase)
             || string.Equals(downloadKind, "manual", StringComparison.OrdinalIgnoreCase))

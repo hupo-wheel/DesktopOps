@@ -551,6 +551,28 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task InstallService_Msix_Installs_With_AddAppxPackage_Without_Launching()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["powershell-7"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        downloader.Requests.Should().ContainSingle(request => request.Id == "powershell-7");
+        var call = runner.Requests.Should().ContainSingle().Subject;
+        call.FileName.Should().Be("powershell.exe");
+        call.Arguments.Should().Contain("-NoProfile");
+        call.Arguments.Should().Contain("-NonInteractive");
+        call.Arguments.Should().Contain(argument => argument.Contains("Add-AppxPackage", StringComparison.Ordinal)
+            && argument.Contains("powershell-7.msixbundle", StringComparison.OrdinalIgnoreCase)
+            && argument.Contains("-ForceApplicationShutdown", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task InstallService_PowerShellBundle_Runs_Scripts_In_Order()
     {
         using var workspace = new TestWorkspace();
@@ -677,7 +699,10 @@ public sealed class SoftwareDownloadAndInstallTests
                 return Task.FromResult(new SoftwareDownloadOutcome(item.Id!, zipPath, "fake", "test", false));
             }
 
-            var path = Path.Combine(directory, item.Id + ".exe");
+            var extension = string.Equals(item.Install?.Kind, "msix", StringComparison.OrdinalIgnoreCase)
+                ? ".msixbundle"
+                : ".exe";
+            var path = Path.Combine(directory, item.Id + extension);
             File.WriteAllText(path, "fake");
             return Task.FromResult(new SoftwareDownloadOutcome(item.Id!, path, "fake", "test", false));
         }

@@ -174,7 +174,7 @@ public sealed class DownloadDefinition
 /// <summary>安装器定义。</summary>
 public sealed class InstallDefinition
 {
-    /// <summary>exe / msi / winget / command / uvTool / zip / manual / interactive / manualDownload / powershellBundle。</summary>
+    /// <summary>exe / msi / msix / winget / command / uvTool / zip / manual / interactive / manualDownload / manualImport / powershellBundle。</summary>
     public string? Kind { get; set; }
 
     public string? Args { get; set; }
@@ -209,7 +209,7 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "exe", "msi", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "powershellBundle"
+        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle"
     };
 
     /// <summary>加载并校验清单。</summary>

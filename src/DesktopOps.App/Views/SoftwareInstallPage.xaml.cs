@@ -45,7 +45,7 @@ public sealed partial class SoftwareInstallPage : Page
 
     private async void OnLocalFileRequested(SoftwareItemViewModel item)
     {
-        var path = await PickLocalInstallerAsync(item.Name);
+        var path = await PickLocalInstallerAsync(item.Name, item.ManualImport);
         if (string.IsNullOrWhiteSpace(path))
         {
             ViewModel.UnselectItem(item);
@@ -60,7 +60,7 @@ public sealed partial class SoftwareInstallPage : Page
         foreach (var item in ViewModel.Items.Where(item => item.IsSelected && item.RequiresLocalFile
             && string.IsNullOrWhiteSpace(item.LocalFilePath)).ToList())
         {
-            var path = await PickLocalInstallerAsync(item.Name);
+            var path = await PickLocalInstallerAsync(item.Name, item.ManualImport);
             if (string.IsNullOrWhiteSpace(path))
             {
                 ViewModel.UnselectItem(item);
@@ -73,7 +73,7 @@ public sealed partial class SoftwareInstallPage : Page
         return true;
     }
 
-    private async Task<string?> PickLocalInstallerAsync(string softwareName)
+    private async Task<string?> PickLocalInstallerAsync(string softwareName, bool includeImportFormats = false)
     {
         var window = ((App)Application.Current).MainWindow;
         if (window is null)
@@ -88,6 +88,13 @@ public sealed partial class SoftwareInstallPage : Page
         };
         picker.FileTypeFilter.Add(".exe");
         picker.FileTypeFilter.Add(".msi");
+        if (includeImportFormats)
+        {
+            picker.FileTypeFilter.Add(".zip");
+            picker.FileTypeFilter.Add(".img");
+            picker.FileTypeFilter.Add(".vdi");
+        }
+
         var result = await picker.PickSingleFileAsync();
         if (result is null)
         {
@@ -154,7 +161,7 @@ public sealed partial class SoftwareInstallPage : Page
         {
             if (item.RequiresLocalFile && string.IsNullOrWhiteSpace(item.LocalFilePath))
             {
-                var picked = await PickLocalInstallerAsync(item.Name);
+                var picked = await PickLocalInstallerAsync(item.Name, item.ManualImport);
                 if (string.IsNullOrWhiteSpace(picked))
                 {
                     return;

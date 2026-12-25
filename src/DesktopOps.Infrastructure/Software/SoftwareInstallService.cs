@@ -510,6 +510,44 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             outcome = await _downloader.DownloadAsync(item, routePolicy, progress, cancellationToken).ConfigureAwait(false);
         }
 
+        if (installKind == "manualimport")
+        {
+            var message = $"请手工导入：{outcome.FilePath}";
+            if (!string.IsNullOrWhiteSpace(item.Note))
+            {
+                message += " " + item.Note;
+            }
+
+            progress?.Report(new SoftwareInstallProgress(id, name, "手工导入", 100, message));
+            return new SoftwareStepResult(id, name, Succeeded: true, Skipped: true, RebootRequired: false, message);
+        }
+
+        if (installKind == "msix")
+        {
+            var escapedPath = outcome.FilePath.Replace("'", "''", StringComparison.Ordinal);
+            var msixArguments = new List<string>
+            {
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                $"Add-AppxPackage -Path '{escapedPath}' -ForceApplicationShutdown"
+            };
+            progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"正在静默安装 MSIX 包：{outcome.FilePath}"));
+            var msixResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "powershell.exe",
+                    Arguments = msixArguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+            var msixStep = ToResult(item, msixResult, successCodes);
+            return msixStep with { Message = "已静默安装 MSIX 包（不自动启动）：" + msixStep.Message };
+        }
+
         if (installKind == "manualdownload")
         {
             progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"已自动下载，正在启动安装器：{outcome.FilePath}"));
