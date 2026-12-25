@@ -70,7 +70,14 @@ internal sealed class SoftwareCatalogIndex
             ManualDownload = string.Equals(item.Download?.Type, "manual", StringComparison.OrdinalIgnoreCase),
             ManualUrl = item.Download is { Type: not null } && string.Equals(item.Download.Type, "manual", StringComparison.OrdinalIgnoreCase)
                 ? item.Download.Url ?? string.Empty
-                : string.Empty
+                : string.Empty,
+            WingetPackageId = item.Download?.PackageId ?? string.Empty,
+            GitHubRepo = item.Download?.Repo ?? string.Empty,
+            GitHubAssetRegex = item.Download?.AssetRegex ?? string.Empty,
+            DownloadUrl = item.Download?.Url ?? string.Empty,
+            DetectionDisplayNamePatterns = item.Detect?.DisplayNamePatterns.ToArray() ?? Array.Empty<string>(),
+            DetectionPublisherPatterns = item.Detect?.PublisherPatterns.ToArray() ?? Array.Empty<string>(),
+            DetectionAppxName = item.Detect?.AppxName ?? string.Empty
         };
     }
 

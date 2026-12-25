@@ -77,6 +77,60 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
 
     public bool ManualImport => string.Equals(Model.InstallKind, "manualImport", StringComparison.OrdinalIgnoreCase);
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate))]
+    [NotifyPropertyChangedFor(nameof(VersionLine))]
+    [NotifyPropertyChangedFor(nameof(ActionText))]
+    [NotifyPropertyChangedFor(nameof(ActionVisibility))]
+    [NotifyPropertyChangedFor(nameof(ActionEnabled))]
+    [NotifyPropertyChangedFor(nameof(UninstallVisibility))]
+    [NotifyPropertyChangedFor(nameof(UninstallEnabled))]
+    [NotifyPropertyChangedFor(nameof(BadgeText))]
+    [NotifyPropertyChangedFor(nameof(BadgeVisibility))]
+    public partial bool IsInstalled { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate))]
+    [NotifyPropertyChangedFor(nameof(VersionLine))]
+    [NotifyPropertyChangedFor(nameof(ActionText))]
+    [NotifyPropertyChangedFor(nameof(ActionEnabled))]
+    [NotifyPropertyChangedFor(nameof(BadgeText))]
+    [NotifyPropertyChangedFor(nameof(BadgeVisibility))]
+    public partial string? InstalledVersion { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUpdate))]
+    [NotifyPropertyChangedFor(nameof(VersionLine))]
+    [NotifyPropertyChangedFor(nameof(ActionText))]
+    [NotifyPropertyChangedFor(nameof(ActionEnabled))]
+    [NotifyPropertyChangedFor(nameof(BadgeText))]
+    [NotifyPropertyChangedFor(nameof(BadgeVisibility))]
+    public partial string? LatestVersion { get; set; }
+
+    public bool HasUpdate => IsInstalled && SoftwareVersionComparer.IsUpgradeAvailable(InstalledVersion, LatestVersion);
+
+    public string VersionLine
+    {
+        get
+        {
+            var unknown = _strings.Get("Software.VersionUnknown");
+            var latest = string.IsNullOrWhiteSpace(LatestVersion)
+                ? _strings.Get("Software.LatestVersionUnknown")
+                : LatestVersion!;
+            if (IsInstalled)
+            {
+                var installed = string.IsNullOrWhiteSpace(InstalledVersion) ? unknown : InstalledVersion!;
+                return _strings.Format("Software.VersionLineInstalledFormat", latest, installed);
+            }
+
+            return _strings.Format("Software.VersionLineFormat", latest);
+        }
+    }
+
+    public Visibility UninstallVisibility => IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+
+    public bool UninstallEnabled => !IsItemBusy;
+
     public bool IsManualEntry => string.Equals(Model.DownloadKind, "manual", StringComparison.OrdinalIgnoreCase);
 
     public bool CanOpenManual => IsManualEntry && !string.IsNullOrWhiteSpace(Model.ManualUrl);
@@ -109,6 +163,7 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActionEnabled))]
+    [NotifyPropertyChangedFor(nameof(UninstallEnabled))]
     public partial bool IsItemBusy { get; set; }
 
     /// <summary>卡片操作按钮文案：下载 / 安装 / 打开官方页面。</summary>
@@ -126,6 +181,13 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
                 || !NeedsDownload))
             {
                 return _strings.Get("Software.ActionManualImport");
+            }
+
+            if (IsInstalled)
+            {
+                return HasUpdate
+                    ? _strings.Get("Software.ActionUpdate")
+                    : _strings.Get("Software.ActionInstalled");
             }
 
             if (ActionState == SoftwareItemActionState.Installed)
@@ -153,6 +215,11 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
                 return CanOpenManual ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            if (IsInstalled)
+            {
+                return Visibility.Visible;
+            }
+
             return ActionState == SoftwareItemActionState.Installed ? Visibility.Collapsed : Visibility.Visible;
         }
     }
@@ -160,7 +227,27 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
     public Visibility ActionStatusVisibility
         => string.IsNullOrWhiteSpace(ActionStatus) ? Visibility.Collapsed : Visibility.Visible;
 
-    public bool ActionEnabled => !IsItemBusy;
+    public bool ActionEnabled => !IsItemBusy && (!IsInstalled || HasUpdate);
+
+    /// <summary>应用检测到的安装状态与版本。</summary>
+    public void ApplyStatus(SoftwarePackageStatus status)
+    {
+        IsInstalled = status.IsInstalled;
+        InstalledVersion = status.InstalledVersion;
+        LatestVersion = status.LatestVersion;
+        if (!IsItemBusy && status.IsInstalled)
+        {
+            var installed = string.IsNullOrWhiteSpace(status.InstalledVersion)
+                ? _strings.Get("Software.VersionUnknown")
+                : status.InstalledVersion!;
+            ActionStatus = _strings.Format("Software.InstalledStatusFormat", installed);
+        }
+        else if (!IsItemBusy && !status.IsInstalled && ActionState == SoftwareItemActionState.Installed)
+        {
+            ActionState = SoftwareItemActionState.Idle;
+            ActionStatus = string.Empty;
+        }
+    }
 
     /// <summary>清零下载/安装状态（重新加载目录时使用）。</summary>
     public void ResetActionState()
@@ -210,6 +297,13 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
             if (ManualImport)
             {
                 badges.Add(_strings.Get("Software.BadgeManualImport"));
+            }
+
+            if (IsInstalled)
+            {
+                badges.Add(HasUpdate
+                    ? _strings.Format("Software.BadgeUpdateAvailable", LatestVersion ?? string.Empty)
+                    : _strings.Get("Software.BadgeInstalled"));
             }
 
             return string.Join(" · ", badges);
@@ -292,20 +386,24 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     private readonly ISoftwareCatalogProvider _catalog;
     private readonly ISoftwarePlanner _planner;
     private readonly ISoftwareInstallService _install;
+    private readonly ISoftwareStatusService _status;
     private readonly StringResources _strings;
     private readonly HashSet<string> _autoSelected = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _localFiles = new(StringComparer.Ordinal);
     private bool _handlingSelection;
+    private bool _statusRefreshing;
 
     public SoftwareInstallViewModel(
         ISoftwareCatalogProvider catalog,
         ISoftwarePlanner planner,
         ISoftwareInstallService install,
+        ISoftwareStatusService status,
         StringResources strings)
     {
         _catalog = catalog;
         _planner = planner;
         _install = install;
+        _status = status;
         _strings = strings;
         StatusText = strings.Get("Software.StatusInitial");
         ProgressText = strings.Get("Software.ProgressInitial");
@@ -381,10 +479,106 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             ProgressText = _strings.Get("Software.ProgressInitial");
             ProgressPercent = 0;
             RefreshSelectionSummary();
+            _ = RefreshStatusesAsync(cancellationToken);
         }
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    /// <summary>重新检测本机已安装版本与最新版本。</summary>
+    public async Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_statusRefreshing || Items.Count == 0)
+        {
+            return;
+        }
+
+        _statusRefreshing = true;
+        var previousStatus = StatusText;
+        try
+        {
+            StatusText = _strings.Get("Software.StatusProbing");
+            var result = await _status.InspectAsync(cancellationToken);
+            foreach (var status in result.Packages)
+            {
+                var item = Items.FirstOrDefault(candidate => string.Equals(candidate.Id, status.PackageId, StringComparison.Ordinal));
+                item?.ApplyStatus(status);
+            }
+
+            StatusText = result.Succeeded
+                ? _strings.Format("Software.StatusInspectedFormat", result.Message)
+                : result.Message;
+            if (!IsBusy)
+            {
+                ProgressText = StatusText;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = previousStatus;
+        }
+        catch (Exception exception)
+        {
+            StatusText = _strings.Format("Software.StatusInspectFailedFormat", exception.Message);
+        }
+        finally
+        {
+            _statusRefreshing = false;
+        }
+    }
+
+    /// <summary>卸载指定软件（调用 Windows 程序和功能通道）。</summary>
+    public async Task UninstallItemAsync(SoftwareItemViewModel item)
+    {
+        if (IsBusy || item.IsItemBusy)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        item.IsItemBusy = true;
+        item.ActionStatus = _strings.Get("Software.UninstallRunning");
+        StatusText = _strings.Format("Software.UninstallStartedFormat", item.Name);
+        try
+        {
+            var result = await _status.UninstallAsync(item.Id);
+            item.ActionStatus = result.Message;
+            StatusText = result.Message;
+            if (result.Uninstalled)
+            {
+                item.IsInstalled = false;
+                item.InstalledVersion = null;
+                item.ActionState = SoftwareItemActionState.Idle;
+            }
+            else if (result.Succeeded)
+            {
+                await RefreshStatusesInternalAsync(CancellationToken.None);
+            }
+        }
+        catch (Exception exception)
+        {
+            item.ActionStatus = _strings.Format("Software.UninstallFailedFormat", exception.Message);
+            StatusText = item.ActionStatus;
+        }
+        finally
+        {
+            item.IsItemBusy = false;
+            IsBusy = false;
+        }
+    }
+
+    private async Task RefreshStatusesInternalAsync(CancellationToken cancellationToken)
+    {
+        var result = await _status.InspectAsync(cancellationToken);
+        foreach (var status in result.Packages)
+        {
+            var target = Items.FirstOrDefault(candidate => string.Equals(candidate.Id, status.PackageId, StringComparison.Ordinal));
+            if (target is not null && !target.IsItemBusy)
+            {
+                target.ApplyStatus(status);
+            }
         }
     }
 
@@ -663,6 +857,8 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             else
             {
                 item.ActionState = SoftwareItemActionState.Installed;
+                item.IsInstalled = true;
+                item.InstalledVersion = item.LatestVersion;
                 item.ActionStatus = result.Message;
                 StatusText = _strings.Format("Software.InstallItemDoneFormat", item.Name);
                 ProgressPercent = 100;

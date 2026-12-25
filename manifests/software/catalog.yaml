@@ -398,6 +398,8 @@ items:
     order: 20
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['Windows App Runtime', 'WindowsAppRuntime']
     download:
       type: githubRelease
       repo: microsoft/WindowsAppSDK
@@ -649,6 +651,8 @@ items:
     phase: 3
     order: 30
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['微信输入法', 'WeType']
     download:
       type: direct
       url: 'https://download.z.weixin.qq.com/app/win/WeTypeSetup_3.0.4.27_26.exe'
@@ -689,6 +693,8 @@ items:
     phase: 3
     order: 50
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^QQ$', 'QQNT', 'QQ 全新版']
     download:
       type: manual
       url: 'https://im.qq.com/pcqq/index.shtml'
@@ -706,6 +712,8 @@ items:
     phase: 3
     order: 60
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^微信$', '^WeChat$', '^微信电脑版$']
     download:
       type: direct
       url: 'https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe'
@@ -725,6 +733,8 @@ items:
     phase: 3
     order: 70
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['Helium']
     download:
       type: githubRelease
       repo: imputnet/helium-windows
@@ -745,6 +755,8 @@ items:
     phase: 3
     order: 80
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['通义千问', 'Qwen']
     download:
       type: direct
       url: 'https://qianwen-portal-cdn.tongyi.com/native/app/2.3.1/win32/x64/qwenclient_setup_2.3.1.2602272243.exe'
@@ -775,6 +787,8 @@ items:
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
     note: 自动下载并启动安装器，安装向导需用户手动点击完成；仅支持非小米品牌 Windows 11 及以上电脑。
+    detect:
+      displayNamePatterns: ['小米互联']
   - id: microsoft-office
     name: Microsoft Office（Office Tool Plus 入口）
     publisher: Microsoft / Office Tool Plus
@@ -807,6 +821,8 @@ items:
     order: 10
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['Watt Toolkit', 'Steam\+\+', '瓦特工具箱']
     download:
       type: githubRelease
       repo: BeyondDimension/SteamTools
@@ -934,6 +950,8 @@ items:
     phase: 4
     order: 110
     requiresAdmin: false
+    detect:
+      displayNamePatterns: ['Haiyu', '海语']
     note: 选择任一厂商游戏只装一次对应启动器；勾选后默认随带 ww-climanager（可取消）。
     download:
       type: githubRelease
@@ -1019,6 +1037,8 @@ items:
     description: 官方启动器，区服默认官服。
     phase: 4
     order: 160
+    detect:
+      displayNamePatterns: ['異環', '异环']
     download:
       type: direct
       url: 'https://yhcdn1.wmupd.com/clientRes/OBInstaller/YH_common_setup_1.0.4.0415_20260416.exe'
@@ -1244,6 +1264,8 @@ items:
     order: 30
     isDeveloperTool: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['Visual Studio.*2026.*Community', 'Visual Studio Community 2026', 'Visual Studio 2026']
     download:
       type: direct
       url: 'https://aka.ms/vs/18/stable/vs_community.exe'
@@ -1264,6 +1286,8 @@ items:
     order: 40
     isDeveloperTool: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['JetBrains', 'IntelliJ IDEA', 'PyCharm', 'WebStorm', 'GoLand', 'CLion', 'Rider', 'DataGrip', 'PhpStorm', 'RubyMine']
     download:
       type: direct
       url: 'https://data.services.jetbrains.com/products/download?code=TBA&platform=windows'
@@ -1333,6 +1357,9 @@ items:
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
     note: 默认安装最新稳定版；MSIX 安装后不自动运行，重启终端后可使用 pwsh；不需要时可在“应用和功能”中卸载。
+    detect:
+      appxName: Microsoft.PowerShell
+      displayNamePatterns: ['PowerShell 7']
   - id: clink
     name: Clink
     publisher: chrisant996
@@ -1403,6 +1430,8 @@ items:
     order: 110
     isDeveloperTool: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['MobaXterm']
     download:
       type: manual
       url: 'https://mobaxterm.mobatek.net/download.html'

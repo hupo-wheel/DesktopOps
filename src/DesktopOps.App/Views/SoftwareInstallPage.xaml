@@ -37,6 +37,11 @@
                             Orientation="Horizontal"
                             Spacing="{StaticResource Md3.Spacing.Sm}">
                             <Button
+                                Click="OnRefreshStatusClick"
+                                Content="{StaticResource Software.RefreshStatusButton}"
+                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                            <Button
                                 Click="OnPlanClick"
                                 Content="{StaticResource Software.PlanButton}"
                                 IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
@@ -209,6 +214,11 @@
                                                     <TextBlock
                                                         Style="{StaticResource CaptionTextBlockStyle}"
                                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Text="{x:Bind VersionLine, Mode=OneWay}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                         Text="{x:Bind SourceLine}"
                                                         TextWrapping="Wrap" />
                                                     <TextBlock
@@ -230,14 +240,23 @@
                                                         TextWrapping="Wrap"
                                                         Visibility="{x:Bind ActionStatusVisibility, Mode=OneWay}" />
                                                 </StackPanel>
-                                                <Button
+                                                <StackPanel
                                                     Grid.Column="2"
                                                     VerticalAlignment="Top"
-                                                    Click="OnItemActionClick"
-                                                    Content="{x:Bind ActionText, Mode=OneWay}"
-                                                    IsEnabled="{x:Bind ActionEnabled, Mode=OneWay}"
-                                                    Style="{StaticResource Gnome.OutlinedButtonStyle}"
-                                                    Visibility="{x:Bind ActionVisibility, Mode=OneWay}" />
+                                                    Spacing="{StaticResource Md3.Spacing.Xs}">
+                                                    <Button
+                                                        Click="OnItemActionClick"
+                                                        Content="{x:Bind ActionText, Mode=OneWay}"
+                                                        IsEnabled="{x:Bind ActionEnabled, Mode=OneWay}"
+                                                        Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                                                        Visibility="{x:Bind ActionVisibility, Mode=OneWay}" />
+                                                    <Button
+                                                        Click="OnUninstallClick"
+                                                        Content="{StaticResource Software.UninstallButton}"
+                                                        IsEnabled="{x:Bind UninstallEnabled, Mode=OneWay}"
+                                                        Style="{StaticResource Gnome.OutlinedButtonStyle}"
+                                                        Visibility="{x:Bind UninstallVisibility, Mode=OneWay}" />
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

@@ -118,7 +118,8 @@ metadata:
 
 - `routePolicy`：探测超时 `probeTimeoutMilliseconds: 2500`、探测字节 `probeBytes: 65536`、延迟/吞吐权重、缓存 `cacheMinutes: 30`、GitHub 镜像前缀列表（`direct`、`ghproxy`、`ghfast`、`ghproxy-net`）。
 - `phases[]`：P0 运行库 / P1 eNSP 前置依赖 / P2 开源软件与音视频替代 / P3 商业与厂商客户端 / P3.5 可选项 / P4 eNSP 本体 / P5 开发大类 / P6 依赖收尾。
-- `items[]` 常见字段：`id`、`name`、`publisher`、`version`、`category`、`group`、`description`、`phase`、`order`、`defaultSelected`、`requiresAdmin`（这里指 **Windows 管理员权限，不是终末地那位**）、`autoSelectWith`、`note`、`download{type, url, repo, assetRegex, packageId, fileName}`、`install{kind, args, successExitCodes, timeoutMinutes}`、以及互斥/手动下载等标记。
+- `items[]` 常见字段：`id`、`name`、`publisher`、`version`、`category`、`group`、`description`、`phase`、`order`、`defaultSelected`、`requiresAdmin`（这里指 **Windows 管理员权限，不是终末地那位**）、`autoSelectWith`、`note`、`detect{displayNamePatterns, publisherPatterns, appxName}`、`download{type, url, repo, assetRegex, packageId, fileName}`、`install{kind, args, successExitCodes, timeoutMinutes}`、以及互斥/手动下载等标记。
+- `detect` 可选：用于把清单条目匹配到注册表卸载项（正则）或 Appx/MSIX 包名；缺省按条目名称启发式匹配。软件页据此显示“已安装 + 本机版本”，并与最新版本比较显示“更新”与“卸载”。
 - 流程：先自动下载（`download`），再由用户点卡片上的“安装”（`install`）；`type: manual` 的条目只给官方页面链接。
 
 ### 5.2 `drivers/`

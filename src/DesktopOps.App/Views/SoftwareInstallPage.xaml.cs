@@ -24,6 +24,7 @@ public sealed partial class SoftwareInstallPage : Page
             services.SoftwareCatalog,
             services.SoftwarePlanner,
             services.SoftwareInstall,
+            services.SoftwareStatus,
             services.Strings);
         ViewModel.LocalFileRequested += OnLocalFileRequested;
         InitializeComponent();
@@ -171,7 +172,10 @@ public sealed partial class SoftwareInstallPage : Page
             }
 
             await ViewModel.DownloadItemAsync(item);
-            return;
+            if (!(item.IsInstalled && item.HasUpdate && !string.IsNullOrWhiteSpace(item.DownloadedPath)))
+            {
+                return;
+            }
         }
 
         var detail = string.IsNullOrWhiteSpace(item.DownloadedPath) ? item.Source : item.DownloadedPath;
@@ -199,6 +203,44 @@ public sealed partial class SoftwareInstallPage : Page
         {
             await ShowMessageAsync(_strings.Get("Software.EnspLoopbackTitle"), _strings.Get("Software.EnspLoopbackMessage"));
         }
+    }
+
+    private async void OnUninstallClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SoftwareItemViewModel item } || ViewModel.IsBusy || item.IsItemBusy)
+        {
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Format("Software.UninstallConfirmTitleFormat", item.Name),
+            Content = new TextBlock
+            {
+                Text = _strings.Get("Software.UninstallConfirmBody"),
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = _strings.Get("Software.UninstallButton"),
+            CloseButtonText = _strings.Get("Software.ConfirmClose"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        await ViewModel.UninstallItemAsync(item);
+    }
+
+    private async void OnRefreshStatusClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsBusy)
+        {
+            return;
+        }
+
+        await ViewModel.RefreshStatusesAsync();
     }
 
     private void OnGroupHeaderTapped(object sender, TappedRoutedEventArgs e)

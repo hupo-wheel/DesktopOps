@@ -67,7 +67,7 @@ public sealed record SoftwareCatalogItem(
     /// <summary>下载来源类型（githubRelease/direct/winget/command/manual）。</summary>
     public string DownloadKind { get; init; } = string.Empty;
 
-    /// <summary>安装方式（exe/msi/winget/command/uvTool/manual）。</summary>
+    /// <summary>安装方式（exe/msi/msix/winget/command/uvTool/manual）。</summary>
     public string InstallKind { get; init; } = string.Empty;
 
     /// <summary>是否需要用户手动从官方页面下载。</summary>
@@ -75,6 +75,27 @@ public sealed record SoftwareCatalogItem(
 
     /// <summary>官方入口地址（手动下载/打开页面时使用）。</summary>
     public string ManualUrl { get; init; } = string.Empty;
+
+    /// <summary>winget 包标识（用于查询最新版本）。</summary>
+    public string WingetPackageId { get; init; } = string.Empty;
+
+    /// <summary>GitHub 仓库（owner/repo）。</summary>
+    public string GitHubRepo { get; init; } = string.Empty;
+
+    /// <summary>GitHub Release 资产匹配正则。</summary>
+    public string GitHubAssetRegex { get; init; } = string.Empty;
+
+    /// <summary>direct 下载地址（用于从地址提取版本号）。</summary>
+    public string DownloadUrl { get; init; } = string.Empty;
+
+    /// <summary>已安装检测的显示名正则（清单 detect.displayNamePatterns）。</summary>
+    public IReadOnlyList<string> DetectionDisplayNamePatterns { get; init; } = Array.Empty<string>();
+
+    /// <summary>已安装检测的发行者正则（清单 detect.publisherPatterns）。</summary>
+    public IReadOnlyList<string> DetectionPublisherPatterns { get; init; } = Array.Empty<string>();
+
+    /// <summary>MSIX/Appx 包名（清单 detect.appxName）。</summary>
+    public string DetectionAppxName { get; init; } = string.Empty;
 }
 
 /// <summary>软件目录查询结果。</summary>
@@ -218,4 +239,42 @@ public interface ISoftwareInstallService
         string? downloadedPath = null,
         IProgress<SoftwareInstallProgress>? progress = null,
         CancellationToken cancellationToken = default);
+}
+
+/// <summary>单个软件的安装状态与版本信息。</summary>
+/// <param name="PackageId">清单中的软件标识。</param>
+/// <param name="IsInstalled">本机是否已安装。</param>
+/// <param name="InstalledVersion">本机已安装版本（未知时为空）。</param>
+/// <param name="LatestVersion">当前可获得的最新版本（未知时为空）。</param>
+/// <param name="InstalledDisplayName">检测到的系统和程序名称。</param>
+public sealed record SoftwarePackageStatus(
+    string PackageId,
+    bool IsInstalled,
+    string? InstalledVersion,
+    string? LatestVersion,
+    string? InstalledDisplayName = null);
+
+/// <summary>软件状态检测结果。</summary>
+public sealed record SoftwareInspectionResult(
+    bool Succeeded,
+    string Message,
+    IReadOnlyList<SoftwarePackageStatus> Packages);
+
+/// <summary>卸载执行结果。</summary>
+/// <param name="Succeeded">卸载流程是否成功启动/完成。</param>
+/// <param name="Uninstalled">是否已确认卸载并刷新状态（MSIX 自动卸载为 true；交互式卸载向导弹出后为 false）。</param>
+/// <param name="Message">结果说明。</param>
+public sealed record SoftwareUninstallResult(
+    bool Succeeded,
+    bool Uninstalled,
+    string Message);
+
+/// <summary>本机已安装软件检测与卸载接口。</summary>
+public interface ISoftwareStatusService
+{
+    /// <summary>检测全部软件的本机安装状态与最新版本。</summary>
+    Task<SoftwareInspectionResult> InspectAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>通过 Windows 自带的卸载通道卸载指定软件。</summary>
+    Task<SoftwareUninstallResult> UninstallAsync(string packageId, CancellationToken cancellationToken = default);
 }

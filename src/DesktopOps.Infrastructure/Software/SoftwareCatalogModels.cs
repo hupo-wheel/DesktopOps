@@ -123,6 +123,21 @@ public sealed class SoftwareItemDefinition
     public InstallDefinition? Install { get; set; }
 
     public PostInstallDefinition? PostInstall { get; set; }
+
+    public SoftwareDetectionDefinition? Detect { get; set; }
+}
+
+/// <summary>本机已安装检测规则（清单驱动，可选；缺省按名称启发式匹配）。</summary>
+public sealed class SoftwareDetectionDefinition
+{
+    /// <summary>匹配注册表 DisplayName 的正则列表（任一匹配即视为命中）。</summary>
+    public List<string> DisplayNamePatterns { get; set; } = [];
+
+    /// <summary>匹配注册表 Publisher 的正则列表（可选，提供时需同时匹配）。</summary>
+    public List<string> PublisherPatterns { get; set; } = [];
+
+    /// <summary>MSIX/Appx 包名（如 Microsoft.PowerShell）。</summary>
+    public string? AppxName { get; set; }
 }
 
 /// <summary>安装后处理定义（清单驱动）。</summary>
@@ -311,6 +326,7 @@ public static class SoftwareCatalogManifestLoader
 
             ValidateDownload(item);
             ValidatePostInstall(item);
+            ValidateDetect(item);
         }
 
         foreach (var item in document.Items)
@@ -437,6 +453,29 @@ public static class SoftwareCatalogManifestLoader
                 && !rename.To!.Contains('\\') && !rename.To.Contains('/') && !rename.To.Contains(':'),
                 "items.postInstall.desktopShortcutRenames 不能包含路径分隔符：" + item.Id);
         }
+    }
+
+    private static void ValidateDetect(SoftwareItemDefinition item)
+    {
+        if (item.Detect is not { } detect)
+        {
+            return;
+        }
+
+        foreach (var pattern in detect.DisplayNamePatterns.Concat(detect.PublisherPatterns))
+        {
+            Require(!string.IsNullOrWhiteSpace(pattern), "items.detect 的正则不能为空：" + item.Id);
+            try
+            {
+                _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            }
+            catch (ArgumentException)
+            {
+                throw new SoftwareCatalogException("items.detect 正则非法：" + item.Id);
+            }
+        }
+
+        Require(detect.AppxName is null or { Length: > 0 }, "items.detect.appxName 不能为空：" + item.Id);
     }
 
     private static void RequireRelationsPhaseOrder(

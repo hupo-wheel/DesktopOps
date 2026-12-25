@@ -124,6 +124,11 @@ public sealed class AppServices : IDisposable
             Paths.SoftwareToolsDirectory,
             Logger,
             Paths.InboxDirectory);
+        SoftwareStatus = new SoftwareStatusService(
+            softwareCatalogPath,
+            _httpClient,
+            ProcessRunner,
+            Logger);
         SystemCleanup = SystemCleanupService.LoadFromDirectory(
             Path.Combine(manifestDirectory, "cleanup"),
             ProcessRunner,
@@ -264,6 +269,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>软件安装服务；不内置安装包，均为下载后安装。</summary>
     public ISoftwareInstallService SoftwareInstall { get; }
+
+    /// <summary>软件安装状态检测与卸载服务。</summary>
+    public ISoftwareStatusService SoftwareStatus { get; }
 
     /// <summary>系统垃圾清理服务（由 manifests/cleanup/*.yaml 驱动；扫描只读、执行需确认、默认 dry-run）。</summary>
     public ISystemCleanupService SystemCleanup { get; }

@@ -90,4 +90,23 @@
     <x:String x:Key="Software.BadgeSingleChoice">单选互斥</x:String>
     <x:String x:Key="Software.BadgeManual">官方入口手动下载</x:String>
     <x:String x:Key="Software.BadgeManualImport">手工导入</x:String>
+    <x:String x:Key="Software.BadgeInstalled">已安装</x:String>
+    <x:String x:Key="Software.BadgeUpdateAvailable">可更新至 {0}</x:String>
+    <x:String x:Key="Software.VersionUnknown">未知</x:String>
+    <x:String x:Key="Software.LatestVersionUnknown">以官方渠道为准</x:String>
+    <x:String x:Key="Software.VersionLineFormat">最新版本：{0}</x:String>
+    <x:String x:Key="Software.VersionLineInstalledFormat">最新版本：{0}　·　本机版本：{1}</x:String>
+    <x:String x:Key="Software.InstalledStatusFormat">已安装，本机版本 {0}。</x:String>
+    <x:String x:Key="Software.StatusProbing">正在检测本机已安装版本与最新版本…</x:String>
+    <x:String x:Key="Software.StatusInspectedFormat">{0}</x:String>
+    <x:String x:Key="Software.StatusInspectFailedFormat">检测安装状态失败：{0}</x:String>
+    <x:String x:Key="Software.ActionUpdate">更新</x:String>
+    <x:String x:Key="Software.ActionInstalled">已安装</x:String>
+    <x:String x:Key="Software.UninstallButton">卸载</x:String>
+    <x:String x:Key="Software.RefreshStatusButton">刷新状态</x:String>
+    <x:String x:Key="Software.UninstallConfirmTitleFormat">卸载“{0}”？</x:String>
+    <x:String x:Key="Software.UninstallConfirmBody">将调用 Windows「程序和功能」中注册的卸载程序（或系统卸载通道）。卸载不会自动恢复，请确认已保存工作。</x:String>
+    <x:String x:Key="Software.UninstallRunning">正在调用 Windows 程序和功能卸载…</x:String>
+    <x:String x:Key="Software.UninstallStartedFormat">正在卸载：{0}</x:String>
+    <x:String x:Key="Software.UninstallFailedFormat">卸载失败：{0}</x:String>
 </ResourceDictionary>
