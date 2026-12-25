@@ -24,7 +24,8 @@ public sealed record Aria2NextEd2kOptions(
     string? NodesFilePath = null,
     TimeSpan? NoProgressTimeout = null,
     TimeSpan? StartupTimeout = null,
-    TimeSpan? PollInterval = null);
+    TimeSpan? PollInterval = null,
+    bool EnablePortMapping = true);
 
 /// <summary>
 /// 基于 Aria2 Next（原生 ED2K/Kad）子进程与本地 JSON-RPC 的 ED2K 下载器。
@@ -38,6 +39,7 @@ public sealed class Aria2NextEd2kImageDownloader : IEd2kImageDownloader
     private readonly string _serversManifestPath;
     private readonly IEd2kImageDownloader? _fallback;
     private readonly IStructuredLogger? _logger;
+    private readonly byte[] _probeClientHash = RandomNumberGenerator.GetBytes(16);
 
     /// <summary>创建 Aria2 Next ED2K 下载器。</summary>
     /// <param name="options">下载器配置。</param>
@@ -120,7 +122,12 @@ public sealed class Aria2NextEd2kImageDownloader : IEd2kImageDownloader
             throw new ImageAcquisitionException("未找到 ED2K 服务器清单（manifests/ed2k/servers.yaml）。");
         }
 
-        var serverArgument = Aria2NextRpc.BuildServerArgument(servers);
+        var orderedServers = await OrderServersBySourcesAsync(
+            servers,
+            link,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+        var serverArgument = Aria2NextRpc.BuildServerArgument(orderedServers);
         var destinationPath = Path.GetFullPath(request.DestinationPath);
         var destinationDirectory = Path.GetDirectoryName(destinationPath)
             ?? throw new ImageAcquisitionException("ED2K 下载目标路径无效。");
@@ -136,7 +143,12 @@ public sealed class Aria2NextEd2kImageDownloader : IEd2kImageDownloader
             Math.Max(100, DownloadConcurrency.DetectPeerConnections() * 2),
             100,
             200);
-        var config = Aria2NextRpc.BuildConfig(port, secret, serverArgument, connections);
+        var config = Aria2NextRpc.BuildConfig(
+            port,
+            secret,
+            serverArgument,
+            connections,
+            _options.EnablePortMapping);
         await File.WriteAllTextAsync(configPath, config, new UTF8Encoding(false), cancellationToken)
             .ConfigureAwait(false);
 
@@ -208,6 +220,75 @@ public sealed class Aria2NextEd2kImageDownloader : IEd2kImageDownloader
             await StopAsync(rpc, processCts, processTask).ConfigureAwait(false);
             TryDeleteFile(configPath);
         }
+    }
+
+    private async Task<IReadOnlyList<Ed2kServerEndpoint>> OrderServersBySourcesAsync(
+        IReadOnlyList<Ed2kServerEndpoint> servers,
+        Ed2kFileLink link,
+        IProgress<ImageTransferProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (servers.Count <= 1)
+        {
+            return servers;
+        }
+
+        progress?.Report(new ImageTransferProgress("下载", 0, link.SizeBytes, "正在选择最佳 ED2K 服务器…"));
+        var probes = servers.Select(async (server, index) =>
+        {
+            if (!IPAddress.TryParse(server.Host, out var address))
+            {
+                return (Server: server, Index: index, Sources: -1, LatencyMs: long.MaxValue);
+            }
+
+            var stopwatch = Stopwatch.StartNew();
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(6));
+                using var session = await Ed2kServerSession.LoginAsync(
+                    new IPEndPoint(address, server.Port),
+                    _probeClientHash,
+                    timeout.Token).ConfigureAwait(false);
+                var sources = await session.AskSourcesAsync(link.FileHashHex, link.SizeBytes, timeout.Token)
+                    .ConfigureAwait(false);
+                return (Server: server, Index: index, Sources: sources.Count, LatencyMs: stopwatch.ElapsedMilliseconds);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (
+                exception is IOException
+                    or SocketException
+                    or TimeoutException
+                    or OperationCanceledException
+                    or Ed2kProtocolException)
+            {
+                return (Server: server, Index: index, Sources: -1, LatencyMs: long.MaxValue);
+            }
+        }).ToList();
+
+        var results = await Task.WhenAll(probes).ConfigureAwait(false);
+        var ordered = results
+            .Where(item => item.Sources > 0)
+            .OrderByDescending(item => item.Sources)
+            .ThenBy(item => item.LatencyMs)
+            .ThenBy(item => item.Index)
+            .Concat(results.Where(item => item.Sources == 0).OrderBy(item => item.Index))
+            .Concat(results.Where(item => item.Sources < 0).OrderBy(item => item.Index))
+            .Select(item => item.Server)
+            .ToList();
+        await LogAsync(
+            LogLevel.Information,
+            "ed2k.aria2.server-order",
+            new Dictionary<string, object?>
+            {
+                ["first"] = ordered[0].Host + ":" + ordered[0].Port.ToString(CultureInfo.InvariantCulture),
+                ["sources"] = results.Where(item => item.Sources > 0).Sum(item => item.Sources),
+                ["probed"] = results.Length
+            }).ConfigureAwait(false);
+        return ordered;
     }
 
     private Task<ProcessResult> StartProcess(
@@ -499,7 +580,12 @@ internal static class Aria2NextRpc
     internal static string BuildServerArgument(IReadOnlyList<Ed2kServerEndpoint> servers)
         => string.Join(",", servers.Select(server => $"{server.Host.Trim()}:{server.Port}"));
 
-    internal static string BuildConfig(int rpcPort, string rpcSecret, string serverArgument, int maxConnections)
+    internal static string BuildConfig(
+        int rpcPort,
+        string rpcSecret,
+        string serverArgument,
+        int maxConnections,
+        bool enablePortMapping = true)
     {
         var builder = new StringBuilder();
         builder.AppendLine("enable-rpc=true");
@@ -509,7 +595,7 @@ internal static class Aria2NextRpc
         builder.Append("ed2k-server=").AppendLine(serverArgument);
         builder.AppendLine("ed2k-listen-port=0");
         builder.AppendLine("ed2k-udp-listen-port=0");
-        builder.AppendLine("ed2k-port-mapping=false");
+        builder.Append("ed2k-port-mapping=").AppendLine(enablePortMapping ? "true" : "false");
         builder.Append("ed2k-max-connections=").AppendLine(maxConnections.ToString(CultureInfo.InvariantCulture));
         builder.AppendLine("quiet=true");
         builder.AppendLine("summary-interval=0");

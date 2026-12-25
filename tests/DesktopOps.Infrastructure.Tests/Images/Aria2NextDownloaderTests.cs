@@ -21,13 +21,15 @@ public sealed class Aria2NextDownloaderTests
         config.Should().Contain("rpc-listen-port=16888");
         config.Should().Contain("rpc-secret=topsecret");
         config.Should().Contain("ed2k-server=54.37.74.32:4661,57.128.161.24:6666");
-        config.Should().Contain("ed2k-port-mapping=false");
+        config.Should().Contain("ed2k-port-mapping=true");
         config.Should().Contain("ed2k-max-connections=128");
         config.Should().NotContain("ed2k-server-list");
         args.Should().NotContain(argument => argument.Contains("topsecret", StringComparison.Ordinal));
         args.Should().Contain(@"--conf-path=C:\work\aria2.conf");
         args.Should().Contain(@"--state-dir=C:\work\state");
         args.Should().NotContain(argument => argument.StartsWith("--ed2k-node-list", StringComparison.Ordinal));
+        Aria2NextRpc.BuildConfig(16888, "topsecret", "a:1", 100, enablePortMapping: false)
+            .Should().Contain("ed2k-port-mapping=false");
     }
 
     [Fact]
@@ -180,6 +182,82 @@ public sealed class Aria2NextDownloaderTests
     public void ReserveLoopbackPort_Returns_Valid_Port()
     {
         Aria2NextRpc.ReserveLoopbackPort().Should().BeInRange(1024, 65535);
+    }
+
+    [Fact]
+    public void BuildTorrentConfig_And_Arguments_Keep_RpcSecret_Out_Of_CommandLine()
+    {
+        var config = Aria2NextTorrentRpc.BuildConfig(16889, "btsecret", 32);
+        var args = Aria2NextTorrentRpc.BuildArguments(@"C:\work\aria2-bt.conf", @"C:\work\state");
+
+        config.Should().Contain("enable-rpc=true");
+        config.Should().Contain("rpc-listen-all=false");
+        config.Should().Contain("rpc-listen-port=16889");
+        config.Should().Contain("rpc-secret=btsecret");
+        config.Should().Contain("enable-dht=true");
+        config.Should().Contain("enable-peer-exchange=true");
+        config.Should().Contain("bt-max-peers=32");
+        args.Should().NotContain(argument => argument.Contains("btsecret", StringComparison.Ordinal));
+        args.Should().Contain(@"--conf-path=C:\work\aria2-bt.conf");
+        args.Should().Contain(@"--state-dir=C:\work\state");
+    }
+
+    [Fact]
+    public void ParseTorrentStatus_Reads_Metadata_FollowedBy_And_Download_Fields()
+    {
+        using var metadata = JsonDocument.Parse("""
+            {"status":"complete","totalLength":"0","completedLength":"0","followedBy":["c0ffee"]}
+            """);
+        using var downloading = JsonDocument.Parse("""
+            {"status":"active","totalLength":"6985566208","completedLength":"1048576","downloadSpeed":"2048","connections":"35","numSeeders":"12","files":[{"path":"C:\\tmp\\win10.iso"}]}
+            """);
+
+        var metadataStatus = Aria2TorrentStatus.Parse(metadata.RootElement);
+        var downloadStatus = Aria2TorrentStatus.Parse(downloading.RootElement);
+
+        metadataStatus.State.Should().Be("complete");
+        metadataStatus.FollowedByGid.Should().Be("c0ffee");
+        downloadStatus.TotalLength.Should().Be(6985566208);
+        downloadStatus.CompletedLength.Should().Be(1048576);
+        downloadStatus.DownloadSpeed.Should().Be(2048);
+        downloadStatus.Connections.Should().Be(35);
+        downloadStatus.Seeders.Should().Be(12);
+        downloadStatus.FilePath.Should().Be(@"C:\tmp\win10.iso");
+    }
+
+    [Fact]
+    public async Task TorrentDownloadAsync_Falls_Back_When_Executable_Missing()
+    {
+        using var workspace = new TempDirectory();
+        var fallback = new FakeBitTorrentDownloader();
+        var downloader = new Aria2NextBitTorrentImageDownloader(
+            new Aria2NextTorrentOptions(Path.Combine(workspace.Path, "missing-aria2-next.exe")),
+            new NeverProcessRunner(),
+            Path.Combine(workspace.Path, "trackers.yaml"),
+            fallback: fallback);
+        var request = new P2PDownloadRequest(
+            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Win10.iso",
+            Path.Combine(workspace.Path, "work"),
+            Path.Combine(workspace.Path, "win10.iso.part"),
+            2);
+
+        await downloader.DownloadAsync(request, null, CancellationToken.None);
+
+        fallback.Calls.Should().Be(1);
+    }
+
+    private sealed class FakeBitTorrentDownloader : IBitTorrentImageDownloader
+    {
+        public int Calls { get; private set; }
+
+        public Task DownloadAsync(
+            P2PDownloadRequest request,
+            IProgress<ImageTransferProgress>? progress,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.CompletedTask;
+        }
     }
 
     private static HttpResponseMessage JsonResponse(string json)

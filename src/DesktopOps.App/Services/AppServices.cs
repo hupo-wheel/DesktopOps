@@ -13,6 +13,7 @@ using DesktopOps.Infrastructure.Drivers;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Images.P2P;
+using DesktopOps.Infrastructure.Images.Routing;
 using DesktopOps.Infrastructure.Imaging;
 using DesktopOps.Infrastructure.Logging;
 using DesktopOps.Infrastructure.Manifests;
@@ -77,6 +78,7 @@ public sealed class AppServices : IDisposable
             Logger,
             new WimApiAppxDirectScanner()));
         var ed2kServersManifest = Path.Combine(AppContext.BaseDirectory, "manifests", "ed2k", "servers.yaml");
+        var btTrackersManifest = Path.Combine(AppContext.BaseDirectory, "manifests", "bt", "trackers.yaml");
         var aria2Executable = ResolveAria2NextExecutable();
         var aria2Nodes = Path.Combine(Path.GetDirectoryName(aria2Executable) ?? string.Empty, "nodes.dat");
         IEd2kImageDownloader ed2kDownloader = new Aria2NextEd2kImageDownloader(
@@ -87,12 +89,27 @@ public sealed class AppServices : IDisposable
             ed2kServersManifest,
             Logger,
             fallback: new Ed2kImageDownloader(ed2kServersManifest));
-        ImageAcquisition = new ImageAcquisitionService(
+        IBitTorrentImageDownloader torrentDownloader = new Aria2NextBitTorrentImageDownloader(
+            new Aria2NextTorrentOptions(aria2Executable),
+            ProcessRunner,
+            btTrackersManifest,
+            Logger,
+            fallback: new MonoTorrentImageDownloader(_httpClient, btTrackersManifest));
+        var imageAcquisition = new ImageAcquisitionService(
             new ImageCacheOptions { CacheRoot = Paths.CacheRoot },
             _httpClient,
             Logger,
-            new MonoTorrentImageDownloader(_httpClient, Path.Combine(AppContext.BaseDirectory, "manifests", "bt", "trackers.yaml")),
+            torrentDownloader,
             ed2kDownloader);
+        ImageAcquisition = imageAcquisition;
+        var routingPolicy = SourceRoutingPolicyLoader.Load(
+            Path.Combine(AppContext.BaseDirectory, "manifests", "sources", "routing.yaml"));
+        RoutedImageAcquisition = new RoutedImageAcquisitionService(
+            imageAcquisition,
+            new SourceProbeService(_httpClient, ed2kServersManifest, Logger),
+            new SourceMetricsStore(Path.Combine(Paths.RootDirectory, "state", "source-routing.json")),
+            routingPolicy,
+            Logger);
         ImageIndexes = new WimImageIndexService(DismService, Logger);
         SelfCheck = new SelfCheckService(new WindowsSelfCheckProbe(), Logger);
         StartupSelfCheck = new StartupSelfCheckViewModel(
@@ -236,8 +253,11 @@ public sealed class AppServices : IDisposable
     /// <summary>镜像预装 AppX 探测器（只读挂载 + 清单依赖解析 + 缓存）。</summary>
     public IAppxImageProbe AppxProbe { get; }
 
-    /// <summary>镜像获取服务。</summary>
+    /// <summary>镜像获取服务（单源下载、校验与缓存）。</summary>
     public IImageAcquisitionService ImageAcquisition { get; }
+
+    /// <summary>多源选路获取服务（多候选探测、排序与自动切换）。</summary>
+    public IRoutedImageAcquisitionService RoutedImageAcquisition { get; }
 
     /// <summary>镜像索引服务。</summary>
     public IImageIndexService ImageIndexes { get; }

@@ -86,6 +86,12 @@
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
 
+    <!-- 镜像多源选路策略（协议优先级、探测与切换超时、冷却时长）。 -->
+    <Content Include="..\..\manifests\sources\**\*.yaml"
+             Link="manifests\sources\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+
     <!-- 软件安装目录清单：全部软件、阶段顺序、来源与线路策略均由清单驱动。 -->
     <Content Include="..\..\manifests\software\**\*.yaml"
              Link="manifests\software\%(RecursiveDir)%(Filename)%(Extension)"

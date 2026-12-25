@@ -34,16 +34,17 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         new(
             ImageSourceKind.Ed2k,
             "ED2K 链接",
-            "粘贴 ed2k://|file|文件名|大小|哈希|/ 链接后自动识别并开始下载；多服务器并发探测低延迟优选，多源分片并行与断点续传。",
+            "粘贴 ed2k://|file|文件名|大小|哈希|/ 链接；可同时粘贴同镜像的磁力链接（每行一条），工具会自动探测各源并选择最佳路线，无进度时自动切换。",
             "ed2k://|file|镜像文件名.iso|文件字节数|32位哈希|/"),
         new(
             ImageSourceKind.BitTorrent,
             "BitTorrent / 磁力链接",
-            "粘贴 magnet:?xt=urn:btih:... 磁力链接，或浏览/填写 .torrent 文件后自动开始下载；仅支持单文件资源，多 Tracker 与 DHT 自动优选快节点。",
+            "粘贴 magnet:?xt=urn:btih:... 磁力链接，或浏览/填写 .torrent 文件；可与 ED2K 链接同时填写（每行一条）自动多源选路与失败切换。仅支持单文件资源。",
             "magnet:?xt=urn:btih:40位十六进制信息哈希&dn=镜像文件名.iso")
     ];
 
     private readonly IImageAcquisitionService _acquisition;
+    private readonly IRoutedImageAcquisitionService? _routedAcquisition;
     private readonly WizardSession _session;
     private readonly IStructuredLogger? _logger;
     private readonly IProgress<ImageTransferProgress> _progress;
@@ -107,18 +108,21 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
     /// <param name="logger">结构化日志器（可选）。</param>
     /// <param name="isoMedia">ISO 挂载器（可选；为 null 时浏览 ISO 将提示不支持）。</param>
     /// <param name="processorProbe">本机处理器探针（可选；用于锐龙 / 酷睿 8 代+ 的旧版 Windows 弹窗）。</param>
+    /// <param name="routedAcquisition">多源选路获取服务（可选；多行链接时需要）。</param>
     public ImageSourceStepViewModel(
         IImageAcquisitionService acquisition,
         DispatcherQueue dispatcherQueue,
         WizardSession session,
         IStructuredLogger? logger = null,
         IsoMediaMounter? isoMedia = null,
-        ProcessorProbe? processorProbe = null)
+        ProcessorProbe? processorProbe = null,
+        IRoutedImageAcquisitionService? routedAcquisition = null)
     {
         ArgumentNullException.ThrowIfNull(acquisition);
         ArgumentNullException.ThrowIfNull(dispatcherQueue);
         ArgumentNullException.ThrowIfNull(session);
         _acquisition = acquisition;
+        _routedAcquisition = routedAcquisition;
         _session = session;
         _logger = logger;
         _isoMedia = isoMedia;
@@ -204,22 +208,30 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
-        var source = new ImageSourceDescriptor(
-            SelectedSourceKind.Kind,
-            Location.Trim(),
-            ExpectedSha256.Trim());
-
-        var errors = ImageSourceValidator.Validate(source);
-        if (errors.Count > 0)
+        var expectedSha256 = ExpectedSha256.Trim();
+        var parsed = ImageSourceBatchParser.Parse(Location, SelectedSourceKind.Kind, expectedSha256);
+        if (!parsed.Succeeded)
         {
-            SetStatus(InfoBarSeverity.Warning, string.Join(" ", errors));
+            SetStatus(InfoBarSeverity.Warning, string.Join(" ", parsed.Errors));
+            return;
+        }
+
+        var singleSource = parsed.Candidates.Count == 1
+            ? new ImageSourceDescriptor(
+                parsed.Candidates[0].Kind,
+                parsed.Candidates[0].Location,
+                expectedSha256)
+            : null;
+        if (singleSource is null && _routedAcquisition is null)
+        {
+            SetStatus(InfoBarSeverity.Warning, "当前版本不支持多源选路，请只填写一个源地址。");
             return;
         }
 
         // 本地直选的 WIM/ESD 在传输前先做版本检测：XP 及更早直接拒绝，Vista/7/8/8.1 记录处理器兼容警告。
-        if (source.Kind == ImageSourceKind.LocalFile)
+        if (singleSource?.Kind == ImageSourceKind.LocalFile)
         {
-            var localInfo = WimOsVersionReader.TryRead(source.Location);
+            var localInfo = WimOsVersionReader.TryRead(singleSource.Location);
             if (localInfo is { IsUnsupportedLegacy: true })
             {
                 SetStatus(InfoBarSeverity.Error, localInfo.UnsupportedInstallMessage);
@@ -247,10 +259,12 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
 
         try
         {
-            var image = await _acquisition.AcquireAsync(
-                source,
-                _progress,
-                cancellation.Token);
+            var image = singleSource is not null
+                ? await _acquisition.AcquireAsync(singleSource, _progress, cancellation.Token)
+                : await _routedAcquisition!.AcquireAsync(
+                    new ImageSourceBatch(parsed.Candidates, expectedSha256),
+                    _progress,
+                    cancellation.Token);
 
             // 对缓存文件再检测一次：覆盖 SMB/HTTP 来源，并确保任何入口都无法绕过 XP 拒绝。
             var cachedInfo = WimOsVersionReader.TryRead(image.FilePath);
@@ -543,7 +557,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
-        var kind = P2PLinkParser.DetectKind(value);
+        var kind = DetectFirstP2PKind(value);
         if (kind is null)
         {
             return;
@@ -577,6 +591,20 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         _ = AutoStartAfterDebounceAsync(value.Trim(), _autoStartDebounce.Token);
     }
 
+    private static ImageSourceKind? DetectFirstP2PKind(string text)
+    {
+        foreach (var line in text.Replace((char)13, (char)10).Split((char)10))
+        {
+            var kind = P2PLinkParser.DetectKind(line.Trim());
+            if (kind is not null)
+            {
+                return kind;
+            }
+        }
+
+        return null;
+    }
+
     private async Task AutoStartAfterDebounceAsync(string link, CancellationToken cancellationToken)
     {
         try
@@ -598,8 +626,8 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             return;
         }
 
-        var source = new ImageSourceDescriptor(SelectedSourceKind.Kind, link, ExpectedSha256.Trim());
-        if (ImageSourceValidator.Validate(source).Count > 0)
+        var parsed = ImageSourceBatchParser.Parse(link, SelectedSourceKind.Kind, ExpectedSha256.Trim());
+        if (!parsed.Succeeded)
         {
             return;
         }

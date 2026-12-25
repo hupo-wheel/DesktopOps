@@ -8,7 +8,7 @@
             HorizontalAlignment="Stretch"
             Spacing="{StaticResource Md3.Spacing.SectionGap}">
             <controls:PageHeader
-                Description="支持本地文件、SMB/UNC 共享、匿名 HTTP(S)、ED2K 链接与 BitTorrent 磁力链接。粘贴或导入 ED2K / 磁力链接后会自动识别并直接开始下载；本地选择 ISO 后会自动挂载、定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验。复制完成后在下一步解析系统版本并同步扫描预装应用。仅支持 Windows 镜像。"
+                Description="支持本地文件、SMB/UNC 共享、匿名 HTTP(S)、ED2K 链接与 BitTorrent 磁力链接。可同时粘贴同一镜像的 ED2K 与磁力链接（每行一条），工具会探测各候选源、按可用性/协议优先级/源数与延迟/历史吞吐选路，当前源失败或无进度时自动切换。粘贴或导入链接后会自动开始下载；本地选择 ISO 后会自动挂载、定位 sources\install.wim / install.esd，并复制到缓存完成 SHA256 校验。复制完成后在下一步解析系统版本并同步扫描预装应用。仅支持 Windows 镜像。"
                 Title="第 1 步：系统镜像（1/2 选择来源）" />
 
             <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
@@ -30,9 +30,14 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox
-                            Header="源地址"
+                            AcceptsReturn="True"
+                            Header="源地址（多源时每行一条）"
+                            MaxHeight="160"
+                            MinHeight="64"
                             PlaceholderText="{x:Bind ViewModel.Placeholder, Mode=OneWay}"
-                            Text="{x:Bind ViewModel.Location, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            Text="{x:Bind ViewModel.Location, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            TextWrapping="Wrap" />
                         <Button
                             Grid.Column="1"
                             VerticalAlignment="Bottom"

@@ -20,7 +20,8 @@ public sealed partial class ImageSourceStepPage : Page
             services.Wizard,
             services.Logger,
             services.IsoMedia,
-            services.Processor);
+            services.Processor,
+            services.RoutedImageAcquisition);
         ViewModel.LegacyOsCpuWarningRequested += OnLegacyOsCpuWarningRequested;
         InitializeComponent();
         Unloaded += OnUnloaded;

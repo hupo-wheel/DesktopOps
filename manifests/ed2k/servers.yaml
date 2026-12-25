@@ -1,24 +1,67 @@
 schemaVersion: 1
 kind: ed2k.servers
 
-# ED2K 服务器清单（eMule 系服务器）。下载时会并发探测登录延迟，达到目标数量后不再等待其余服务器。
-# 可按需增删；主机名会在运行时解析为 IPv4。
+# ED2K 服务器清单（eMule 系服务器）。
+# 下载前会并发探测各服务器对该文件的源数量，按“源多优先、同源数延迟低优先”排序后交给 Aria2 Next；
+# 未探测到源的服务器保持以下顺序作为回退。eNode 节点放最前作为默认回退。
 servers:
+  - host: 176.125.242.230
+    port: 5555
+    name: emule-qt.org - eNode
+  - host: 176.116.0.51
+    port: 6555
+    name: emule-qt.org - BiG BanG eNode
+  - host: 57.131.35.107
+    port: 4232
+    name: MO-ad-free
+  - host: 91.208.162.182
+    port: 4232
+    name: MO-Server
+  - host: 176.116.0.62
+    port: 7555
+    name: Razorback 4
+  - host: 85.17.116.222
+    port: 6082
+    name: ed2k-rust
   - host: 54.37.74.32
     port: 4661
     name: anarchia networks 1
+  - host: 185.213.22.235
+    port: 4661
+    name: anarchia networks 2
   - host: 57.128.161.24
     port: 6666
     name: Cyberchrist
   - host: 82.192.72.186
     port: 4661
     name: Drunken Donkey Unlimited Server
-  - host: 185.213.22.235
-    port: 4661
-    name: anarchia networks 2
   - host: 37.15.63.130
     port: 4232
     name: Mazinga Server
+  - host: 143.246.192.192
+    port: 4232
+    name: eMule Nordic
+  - host: 212.95.35.240
+    port: 4232
+    name: eMule Cosmic
+  - host: 146.19.248.158
+    port: 4325
+    name: Sharing-Devils No.1
+  - host: 85.121.5.137
+    port: 4232
+    name: Sharing-Devils No.2
+  - host: 91.208.162.55
+    port: 4235
+    name: Sharing-Devils No.3
+  - host: 91.208.162.87
+    port: 4232
+    name: Sharing-Devils No.4
+  - host: 77.42.68.79
+    port: 4232
+    name: Nordic-Server
+  - host: 85.137.248.210
+    port: 56612
+    name: MO-Tardis
   - host: 176.123.5.89
     port: 4725
     name: eMule Sunrise

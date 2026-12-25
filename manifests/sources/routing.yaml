@@ -1,0 +1,17 @@
+schemaVersion: 1
+kind: image.source-routing
+
+# 镜像多源选路策略（类似 BGP 最佳路径 + Arch 镜像优先级）：
+# 1) 先按探测可用性分层：本地/有源 P2P/可达 HTTP > 未知 > 无源 > 不可达；
+# 2) 同层按协议本地优先级（local-preference）排序；
+# 3) 同优先级按源数量、延迟、历史吞吐、输入顺序决胜。
+# 单个候选探测超时；多候选时某候选无进度超过切换秒数则自动切到下一条；失败候选冷却期内降权。
+protocolPriority:
+  LocalFile: 100
+  SmbShare: 95
+  Http: 80
+  BitTorrent: 60
+  Ed2k: 50
+probeTimeoutSeconds: 8
+noProgressSwitchSeconds: 45
+cooldownMinutes: 10

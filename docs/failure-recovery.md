@@ -160,3 +160,10 @@
 | `package.ps1` 找不到 ISCC | 装 Inno Setup 6/7，或用 `-Iscc <路径>` 指定 |
 
 日志位置：`artifacts\logs\bootstrap-<时间戳>.log`。
+
+## 多源获取自动切换
+
+- 同时粘贴同一镜像的 ED2K 与磁力链接时，先并发探测候选源并按 `manifests/sources/routing.yaml` 选路；当前候选失败或超过 `noProgressSwitchSeconds` 无进度会自动切换到下一候选。
+- 每个候选使用独立断点文件，切换不会破坏已下载分片；成功镜像通过校验后清理其他候选临时文件。
+- 失败候选进入 `cooldownMinutes` 冷却并记录在 `ProgramData\DesktopOps\state\source-routing.json`，后续获取会降低其优先级。
+- 全部候选失败时返回逐候选诊断；若 ED2K 与 BT 均无公网源，需要补充可用 HTTP/本地镜像来源。

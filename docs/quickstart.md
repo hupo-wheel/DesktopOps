@@ -86,7 +86,7 @@
 - **本地文件**：填绝对路径，比如 `D:\images\install.wim`（相对路径和 UNC 不支持）。
 - **局域网共享**：`\\server\share\install.wim`，用当前 Windows 登录身份访问，不保存共享凭据。
 - **HTTP/HTTPS**：填直链，匿名下载，地址里不能带用户名密码。
-- **ED2K / 磁力链接**：直接粘贴。ED2K 优先使用 Aria2 Next（服务器清单来自 `manifests/ed2k/servers.yaml`，可选 Kad 引导 `nodes.dat`）；用 `scripts/fetch-aria2.ps1` 按固定版本与 SHA256 下载到 `assets/aria2`，缺失或启动失败时自动回退内置 ED2K 客户端。磁力链接缺少 Tracker 时会自动追加 `manifests/bt/trackers.yaml` 中的公共 Tracker；BT 连接数上限与 CPU 核心数挂钩（每核心 4 条，限制在 8–48 条），分段并行最多 8 路。
+- **ED2K / 磁力链接（支持多源）**：可直接粘贴同一镜像的多个链接（每行一条，例如 ED2K + 磁力）。工具会按 `manifests/sources/routing.yaml` 策略并发探测各候选源，按“可用性 → 协议优先级 → 源数量/延迟 → 历史吞吐 → 输入顺序”选路；当前源失败或超过无进度切换时间会自动切到下一条，并按失败冷却与历史吞吐持久化选路指标到 `ProgramData\DesktopOps\state\source-routing.json`。单 ED2K 仍优先使用 Aria2 Next（`manifests/ed2k/servers.yaml` 服务器池按源数量探测排序，默认启用 UPnP 争取 High ID，可选 Kad `nodes.dat`）；用 `scripts/fetch-aria2.ps1` 按固定版本与 SHA256 下载到 `assets/aria2`，缺失或启动失败时自动回退内置 ED2K 客户端。磁力链接缺少 Tracker 时会追加 `manifests/bt/trackers.yaml` 公共 Tracker；BT 连接数上限与 CPU 核心数挂钩（每核心 4 条，限制在 8–48 条），分段并行最多 8 路。
 
 SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后核对，不匹配立即失败。同一条镜像只缓存一份，第二次获取直接命中缓存。下载中断后保留断点，下次续传。
 
