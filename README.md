@@ -2,6 +2,15 @@
 
 # DesktopOps Assistant
 
+</div>
+
+> [!CAUTION]
+> ### 镜像需要您自行下载和准备
+>
+> 您也可以使用本工具进行镜像下载，但**不保证下载速度能跑满带宽**。
+
+<div align="center">
+
 **Windows 本地重装全流程运维工具**  
 WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 
