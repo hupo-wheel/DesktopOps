@@ -11,6 +11,14 @@
     <x:String x:Key="Software.InstallButton">安装</x:String>
     <x:String x:Key="Software.DownloadButton">下载</x:String>
     <x:String x:Key="Software.DownloadSelectedButton">自动下载所选</x:String>
+    <x:String x:Key="Software.UpdateAllButton">一键更新</x:String>
+    <x:String x:Key="Software.NoUpdatesAvailable">当前没有检测到可更新的软件。</x:String>
+    <x:String x:Key="Software.UpdateAllConfirmTitleFormat">一键更新 {0} 项软件？</x:String>
+    <x:String x:Key="Software.UpdateAllConfirmListHeader">将更新以下 {0} 项：</x:String>
+    <x:String x:Key="Software.UpdateAllConfirmBody">确认后按列表顺序逐个下载并安装新版本（不会自动重启）；请先保存正在处理的工作。</x:String>
+    <x:String x:Key="Software.UpdateAllConfirmPrimary">确认更新</x:String>
+    <x:String x:Key="Software.UpdateAllStartedFormat">开始一键更新，共 {0} 项…</x:String>
+    <x:String x:Key="Software.UpdateAllFinishedFormat">一键更新结束：成功 {0} 项，失败 {1} 项。</x:String>
     <x:String x:Key="Software.OpenOfficialPage">打开官方页面</x:String>
     <x:String x:Key="Software.AlreadyInstalled">已安装</x:String>
     <x:String x:Key="Software.Downloading">正在下载…</x:String>

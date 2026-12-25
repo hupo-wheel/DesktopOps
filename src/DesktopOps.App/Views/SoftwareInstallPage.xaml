@@ -42,6 +42,11 @@
                                 IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
                                 Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                             <Button
+                                Click="OnUpdateAllClick"
+                                Content="{StaticResource Software.UpdateAllButton}"
+                                IsEnabled="{x:Bind ViewModel.UpdateAllEnabled, Mode=OneWay}"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <Button
                                 Click="OnPlanClick"
                                 Content="{StaticResource Software.PlanButton}"
                                 IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"

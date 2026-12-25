@@ -443,7 +443,13 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
 
     public Visibility PlanVisibility => string.IsNullOrWhiteSpace(PlanText) ? Visibility.Collapsed : Visibility.Visible;
 
-    partial void OnIsBusyChanged(bool value) => IsNotBusy = !value;
+    public bool UpdateAllEnabled => !IsBusy && Items.Any(item => item.HasUpdate && !item.IsItemBusy);
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        IsNotBusy = !value;
+        OnPropertyChanged(nameof(UpdateAllEnabled));
+    }
 
     partial void OnPlanTextChanged(string value) => OnPropertyChanged(nameof(PlanVisibility));
 
@@ -484,6 +490,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            OnPropertyChanged(nameof(UpdateAllEnabled));
         }
     }
 
@@ -526,6 +533,93 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         finally
         {
             _statusRefreshing = false;
+            OnPropertyChanged(nameof(UpdateAllEnabled));
+        }
+    }
+
+    /// <summary>返回当前检测到有新版本的软件列表。</summary>
+    public IReadOnlyList<SoftwareItemViewModel> GetUpdateTargets()
+        => Items.Where(item => item.HasUpdate && !item.IsItemBusy).ToList();
+
+    /// <summary>供一键更新确认对话框使用的摘要。</summary>
+    public string BuildUpdateConfirmationSummary()
+    {
+        var targets = GetUpdateTargets();
+        var builder = new StringBuilder();
+        builder.AppendLine(_strings.Format("Software.UpdateAllConfirmListHeader", targets.Count));
+        builder.AppendLine(string.Join(_strings.Get("Software.ListSeparator"), targets.Select(item => item.Name)));
+        builder.AppendLine();
+        builder.Append(_strings.Get("Software.UpdateAllConfirmBody"));
+        return builder.ToString();
+    }
+
+    /// <summary>逐个下载并更新所有检测到有新版本的软件。</summary>
+    public async Task UpdateAllAsync()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var targets = GetUpdateTargets();
+        if (targets.Count == 0)
+        {
+            StatusText = _strings.Get("Software.NoUpdatesAvailable");
+            return;
+        }
+
+        HasPlan = false;
+        ProgressPercent = 0;
+        StatusText = _strings.Format("Software.UpdateAllStartedFormat", targets.Count);
+        ProgressText = StatusText;
+        var succeeded = 0;
+        var failed = 0;
+        var log = new StringBuilder();
+        try
+        {
+            foreach (var item in targets)
+            {
+                if (item.NeedsDownload && string.IsNullOrWhiteSpace(item.DownloadedPath))
+                {
+                    await DownloadItemAsync(item);
+                }
+
+                if (item.IsManualEntry
+                    || item.ActionState is SoftwareItemActionState.Failed or SoftwareItemActionState.Manual)
+                {
+                    failed++;
+                    log.Append("✗ ").Append(item.Name).Append('：').AppendLine(item.ActionStatus);
+                    continue;
+                }
+
+                var result = await InstallItemAsync(item);
+                if (result is { Succeeded: true, Skipped: false })
+                {
+                    succeeded++;
+                    log.Append("✓ ").Append(item.Name).Append('：').AppendLine(result.Message);
+                }
+                else
+                {
+                    failed++;
+                    var reason = result?.Message ?? item.ActionStatus;
+                    log.Append("✗ ").Append(item.Name).Append('：').AppendLine(reason);
+                }
+            }
+
+            StatusText = _strings.Format("Software.UpdateAllFinishedFormat", succeeded, failed);
+            ProgressText = StatusText;
+            ProgressPercent = failed == 0 ? 100 : ProgressPercent;
+            PlanText = log.ToString().TrimEnd();
+            HasPlan = PlanText.Length > 0;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(UpdateAllEnabled));
         }
     }
 

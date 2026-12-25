@@ -243,6 +243,41 @@ public sealed partial class SoftwareInstallPage : Page
         await ViewModel.RefreshStatusesAsync();
     }
 
+    private async void OnUpdateAllClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.IsBusy)
+        {
+            return;
+        }
+
+        var targets = ViewModel.GetUpdateTargets();
+        if (targets.Count == 0)
+        {
+            ViewModel.StatusText = _strings.Get("Software.NoUpdatesAvailable");
+            return;
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Format("Software.UpdateAllConfirmTitleFormat", targets.Count),
+            Content = new TextBlock
+            {
+                Text = ViewModel.BuildUpdateConfirmationSummary(),
+                TextWrapping = TextWrapping.Wrap
+            },
+            PrimaryButtonText = _strings.Get("Software.UpdateAllConfirmPrimary"),
+            CloseButtonText = _strings.Get("Software.ConfirmClose"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        await ViewModel.UpdateAllAsync();
+    }
+
     private void OnGroupHeaderTapped(object sender, TappedRoutedEventArgs e)
     {
         if (sender is Grid { DataContext: SoftwarePhaseGroupViewModel group })
