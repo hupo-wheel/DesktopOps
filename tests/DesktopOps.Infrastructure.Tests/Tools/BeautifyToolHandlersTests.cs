@@ -205,44 +205,6 @@ public sealed class BeautifyToolHandlersTests
     }
 
     [Fact]
-    public async Task ProfileRelocation_DryRun_Returns_Guide_Without_Opening()
-    {
-        var runner = new FakeRunner(new FakeProbe());
-        var handler = new ProfileRelocationToolHandler(runner);
-
-        var result = await handler.ExecuteAsync(
-            new ToolDescriptor("profile-relocation", "家目录", "说明", "profile-relocation", ToolRiskLevel.Medium, false, true, "重装后", "恢复"),
-            new ToolExecutionRequest("profile-relocation"),
-            null,
-            CancellationToken.None);
-
-        result.Succeeded.Should().BeTrue();
-        result.DryRun.Should().BeTrue();
-        result.Message.Should().Contain("完全交由你操作");
-        result.Message.Should().Contain("ProfileImagePath");
-        runner.Requests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ProfileRelocation_Actual_Opens_Users_Directory_Only()
-    {
-        var runner = new FakeRunner(new FakeProbe());
-        var handler = new ProfileRelocationToolHandler(runner);
-
-        var result = await handler.ExecuteAsync(
-            new ToolDescriptor("profile-relocation", "家目录", "说明", "profile-relocation", ToolRiskLevel.Medium, false, true, "重装后", "恢复"),
-            new ToolExecutionRequest("profile-relocation", DryRun: false, Confirmed: true),
-            null,
-            CancellationToken.None);
-
-        result.Succeeded.Should().BeTrue();
-        result.Message.Should().Contain("已打开用户目录");
-        var request = runner.Requests.Should().ContainSingle().Subject;
-        request.FileName.Should().Be("explorer.exe");
-        request.Arguments.Should().ContainSingle().Which.Should().EndWith("Users");
-    }
-
-    [Fact]
     public async Task ToolService_GetStatus_Dispatches_To_Status_Handler()
     {
         var handler = new StatusHandler();

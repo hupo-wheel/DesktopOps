@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移指引 |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移（常用文件夹在线迁移、配置文件离线迁移与注册表备份恢复） |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |

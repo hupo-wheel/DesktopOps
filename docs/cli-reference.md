@@ -223,10 +223,10 @@ tools run  --tool <id> [--apply --confirm] [--catalog <dir>] [--face <字体> --
 
 | 子命令 | 做什么 |
 |---|---|
-| `list` | 列出 `manifests/tools/` 声明的小工具（当前含 `python-env-check`、`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`） |
-| `run` | 默认 dry-run；加 `--apply` 才真实执行，需二次确认的工具必须同时加 `--confirm`；其余 `--key value` 作为处理器参数（如字体修改的 `face/size/bold/action`）。`kind: python` 经内置 embeddable Python 子进程执行；`kind: download-install` 经加权选路下载并校验 SHA256 后运行安装程序；`kind: link` 打开官方页面；`kind: font-changer` 与 MacType 冲突时直接失败；`kind: profile-relocation` 打开 `C:\Users` 并输出迁移步骤。未注册对应 `kind` 的处理器时明确失败且不做任何系统变更 |
+| `list` | 列出 `manifests/tools/` 声明的小工具（当前含 `profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`） |
+| `run` | 默认 dry-run；加 `--apply` 才真实执行，需二次确认的工具必须同时加 `--confirm`；其余 `--key value` 作为处理器参数（如字体修改的 `face/size/bold/action`）。`kind: python` 经内置 embeddable Python 子进程执行；`kind: download-install` 经加权选路下载并校验 SHA256 后运行安装程序；`kind: link` 打开官方页面；`kind: font-changer` 与 MacType 冲突时直接失败；`kind: profile-relocation` 按 `--action` 执行家目录迁移（`known-folders` / `full-profile` / `restore`，配合 `--target`、`--sid`、`--removeSource`），默认 dry-run 输出计划与当前状态。未注册对应 `kind` 的处理器时明确失败且不做任何系统变更 |
 
-示例：`tools run --tool theme-unlock --apply --confirm`（下载官方 UltraUXThemePatcher 并启动向导，结束后自动探测是否 patched）；`tools run --tool font-changer --apply --confirm --face "Microsoft YaHei UI" --size 9 --bold false`；`tools run --tool font-changer --apply --confirm --action restore`。
+示例：`tools run --tool theme-unlock --apply --confirm`（下载官方 UltraUXThemePatcher 并启动向导，结束后自动探测是否 patched）；`tools run --tool font-changer --apply --confirm --face "Microsoft YaHei UI" --size 9 --bold false`；`tools run --tool font-changer --apply --confirm --action restore`；`tools run --tool profile-relocation --apply --confirm --action known-folders --target "D:\Users\hupo"`（在线迁移常用文件夹）；`tools run --tool profile-relocation --apply --confirm --action full-profile --sid S-1-5-21-... --target "D:\Users\alice"`（离线完整迁移，需 WinPE/另一管理员账户）；`tools run --tool profile-relocation --apply --confirm --action restore`。
 
 清单字段与接口见 [manifests-schema.md](manifests-schema.md) 5.5。
 

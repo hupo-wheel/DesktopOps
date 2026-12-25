@@ -1,25 +1,48 @@
 using DesktopOps.Core.Tools;
-using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Tools.ProfileRelocation;
 
 namespace DesktopOps.Infrastructure.Tools;
 
 /// <summary>
-/// kind=profile-relocation 的小工具处理器：家目录完整迁移不做自动判定也不自动修改 ProfileList，
-/// 完全交由用户操作；执行动作仅打开 C:\Users 并返回离线/新建账户迁移步骤说明。
+/// kind=profile-relocation 的小工具处理器：把清单条目分派给 <see cref="ProfileRelocationService"/>，
+/// 支持在线迁移常用文件夹、离线完整迁移用户配置文件与恢复上次迁移，dry-run 仅输出计划。
+/// 参数：action（known-folders 默认 / full-profile / restore）、target（目标目录）、sid（完整迁移的用户 SID）、removeSource（true/false）。
 /// </summary>
-public sealed class ProfileRelocationToolHandler : IToolHandler
+public sealed class ProfileRelocationToolHandler : IToolHandler, IToolStatusHandler
 {
     /// <summary>处理器类型标识。</summary>
     public const string HandlerKind = "profile-relocation";
 
-    private readonly IProcessRunner _processRunner;
+    private readonly ProfileRelocationService _service;
 
     /// <summary>创建处理器。</summary>
-    public ProfileRelocationToolHandler(IProcessRunner processRunner)
-        => _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
+    /// <param name="service">家目录迁移服务。</param>
+    public ProfileRelocationToolHandler(ProfileRelocationService service)
+        => _service = service ?? throw new ArgumentNullException(nameof(service));
 
     /// <inheritdoc />
     public string Kind => HandlerKind;
+
+    /// <inheritdoc />
+    public Task<ToolStatus> GetStatusAsync(ToolDescriptor tool, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        cancellationToken.ThrowIfCancellationRequested();
+        var inspection = _service.Inspect();
+        var moved = inspection.KnownFolders
+            .Where(folder => !folder.IsInsideProfile)
+            .Select(folder => folder.DisplayName)
+            .ToList();
+        var parts = new List<string>
+        {
+            $"当前用户 {inspection.UserName}，配置文件位于 {inspection.ProfilePath}",
+            moved.Count == 0
+                ? "常用文件夹均在配置文件目录内"
+                : "常用文件夹已迁移：" + string.Join("、", moved),
+            inspection.BackupMessage
+        };
+        return Task.FromResult(new ToolStatus(ToolStatusKind.Ready, string.Join("；", parts)));
+    }
 
     /// <inheritdoc />
     public async Task<ToolExecutionResult> ExecuteAsync(
@@ -30,59 +53,35 @@ public sealed class ProfileRelocationToolHandler : IToolHandler
     {
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(request);
-        var usersRoot = Path.GetDirectoryName(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd(Path.DirectorySeparatorChar));
-        if (string.IsNullOrWhiteSpace(usersRoot))
+        var parameters = request.Parameters ?? new Dictionary<string, string>();
+        var action = Read(parameters, "action").ToLowerInvariant();
+        var mode = action switch
         {
-            usersRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System)[..3], "Users");
-        }
-
-        var guide = BuildGuide(usersRoot);
-        if (request.DryRun)
+            "" or "known-folders" => ProfileRelocationMode.KnownFolders,
+            "full-profile" => ProfileRelocationMode.FullProfile,
+            "restore" => ProfileRelocationMode.Restore,
+            _ => (ProfileRelocationMode?)null
+        };
+        if (mode is null)
         {
-            progress?.Report(1);
             return new ToolExecutionResult(
-                true,
-                true,
-                "预演：将打开 " + usersRoot + " 并展示迁移步骤（不自动判定旧家目录位置，不自动修改系统）；未实际打开文件夹。\n" + guide);
+                false,
+                request.DryRun,
+                "未知的家目录迁移操作：" + action + "（支持 known-folders / full-profile / restore）。");
         }
 
-        var opened = true;
-        string? openError = null;
-        try
-        {
-            var result = await _processRunner.RunAsync(
-                new ProcessRequest
-                {
-                    FileName = "explorer.exe",
-                    Arguments = [usersRoot],
-                    Timeout = TimeSpan.FromSeconds(30)
-                },
-                cancellationToken).ConfigureAwait(false);
-            opened = result.ExitCode == 0;
-            if (!opened)
-            {
-                openError = "explorer 退出码 " + result.ExitCode;
-            }
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            opened = false;
-            openError = exception.Message;
-        }
-
-        progress?.Report(1);
-        var prefix = opened
-            ? "已打开用户目录：" + usersRoot
-            : "未能自动打开目录（" + openError + "），请手动打开：" + usersRoot;
-        return new ToolExecutionResult(true, false, prefix + "\n" + guide);
+        var removeSource = bool.TryParse(Read(parameters, "removeSource"), out var parsed) && parsed;
+        var options = new ProfileRelocationOptions(
+            mode.Value,
+            Read(parameters, "target"),
+            Read(parameters, "sid"),
+            removeSource);
+        var result = await _service.ExecuteAsync(options, request.DryRun, progress, cancellationToken).ConfigureAwait(false);
+        return new ToolExecutionResult(result.Succeeded, result.DryRun, result.Message);
     }
 
-    private static string BuildGuide(string usersRoot)
-        => "家目录完整迁移完全交由你操作（程序不自动判定旧家目录在哪个磁盘，也不会自动改 ProfileList）：\n"
-            + "1. 离线迁移（推荐）：进入 WinPE 或卸载系统盘后，把原 C:\\Users\\<用户名> 整个文件夹复制到目标盘，例如 D:\\Users\\<用户名>；\n"
-            + "2. 修改注册表 HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\<SID> 的 ProfileImagePath 为新的完整路径（SID 可在同一键下按用户名确认）；\n"
-            + "3. 新建账户方案：先创建新本地账户并登录生成配置文件，再注销后用管理员账户离线移动文件夹并改 ProfileImagePath；\n"
-            + "4. 仅迁移常用文件夹：登录原账户，在“桌面/文档/下载/图片/音乐/视频”文件夹属性 > 位置 中更改路径并移动文件；\n"
-            + "5. 操作前请先备份注册表与重要数据；请在 " + usersRoot + " 中确认当前用户名文件夹与历史文件夹。"; 
+    private static string Read(IReadOnlyDictionary<string, string> parameters, string key)
+        => parameters.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : string.Empty;
 }

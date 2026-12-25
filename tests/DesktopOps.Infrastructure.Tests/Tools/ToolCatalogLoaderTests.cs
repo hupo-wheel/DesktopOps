@@ -147,15 +147,15 @@ public sealed class ToolCatalogLoaderTests
     }
 
     [Fact]
-    public void Real_Tools_Catalog_Loads_And_Declares_Python_Env_Check()
+    public void Real_Tools_Catalog_Loads_And_Keeps_Python_As_Reserved_Interface()
     {
         var catalogs = ToolCatalogLoader.LoadDirectory(FindCatalogDirectory());
 
         catalogs.Select(catalog => catalog.Metadata!.Id).Should().Contain("post-deploy-tools");
-        var tool = catalogs.SelectMany(catalog => catalog.Tools).Single(item => item.Id == "python-env-check");
-        tool.Kind.Should().Be("python");
-        tool.Script.Should().Be("python_env_check.py");
-        tool.SupportsDryRun.Should().BeTrue();
+        var tools = catalogs.SelectMany(catalog => catalog.Tools).ToList();
+        tools.Should().NotContain(tool => tool.Id == "python-env-check");
+        tools.Should().NotContain(tool => tool.Kind == "python");
+        tools.Should().OnlyContain(tool => tool.SupportsDryRun);
     }
 
     [Fact]
@@ -245,9 +245,8 @@ public sealed class ToolCatalogLoaderTests
         var catalogs = ToolCatalogLoader.LoadDirectory(FindCatalogDirectory());
 
         var tools = catalogs.SelectMany(catalog => catalog.Tools).ToList();
-        tools.Select(tool => tool.Id).Should().Contain(
+        tools.Select(tool => tool.Id).Should().BeEquivalentTo(
         [
-            "python-env-check",
             "profile-relocation",
             "theme-unlock",
             "mactype",

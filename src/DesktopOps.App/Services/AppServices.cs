@@ -26,6 +26,7 @@ using DesktopOps.Infrastructure.Settings;
 using DesktopOps.Infrastructure.Software;
 using DesktopOps.Infrastructure.Tools;
 using DesktopOps.Infrastructure.Tools.FontChanger;
+using DesktopOps.Infrastructure.Tools.ProfileRelocation;
 using Microsoft.UI.Dispatching;
 
 namespace DesktopOps.App.Services;
@@ -140,6 +141,11 @@ public sealed class AppServices : IDisposable
         var fontChanger = new FontChangerService(
             new SystemFontApi(),
             Path.Combine(Paths.RootDirectory, "tools", "font-changer-backup.json"));
+        ProfileRelocation = new ProfileRelocationService(
+            ProcessRunner,
+            new WindowsProfileRegistry(ProcessRunner),
+            new PhysicalProfileFileSystem(),
+            Path.Combine(Paths.RootDirectory, "tools", "profile-relocation"));
         Tools = ToolService.LoadFromDirectory(
             toolsDirectory,
             new IToolHandler[]
@@ -148,7 +154,7 @@ public sealed class AppServices : IDisposable
                 new LinkToolHandler(UrlLauncher, toolProbe),
                 new DownloadInstallToolHandler(toolDownloader, ProcessRunner, toolProbe),
                 new FontChangerToolHandler(fontChanger, toolProbe),
-                new ProfileRelocationToolHandler(ProcessRunner)
+                new ProfileRelocationToolHandler(ProfileRelocation)
             },
             Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
@@ -264,6 +270,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>重装后「小工具」服务（由 manifests/tools/*.yaml 驱动）。</summary>
     public IToolService Tools { get; }
+
+    /// <summary>家目录迁移服务（界面配置对话框与状态预填使用）。</summary>
+    public ProfileRelocationService ProfileRelocation { get; }
 
     /// <summary>外部 HTTPS 链接启动器（官方页面/主题站跳转）。</summary>
     public IUrlLauncher UrlLauncher { get; }

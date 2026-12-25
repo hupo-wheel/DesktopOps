@@ -153,6 +153,16 @@ public sealed class FontChangerTests : IDisposable
         snapshot.IconFont.Should().HaveCount(92);
     }
 
+    [Fact]
+    public void SystemFontCatalog_Lists_Installed_Families_Without_Vertical_Duplicates()
+    {
+        var fonts = SystemFontCatalog.GetInstalledFontFamilies();
+
+        fonts.Should().NotBeEmpty();
+        fonts.Should().OnlyContain(name => !string.IsNullOrWhiteSpace(name) && !name.StartsWith('@'));
+        fonts.Distinct(StringComparer.OrdinalIgnoreCase).Should().HaveCount(fonts.Count);
+    }
+
     private string BackupPath() => Path.Combine(_workspace.Root, "tools", "font-changer-backup.json");
 
     private static ToolDescriptor Tool()

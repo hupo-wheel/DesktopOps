@@ -5,6 +5,7 @@ using DesktopOps.Infrastructure.Processes;
 using DesktopOps.Infrastructure.Software;
 using DesktopOps.Infrastructure.Tools;
 using DesktopOps.Infrastructure.Tools.FontChanger;
+using DesktopOps.Infrastructure.Tools.ProfileRelocation;
 
 namespace DesktopOps.Cli.Commands;
 
@@ -113,7 +114,11 @@ internal static class ToolsCommands
             new FontChangerToolHandler(
                 new FontChangerService(new SystemFontApi(), Path.Combine(paths.RootDirectory, "tools", "font-changer-backup.json")),
                 probe),
-            new ProfileRelocationToolHandler(processRunner)
+            new ProfileRelocationToolHandler(new ProfileRelocationService(
+                processRunner,
+                new WindowsProfileRegistry(processRunner),
+                new PhysicalProfileFileSystem(),
+                Path.Combine(paths.RootDirectory, "tools", "profile-relocation")))
         };
         return ToolService.LoadFromDirectory(catalogDirectory, handlers, logger);
     }
@@ -169,5 +174,7 @@ internal static class ToolsCommands
         Console.WriteLine("    列出 manifests/tools 声明的小工具（当前为接口预留，默认无具体工具）。");
         Console.WriteLine("  tools run --tool <id> [--apply --confirm] [--catalog <dir>] [--face <字体> --size <磅> --bold true|false | --action restore]");
         Console.WriteLine("    默认 dry-run；--apply 才真实执行，需二次确认的工具必须同时加 --confirm；其余 --key value 作为处理器参数（如字体修改的 face/size/bold/action）。");
+        Console.WriteLine("    家目录迁移：--action known-folders --target D:\\Users\\<用户名> [--removeSource true]（在线迁移常用文件夹）；");
+        Console.WriteLine("               --action full-profile --sid <SID> --target D:\\Users\\<用户名>（离线完整迁移，非当前账户）；--action restore（恢复上次迁移注册表）。");
     }
 }

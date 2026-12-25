@@ -31,10 +31,6 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
                             TextWrapping="Wrap" />
-                        <TextBlock
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind ViewModel.PythonStatusText, Mode=OneWay}"
-                            TextWrapping="Wrap" />
                     </StackPanel>
                     <Button
                         Grid.Column="1"

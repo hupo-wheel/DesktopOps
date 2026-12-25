@@ -17,7 +17,7 @@ manifests/
     firpe.yaml
   optimize/                 Dism++ 等来源的系统优化目录（含 gpo/ 等价表、overrides/ 覆盖与冲突规则）
   cleanup/                  垃圾清理目录（Dism++ 空间回收、小鱼儿yr 清理项，kind: cleanup.catalog）
-  tools/                    重装后「小工具」目录（kind: tool.catalog；含 scripts/ 与 python-env-check）
+  tools/                    重装后「小工具」目录（kind: tool.catalog；含预留的 scripts/）
   software/catalog.yaml     界面「软件安装」的分阶段软件目录
   drivers/                  驱动备份排除、WU 驱动过滤、存储控制器、虚拟化等规则
   debloat/                  AppX 去留名单、首登优化与 Defender 策略
@@ -164,10 +164,10 @@ metadata:
 - `kind: link`：`url`（HTTPS）必填；仅打开官方页面，不下载不修改系统；`detect: oldnewexplorer` 时展示安装状态。
 - `kind: download-install`：`downloadUrl`（HTTPS）、`sha256`（64 位十六进制）、`fileName`（安全的 `.exe/.msi` 文件名）、`detect`（`uxtheme-patched` / `mactype` / `oldnewexplorer`）必填；`installArgs[]` 为空表示交互安装向导。下载经 `ToolArtifactDownloader` 复用 `DownloadRouteSelector`（延迟 + 吞吐加权）与 `routePolicy.githubMirrors`，校验 SHA256 后经 `IProcessRunner` 运行安装程序，结束自动探测状态。
 - `kind: font-changer`：基于 `Tatsu-syo/noMeiryoUI`（MIT）移植的字体修改；参数 `action=apply|restore`、`face`、`size`、`bold`；检测到 MacType 时禁止执行；`conflictsWith` 建议声明 `mactype`。
-- `kind: profile-relocation`：仅打开 `C:\Users` 并返回迁移步骤，不自动判定旧家目录位置、不自动修改 `ProfileList`。
+- `kind: profile-relocation`：由 `ProfileRelocationService` 执行家目录迁移，参数 `action`（`known-folders` 默认 / `full-profile` / `restore`）、`target`、`sid`、`removeSource`。`known-folders` 在线把桌面/文档/下载/图片/音乐/视频复制（robocopy）到目标目录并更新 `HKCU\...\User Shell Folders`；`full-profile` 仅在非当前用户（WinPE 或其他管理员账户）下执行，先 `reg export` ProfileList 键备份，再 robocopy 复制并更新 `ProfileImagePath`；`restore` 按备份还原注册表路径。所有注册表写入与复制经 `IProcessRunner`，执行前自动备份，计划生成（预演）只读。
 - 约束：`high` 必须 `requiresConfirmation: true`；缺少处理器时执行明确失败、不做任何系统变更；所有处理器 dry-run 只返回计划不修改系统；状态探测实现 `IToolStatusHandler`（只读）。
-- 示例条目见 `manifests/tools/catalog.yaml`（`python-env-check`、`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`）。
-- 接口：`IToolCatalogProvider`、`IToolService`、`IToolHandler`、`IToolStatusHandler`、`IUrlLauncher`（`src/DesktopOps.Core/Tools/`）；实现在 `src/DesktopOps.Infrastructure/Tools/`（`ToolService`、`PythonToolHandler`、`BundledPythonRuntime`、`ToolArtifactDownloader`、`LinkToolHandler`、`DownloadInstallToolHandler`、`FontChanger/`、`ProfileRelocationToolHandler`、`IToolSystemProbe`）。
+- 示例条目见 `manifests/tools/catalog.yaml`（`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`）；`kind: python` 与内置运行时仅作为预留接口，当前清单不声明 Python 工具。
+- 接口：`IToolCatalogProvider`、`IToolService`、`IToolHandler`、`IToolStatusHandler`、`IUrlLauncher`（`src/DesktopOps.Core/Tools/`）；实现在 `src/DesktopOps.Infrastructure/Tools/`（`ToolService`、`PythonToolHandler`、`BundledPythonRuntime`、`ToolArtifactDownloader`、`LinkToolHandler`、`DownloadInstallToolHandler`、`FontChanger/`、`ProfileRelocation/`（`ProfileRelocationService`、`WindowsProfileRegistry`、`PhysicalProfileFileSystem`）、`ProfileRelocationToolHandler`、`IToolSystemProbe`）。
 
 ### 5.6 其余
 

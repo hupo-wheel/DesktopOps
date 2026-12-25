@@ -2,25 +2,30 @@ using System.Globalization;
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
 using DesktopOps.Core.Tools;
+using DesktopOps.Infrastructure.Tools.FontChanger;
+using DesktopOps.Infrastructure.Tools.ProfileRelocation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>小工具页：读取 manifests/tools 清单与状态、展示内置 Python 状态并执行选中的小工具。</summary>
+/// <summary>小工具页：读取 manifests/tools 清单与状态、执行选中的小工具。</summary>
 public sealed partial class ToolsPage : Page
 {
     private const string FontChangerKind = "font-changer";
+    private const string ProfileRelocationKind = "profile-relocation";
     private bool _loaded;
     private readonly StringResources _strings;
     private readonly IUrlLauncher _launcher;
+    private readonly ProfileRelocationService _profileRelocation;
 
     public ToolsPage()
     {
         var services = ((App)Application.Current).Services;
         _strings = services.Strings;
         _launcher = services.UrlLauncher;
-        ViewModel = new ToolsViewModel(services.Tools, services.Python, services.Strings);
+        _profileRelocation = services.ProfileRelocation;
+        ViewModel = new ToolsViewModel(services.Tools, services.Strings);
         InitializeComponent();
         Loaded += OnLoaded;
     }
@@ -71,6 +76,12 @@ public sealed partial class ToolsPage : Page
             return;
         }
 
+        if (string.Equals(item.Kind, ProfileRelocationKind, StringComparison.Ordinal))
+        {
+            await RunProfileRelocationAsync(item);
+            return;
+        }
+
         if (item.Model.RequiresConfirmation)
         {
             var body = string.Equals(item.Kind, "download-install", StringComparison.Ordinal)
@@ -110,11 +121,18 @@ public sealed partial class ToolsPage : Page
 
     private async Task RunFontChangerAsync(ToolItemViewModel item)
     {
-        var faceBox = new TextBox
+        var fonts = LoadInstalledFonts();
+        var preferredFont = fonts.Contains("Microsoft YaHei UI", StringComparer.OrdinalIgnoreCase)
+            ? "Microsoft YaHei UI"
+            : fonts.FirstOrDefault();
+        var faceBox = new ComboBox
         {
             Header = _strings.Get("Tools.FontFaceLabel"),
-            Text = "Microsoft YaHei UI",
-            PlaceholderText = "Microsoft YaHei UI"
+            ItemsSource = fonts,
+            SelectedItem = preferredFont,
+            PlaceholderText = _strings.Get("Tools.FontFacePlaceholder"),
+            MaxDropDownHeight = 360,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         var sizeBox = new NumberBox
         {
@@ -167,15 +185,184 @@ public sealed partial class ToolsPage : Page
             return;
         }
 
+        if (faceBox.SelectedItem is not string selectedFace || string.IsNullOrWhiteSpace(selectedFace))
+        {
+            item.ResultText = _strings.Get("Tools.ResultFailurePrefix") + _strings.Get("Tools.FontFaceRequired");
+            return;
+        }
+
         await ViewModel.ExecuteAsync(
             item,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["action"] = "apply",
-                ["face"] = string.IsNullOrWhiteSpace(faceBox.Text) ? "Microsoft YaHei UI" : faceBox.Text.Trim(),
+                ["face"] = selectedFace.Trim(),
                 ["size"] = size.ToString("0.##", CultureInfo.InvariantCulture),
                 ["bold"] = (boldBox.IsChecked == true) ? "true" : "false"
             });
+    }
+
+    private static List<string> LoadInstalledFonts()
+    {
+        try
+        {
+            var fonts = SystemFontCatalog.GetInstalledFontFamilies();
+            if (fonts.Count > 0)
+            {
+                return [.. fonts];
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // 字体枚举失败时退回常用字体，避免对话框无法选择。
+        }
+
+        return ["Microsoft YaHei UI", "Microsoft YaHei", "SimSun", "Segoe UI"];
+    }
+
+    private async Task RunProfileRelocationAsync(ToolItemViewModel item)
+    {
+        var inspection = _profileRelocation.Inspect();
+        var infoBlock = new TextBlock
+        {
+            Text = _strings.Format(
+                "Tools.ProfileCurrentFormat",
+                inspection.UserName,
+                inspection.ProfilePath,
+                inspection.BackupMessage),
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var modeSelector = new RadioButtons
+        {
+            Header = _strings.Get("Tools.ProfileModeLabel"),
+            SelectedIndex = 0
+        };
+        modeSelector.Items.Add(_strings.Get("Tools.ProfileModeKnownFolders"));
+        modeSelector.Items.Add(_strings.Get("Tools.ProfileModeFullProfile"));
+        modeSelector.Items.Add(_strings.Get("Tools.ProfileModeRestore"));
+
+        var detailBlock = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.8
+        };
+        var knownList = string.Join("\n", inspection.KnownFolders.Select(folder => $"  {folder.DisplayName}：{folder.CurrentPath}"));
+        var targetBox = new TextBox
+        {
+            Header = _strings.Get("Tools.ProfileTargetLabel"),
+            PlaceholderText = _strings.Get("Tools.ProfileTargetPlaceholder"),
+            Text = BuildDefaultProfileTarget(inspection.UserName)
+        };
+        var profileBox = new ComboBox
+        {
+            Header = _strings.Get("Tools.ProfileSelectLabel"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = _strings.Get("Tools.ProfileNoOtherProfiles")
+        };
+        foreach (var profile in inspection.Profiles.Where(profile => !profile.IsCurrentUser))
+        {
+            profileBox.Items.Add(new ComboBoxItem
+            {
+                Content = $"{profile.AccountName}（{profile.ImagePath}）",
+                Tag = profile
+            });
+        }
+
+        if (profileBox.Items.Count > 0)
+        {
+            profileBox.SelectedIndex = 0;
+        }
+
+        var removeSourceBox = new CheckBox
+        {
+            Content = _strings.Get("Tools.ProfileRemoveSourceLabel"),
+            IsChecked = false
+        };
+
+        void UpdateState()
+        {
+            var selected = modeSelector.SelectedIndex;
+            detailBlock.Text = selected switch
+            {
+                0 => _strings.Format("Tools.ProfileKnownFoldersDetailFormat", knownList),
+                1 => _strings.Get("Tools.ProfileFullDetail"),
+                _ => _strings.Get("Tools.ProfileRestoreDetail")
+            };
+            targetBox.Visibility = selected == 2 ? Visibility.Collapsed : Visibility.Visible;
+            profileBox.Visibility = selected == 1 ? Visibility.Visible : Visibility.Collapsed;
+            removeSourceBox.Visibility = selected == 2 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        modeSelector.SelectionChanged += (_, _) => UpdateState();
+        UpdateState();
+
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(infoBlock);
+        panel.Children.Add(modeSelector);
+        panel.Children.Add(detailBlock);
+        panel.Children.Add(targetBox);
+        panel.Children.Add(profileBox);
+        panel.Children.Add(removeSourceBox);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = _strings.Get("Tools.ProfileDialogTitle"),
+            Content = new ScrollViewer { MaxHeight = 460, Content = panel },
+            PrimaryButtonText = _strings.Get("Tools.ProfilePrimary"),
+            SecondaryButtonText = _strings.Get("Tools.ProfilePreviewSecondary"),
+            CloseButtonText = _strings.Get("Tools.ConfirmClose"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        var choice = await dialog.ShowAsync();
+        if (choice == ContentDialogResult.None)
+        {
+            return;
+        }
+
+        var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var mode = modeSelector.SelectedIndex;
+        if (mode == 0)
+        {
+            parameters["action"] = "known-folders";
+            parameters["target"] = targetBox.Text.Trim();
+            parameters["removeSource"] = removeSourceBox.IsChecked == true ? "true" : "false";
+        }
+        else if (mode == 1)
+        {
+            parameters["action"] = "full-profile";
+            parameters["target"] = targetBox.Text.Trim();
+            if (profileBox.SelectedItem is ComboBoxItem { Tag: ProfileInfo profile })
+            {
+                parameters["sid"] = profile.Sid;
+            }
+
+            parameters["removeSource"] = removeSourceBox.IsChecked == true ? "true" : "false";
+        }
+        else
+        {
+            parameters["action"] = "restore";
+        }
+
+        await ViewModel.ExecuteAsync(item, parameters, dryRun: choice == ContentDialogResult.Secondary);
+    }
+
+    private static string BuildDefaultProfileTarget(string userName)
+    {
+        try
+        {
+            var systemRoot = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ?? string.Empty;
+            var drive = DriveInfo.GetDrives().FirstOrDefault(candidate =>
+                candidate.DriveType == DriveType.Fixed
+                && candidate.IsReady
+                && !string.Equals(candidate.Name, systemRoot, StringComparison.OrdinalIgnoreCase));
+            return drive is null ? string.Empty : Path.Combine(drive.RootDirectory.FullName, "Users", userName);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 
     private async void OnOpenHomepageClick(object sender, RoutedEventArgs e)

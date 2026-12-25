@@ -4,14 +4,14 @@
 # kind=link：url（HTTPS，仅打开官方页面，不下载不修改系统）。
 # kind=download-install：downloadUrl + sha256 + fileName + detect（下载校验后运行官方安装程序，结束后自动探测状态）。
 # kind=font-changer：移植自 noMeiryoUI 的字体修改（与 MacType 冲突，检测到 MacType 时禁止执行）。
-# kind=profile-relocation：家目录完整迁移完全交由用户操作（仅打开 C:\Users 并给出步骤）。
+# kind=profile-relocation：家目录迁移（在线常用文件夹 / 离线完整配置文件 / 恢复注册表备份），执行前自动备份注册表。
 # routePolicy 复用软件下载的 GitHub 镜像与选路策略（延迟 + 吞吐加权，BGP 风格）。
 schemaVersion: 1
 kind: 'tool.catalog'
 metadata:
   id: 'post-deploy-tools'
   displayName: '小工具'
-  description: '重装后执行阶段的小工具目录：内置 Python 环境自检、家目录迁移指引、主题解锁、MacType、OldNewExplorer、字体修改与成品主题下载。'
+  description: '重装后执行阶段的小工具目录：家目录迁移指引、主题解锁、MacType、OldNewExplorer、字体修改与成品主题下载。'
 routePolicy:
   githubMirrors:
     - id: direct
@@ -23,36 +23,20 @@ routePolicy:
     - id: ghproxy-net
       prefix: 'https://ghproxy.net/'
 tools:
-  - id: 'python-env-check'
-    name: 'Python 环境自检'
-    description: '使用主程序内置的 Python 3.15.3 运行只读自检脚本，输出解释器版本、平台与标准流编码信息。'
-    kind: 'python'
-    group: '运行环境'
-    script: 'python_env_check.py'
-    riskLevel: 'low'
-    requiresConfirmation: false
-    supportsDryRun: true
-    timeoutMinutes: 30
-    source: 'DesktopOps 内置脚本'
-    license: '随本程序分发'
-    version: '3.15.3'
-    actionLabel: '运行自检'
-    recovery: '仅输出环境信息，不修改系统；异常时忽略结果即可。'
-
   - id: 'profile-relocation'
     name: '转移当前用户家目录'
-    description: '完整迁移当前用户家目录（C:\Users\<用户名>）到其他磁盘：不自动判定旧家目录位置，完全由你操作；点击后打开 C:\Users 并给出离线/新建账户迁移步骤。'
+    description: '将用户家目录迁移到其他磁盘：可在线迁移桌面/文档/下载/图片/音乐/视频到目标目录并更新 User Shell Folders；也可在 WinPE 或其他管理员账户下离线完整迁移配置文件并更新 ProfileList\ProfileImagePath；支持恢复上次迁移的注册表路径。执行前自动备份，复制经 robocopy 处理，先校验再改注册表。'
     kind: 'profile-relocation'
     group: '重装后'
     riskLevel: 'medium'
-    requiresConfirmation: false
+    requiresConfirmation: true
     supportsDryRun: true
-    timeoutMinutes: 2
-    source: 'Windows 离线迁移/新建账户方案'
-    license: '系统操作指引'
+    timeoutMinutes: 240
+    source: 'Windows 家目录迁移（Shell Folders / ProfileList）'
+    license: '系统操作'
     version: 'Windows 11'
-    actionLabel: '打开并查看步骤'
-    recovery: '本工具不自动修改 ProfileList 或移动文件；如需手动修改注册表，请先备份注册表与重要数据。'
+    actionLabel: '迁移家目录'
+    recovery: '迁移前自动备份常用文件夹注册表值到 ProgramData\DesktopOps\tools\profile-relocation\profile-relocation-backup.json，完整迁移前先 reg export ProfileList 键；可在界面选择“恢复上次迁移”还原注册表路径，或导入备份 .reg；原位置文件默认保留，确认无误后自行清理。'
 
   - id: 'theme-unlock'
     name: '主题解锁（UltraUXThemePatcher）'

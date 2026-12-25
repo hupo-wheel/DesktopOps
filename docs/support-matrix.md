@@ -66,7 +66,7 @@
 | 软件安装（P0–P6 阶段） | 界面「软件安装」 | 已实现；先下载、再逐个点“安装” |
 | 流氓软件免疫 / OEM 品牌信息 | `manifests/immunity`、`manifests/oem` | 清单已存在；由首登脚本/相关流程消费 |
 | 垃圾清理（系统清理） | 界面「系统清理」、`cleanup scan/run` | 已实现；清单驱动（`manifests/cleanup/`），扫描只读，默认 dry-run，需确认项须显式确认 |
-| 小工具 | 界面「小工具」、`tools list/run` | 已接入内置 Python（官方 embeddable 3.15.3，首次解压到 ProgramData，经 `IProcessRunner` 子进程隔离执行）、家目录迁移指引、UltraUXThemePatcher 官方下载+安装+patched 探测、MacType 官方安装包（加权选路 + SHA256）、OldNewExplorer 官方页跳转+安装检测、No!! MeiryoUI 移植字体修改（备份/恢复/MacType 冲突检测）、zhutix.com 跳转；清单 `manifests/tools/`，默认 dry-run |
+| 小工具 | 界面「小工具」、`tools list/run` | 已接入内置 Python 运行时作为预留接口（官方 embeddable 3.15.3，首次解压到 ProgramData，经 `IProcessRunner` 子进程隔离执行，当前清单无 Python 工具）、家目录迁移（在线常用文件夹 / 离线完整配置文件 / 恢复注册表备份，先备份后执行）、UltraUXThemePatcher 官方下载+安装+patched 探测、MacType 官方安装包（加权选路 + SHA256）、OldNewExplorer 官方页跳转+安装检测、No!! MeiryoUI 移植字体修改（备份/恢复/MacType 冲突检测）、zhutix.com 跳转；清单 `manifests/tools/`，默认 dry-run |
 | 代理进程 | `DesktopOps.Agent` | **Phase 0 骨架**，只打印版本与阶段提示 |
 | 插件系统 | `DesktopOps.Plugins` | 占位工程，当前无实际 provider |
 | MSIX 打包 | — | 当前仓库无 MSIX 工程；发布形态为解包自包含 |

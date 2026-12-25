@@ -145,8 +145,8 @@
 - **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。
 - **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`（Dism++ 空间回收 + 小鱼儿yr 清理项）。先只读扫描，勾选后二次确认再执行；默认 dry-run，高风险项与需确认项必须显式确认，删除不可恢复。
 - **小工具（重装后执行）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/catalog.yaml`，全部条目驱动自清单、支持只读预演（界面「预演」/ CLI 默认 dry-run）、需二次确认的工具会弹窗确认。当前包含：
-  - **Python 环境自检**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本。
-  - **转移当前用户家目录**：完整迁移完全交由用户操作——程序不自动判定旧家目录在哪个磁盘、不自动修改 `ProfileList`；点击后打开 `C:\Users` 并给出离线/新建账户迁移步骤与注册表位置。
+  - **Python 运行时（预留接口，当前无内置 Python 工具）**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本。清单目前不声明任何 Python 工具，仅保留接口供后续接入。
+  - **转移当前用户家目录**：将家目录迁移到其他磁盘，支持三种方式——①在线迁移常用文件夹（桌面/文档/下载/图片/音乐/视频）到目标目录并更新 `User Shell Folders`；②离线完整迁移用户配置文件并更新 `ProfileList\ProfileImagePath`（需在 WinPE 或其他管理员账户下执行，不能在线迁移当前正在使用的配置文件）；③恢复上次迁移的注册表路径。复制经 robocopy、注册表写入经 reg.exe，先备份并校验再改路径，原文件默认保留，目标目录与当前家目录/系统目录重叠会被拒绝。
   - **主题解锁（UltraUXThemePatcher）**：不移植该软件，仅从作者官网下载固定版本 4.6.1 并校验 SHA256；下载后自动启动安装向导（请一直点“下一步”，协议页选择“我同意此许可协议”）。安装结束后自动用 WinVerifyTrust 探测 `uxtheme.dll / themeui.dll / uxinit.dll` 是否已变为 patched 并提示重启生效。
   - **MacType 字体渲染**：开源（GPL-3.0）但需 hook 系统渲染，不移植；直接下载官方安装包 `v1.2025.6.9`，复用软件下载的 BGP 风格选路（首包延迟 0.6 + 吞吐 0.4 加权、GitHub 直连/gh-proxy/ghfast/ghproxy.net 镜像）并校验官方 Release 摘要，安装后自动探测是否已安装。
   - **OldNewExplorer**：闭源免费软件，不移植、不代下，点击直接跳转到官方下载页，并自动检测是否已安装。

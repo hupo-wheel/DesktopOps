@@ -41,7 +41,7 @@
 - `unattend.xml` 导出、离线注册表注入等界面操作：默认干跑，真实写入需要二次确认；离线注册表注入要求 `DryRun=false` 且 `AllowMutating=true`。
 - `debloat`、`drivers backup/prepare`：同样强制 `--dry-run` 或 `--allow-mutations` 二选一。
 - `pe build`、`pe boot register/unregister`：默认只出计划，`--allow-mutations` 才真正写 WIM 或 BCD。
-- 「小工具」处理器：默认 dry-run 只返回计划不改系统；真实执行需显式确认（界面弹窗、CLI `--confirm`）。Python 处理器经 `IProcessRunner` 调用随包 embeddable Python 子进程，脚本仅允许位于 `manifests/tools/scripts/` 内的相对 `.py` 路径。`download-install` 仅接受清单内 HTTPS 固定地址与 SHA256，经加权选路下载校验后才运行安装程序（参数为空为交互向导），安装后自动探测；`link` 仅打开 HTTPS 页面（OldNewExplorer 不代下、成品主题仅跳转 zhutix.com）；`font-changer` 基于 noMeiryoUI（MIT）移植，执行前备份原字体，检测到 MacType 时阻止执行；`profile-relocation` 不自动改 `ProfileList`，仅打开 `C:\Users` 并给出人工迁移步骤。第三方主题/字体修改属高风险，界面与清单均要求二次确认并提示创建还原点。
+- 「小工具」处理器：默认 dry-run 只返回计划不改系统；真实执行需显式确认（界面弹窗、CLI `--confirm`）。Python 处理器经 `IProcessRunner` 调用随包 embeddable Python 子进程，脚本仅允许位于 `manifests/tools/scripts/` 内的相对 `.py` 路径。`download-install` 仅接受清单内 HTTPS 固定地址与 SHA256，经加权选路下载校验后才运行安装程序（参数为空为交互向导），安装后自动探测；`link` 仅打开 HTTPS 页面（OldNewExplorer 不代下、成品主题仅跳转 zhutix.com）；`font-changer` 基于 noMeiryoUI（MIT）移植，执行前备份原字体，检测到 MacType 时阻止执行；`profile-relocation` 执行前自动备份注册表（常用文件夹值写入 JSON、完整迁移先 `reg export` ProfileList 键），所有文件复制与注册表写入经 `IProcessRunner`（robocopy / reg），先复制校验再改注册表，禁止迁移当前正在使用的配置文件，目标目录不得与当前家目录/系统目录重叠，原文件默认保留且支持恢复上次迁移。第三方主题/字体修改属高风险，界面与清单均要求二次确认并提示创建还原点。
 
 ## 2. 确认串：两把“共鸣密钥”
 

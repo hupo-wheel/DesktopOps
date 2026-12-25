@@ -131,20 +131,17 @@ public sealed partial class ToolItemViewModel : ObservableObject
     }
 }
 
-/// <summary>小工具页状态模型：读取清单与状态、展示内置 Python 状态并执行选中的小工具。</summary>
+/// <summary>小工具页状态模型：读取清单与状态并执行选中的小工具。</summary>
 public sealed partial class ToolsViewModel : ObservableObject
 {
     private readonly IToolService _tools;
-    private readonly IPythonRuntime _python;
     private readonly StringResources _strings;
 
-    public ToolsViewModel(IToolService tools, IPythonRuntime python, StringResources strings)
+    public ToolsViewModel(IToolService tools, StringResources strings)
     {
         _tools = tools;
-        _python = python;
         _strings = strings;
         StatusText = strings.Get("Tools.StatusInitial");
-        PythonStatusText = strings.Get("Tools.PythonChecking");
     }
 
     public ObservableCollection<ToolItemViewModel> Items { get; } = [];
@@ -158,9 +155,6 @@ public sealed partial class ToolsViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string SummaryText { get; set; } = string.Empty;
-
-    [ObservableProperty]
-    public partial string PythonStatusText { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
@@ -204,18 +198,6 @@ public sealed partial class ToolsViewModel : ObservableObject
             foreach (var item in Items)
             {
                 await RefreshStatusAsync(item, cancellationToken);
-            }
-
-            try
-            {
-                var python = await _python.GetStatusAsync(cancellationToken);
-                PythonStatusText = python.Available
-                    ? _strings.Format("Tools.PythonStatusFormat", python.Version)
-                    : _strings.Format("Tools.PythonUnavailableFormat", python.Message);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                PythonStatusText = _strings.Format("Tools.PythonUnavailableFormat", exception.Message);
             }
         }
         finally
