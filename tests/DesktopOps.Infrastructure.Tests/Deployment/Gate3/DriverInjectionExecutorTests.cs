@@ -67,17 +67,31 @@ public sealed class DriverInjectionExecutorTests
                 requests.Add(request);
                 return new ProcessResult(0, "操作成功完成。", string.Empty, TimeSpan.Zero);
             });
-        var step = await DriverInjectionExecutor.RunDriversAsync(
-            runner.Object,
-            new DriverInjectionRequest(@"W:\", [@"Z:\drivers\usb3", @"Z:\drivers\ahci"], []),
-            RealOptions());
+        var root = Directory.CreateTempSubdirectory("dops-drv-").FullName;
+        try
+        {
+            var usb = Path.Combine(root, "usb3");
+            var ahci = Path.Combine(root, "ahci");
+            Directory.CreateDirectory(usb);
+            Directory.CreateDirectory(ahci);
+            File.WriteAllText(Path.Combine(usb, "usb.inf"), "x");
+            File.WriteAllText(Path.Combine(ahci, "ahci.inf"), "x");
+            var step = await DriverInjectionExecutor.RunDriversAsync(
+                runner.Object,
+                new DriverInjectionRequest(@"W:\", [usb, ahci], []),
+                RealOptions());
 
-        step.Outcome.Should().Be(StageStepOutcome.Executed);
-        step.Message.Should().Contain("2 项");
-        requests.Should().HaveCount(2);
-        requests.Select(request => request.FileName).Should().AllBe("dism.exe");
-        requests[0].Arguments.Should().Contain(@"/Driver:Z:\drivers\usb3");
-        requests[1].Arguments.Should().Contain(@"/Driver:Z:\drivers\ahci");
+            step.Outcome.Should().Be(StageStepOutcome.Executed);
+            step.Message.Should().Contain("2 项");
+            requests.Should().HaveCount(2);
+            requests.Select(request => request.FileName).Should().AllBe("dism.exe");
+            requests[0].Arguments.Should().Contain("/Driver:" + usb);
+            requests[1].Arguments.Should().Contain("/Driver:" + ahci);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
@@ -87,13 +101,22 @@ public sealed class DriverInjectionExecutorTests
         runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProcessResult(1, "错误: 0x800f024b 该驱动程序包不受支持。", string.Empty, TimeSpan.Zero));
 
-        var step = await DriverInjectionExecutor.RunDriversAsync(
-            runner.Object,
-            new DriverInjectionRequest(@"W:\", [@"Z:\drivers\bad"], []),
-            RealOptions());
+        var bad = Directory.CreateTempSubdirectory("dops-bad-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(bad, "bad.inf"), "x");
+            var step = await DriverInjectionExecutor.RunDriversAsync(
+                runner.Object,
+                new DriverInjectionRequest(@"W:\", [bad], []),
+                RealOptions());
 
-        step.Outcome.Should().Be(StageStepOutcome.Failed);
-        step.Message.Should().Contain(@"驱动目录 Z:\drivers\bad").And.Contain("0x800f024b");
+            step.Outcome.Should().Be(StageStepOutcome.Failed);
+            step.Message.Should().Contain("驱动目录 " + bad).And.Contain("0x800f024b");
+        }
+        finally
+        {
+            Directory.Delete(bad, recursive: true);
+        }
     }
 
     [Fact]

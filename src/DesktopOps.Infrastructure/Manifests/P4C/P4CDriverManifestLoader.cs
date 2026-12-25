@@ -107,6 +107,11 @@ public static partial class P4CDriverManifestLoader
         {
             ValidateEntry(item.Id, item.Path, directory: false, file, ids);
         }
+
+        if (manifest.WimIndexSelection?.ExplicitIndex is <= 0)
+        {
+            throw new P4CManifestException(file, "wimIndexSelection.explicitIndex 必须大于等于 1。");
+        }
     }
 
     private static void ValidateEntry(

@@ -38,6 +38,26 @@ function Normalize-RegValue([string]$type, [string]$data) {
     }
     return $t
 }
+function Get-RegValueNative([string]$fullKey, [string]$name) {
+    if ([string]::IsNullOrWhiteSpace($fullKey)) { return $null }
+    $parts = $fullKey.Split('\', 2)
+    if ($parts.Count -lt 2) { return $null }
+    $hive = $null
+    switch ($parts[0].Trim().ToUpperInvariant()) {
+        'HKLM' { $hive = [Microsoft.Win32.Registry]::LocalMachine }
+        'HKCU' { $hive = [Microsoft.Win32.Registry]::CurrentUser }
+        default { return $null }
+    }
+    $key = $hive.OpenSubKey($parts[1])
+    if ($null -eq $key) { return $null }
+    try {
+        $raw = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($null -eq $raw) { return $null }
+        return [pscustomobject]@{ Type = [string]$key.GetValueKind($name); Data = [string]$raw }
+    }
+    catch { return $null }
+    finally { $key.Close() }
+}
 function Get-RegValue([string]$key, [string]$name) {
     $result = Invoke-Capture { reg.exe query $key /v $name }
     if ($result.ExitCode -ne 0) { return $null }
@@ -47,6 +67,39 @@ function Get-RegValue([string]$key, [string]$name) {
         }
     }
     return $null
+}
+function Set-RegValueNative([string]$fullKey, [string]$name, [string]$type, [string]$value) {
+    if ([string]::IsNullOrWhiteSpace($fullKey)) { throw 'Set-RegValueNative: 空注册表键' }
+    $parts = $fullKey.Split('\', 2)
+    if ($parts.Count -lt 2) { throw ('Set-RegValueNative: 无效键 ' + $fullKey) }
+    $hive = $null
+    switch ($parts[0].Trim().ToUpperInvariant()) {
+        'HKLM' { $hive = [Microsoft.Win32.Registry]::LocalMachine }
+        'HKCU' { $hive = [Microsoft.Win32.Registry]::CurrentUser }
+        default { throw ('Set-RegValueNative: 不支持的根键 ' + $parts[0]) }
+    }
+    $key = $hive.CreateSubKey($parts[1])
+    if ($null -eq $key) { throw ('Set-RegValueNative: 无法打开/创建键 ' + $fullKey) }
+    try {
+        $upperType = $type.Trim().ToUpperInvariant()
+        if ($upperType -eq 'REG_DWORD') {
+            $text = $value.Trim()
+            if ($text.StartsWith('0x')) { $number = [Convert]::ToInt32($text.Substring(2), 16) } else { $number = [int]$text }
+            $key.SetValue($name, $number, [Microsoft.Win32.RegistryValueKind]::DWord)
+        }
+        elseif ($upperType -eq 'REG_QWORD') {
+            $text = $value.Trim()
+            if ($text.StartsWith('0x')) { $number = [Convert]::ToInt64($text.Substring(2), 16) } else { $number = [long]$text }
+            $key.SetValue($name, $number, [Microsoft.Win32.RegistryValueKind]::QWord)
+        }
+        elseif ($upperType -eq 'REG_EXPAND_SZ') {
+            $key.SetValue($name, $value, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        }
+        else {
+            $key.SetValue($name, $value, [Microsoft.Win32.RegistryValueKind]::String)
+        }
+    }
+    finally { $key.Close() }
 }
 function Set-RegValue([string]$key, [string]$name, [string]$type, [string]$value) {
     & reg.exe add $key /v $name /t $type /d $value /f | Out-Null
@@ -322,6 +375,8 @@ else {
             powerTimeouts = @($timeoutStates)
             layoutFileExisted = [IO.File]::Exists($cfg.layoutFile)
             hkcuLayout = (Get-RegValue ('HKCU\' + $cfg.hkcuLayoutKey) $cfg.hkcuLayoutName)
+            startPinsEnabled = (Get-RegValueNative 'HKLM\Software\Policies\Microsoft\Windows\Explorer' 'ConfigureStartPins')
+            startPinsJson = (Get-RegValueNative 'HKLM\Software\Policies\Microsoft\Windows\Explorer' 'ConfigureStartPinsJSON')
             absentRegExports = @($absent)
         }
         [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 10), [Text.Encoding]::UTF8)

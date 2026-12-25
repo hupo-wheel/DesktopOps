@@ -1,0 +1,47 @@
+schemaVersion: 1
+kind: drivers.vendor-sources
+metadata:
+  id: vendor-sources
+  displayName: 驱动官方来源提供者清单
+  description: 所有 enabled:true 的地址均于 2026-12-25 实际访问验证。注意：Update Catalog 搜索页必须用浏览器 User-Agent 才返回结果表（纯工具 UA 只回脚本提示页）。目录页不提供 SHA-256，下载强制要求 sha256Overrides 显式钉住哈希，否则回退 UseBackup。
+allowedHosts:
+  - 'www.catalog.update.microsoft.com'
+  - 'catalog.s.download.windowsupdate.com'
+providers:
+  - id: microsoft-update-catalog
+    source: updateCatalog
+    vendor: ''
+    enabled: true
+    endpoint: 'https://www.catalog.update.microsoft.com/Search.aspx'
+    downloadDialogEndpoint: 'https://www.catalog.update.microsoft.com/DownloadDialog.aspx'
+    browserUserAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+    note: '端点与表单 updateIDs 格式已于 2026-12-25 实测通过（Search.aspx?q=HWID → 解析 updateID/版本/日期/大小 → POST DownloadDialog.aspx 得 cab URL）'
+    # 可选：按 updateID 钉住已核验的 SHA-256（小写 hex）。无对应哈希时驱动包不下载、回退备份。
+    sha256Overrides: {}
+  - id: amd-official
+    source: vendor
+    vendor: amd
+    enabled: false
+    endpoint: ''
+    downloadDialogEndpoint: ''
+    browserUserAgent: ''
+    note: 'TODO(verify): 未检索到 AMD 官方机器可读接口（仅 HTML 驱动页 + drivers.amd.com 直链 exe），按硬门禁禁用，不写推测 URL。'
+    sha256Overrides: {}
+  - id: nvidia-official
+    source: vendor
+    vendor: nvidia
+    enabled: false
+    endpoint: ''
+    downloadDialogEndpoint: ''
+    browserUserAgent: ''
+    note: '2026-12-25 实测：gfwsl.geforce.com 的 AjaxDriverService.php?func=DriverManualLookup 返回 307 → gfwsl.geforce.cn，JSON 含 Version/ReleaseDateTime/DownloadURL/DownloadURLFileSize；但需自备 psid/pfid 映射、DownloadURL 为 ~1GB .exe 安装器（非可注入 INF 包）、且响应无 SHA-256，故禁用。'
+    sha256Overrides: {}
+  - id: realtek-official
+    source: vendor
+    vendor: realtek
+    enabled: false
+    endpoint: ''
+    downloadDialogEndpoint: ''
+    browserUserAgent: ''
+    note: 'TODO(verify): 未检索到 Realtek 官方机器可读接口（官网为 HTML 分类下载页），按硬门禁禁用，不写推测 URL。'
+    sha256Overrides: {}

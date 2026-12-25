@@ -56,7 +56,7 @@ public static class DriverInjectionExecutor
     /// <param name="options">模式。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>步骤结果。</returns>
-    public static Task<StageStepResult> RunDriversAsync(
+    public static async Task<StageStepResult> RunDriversAsync(
         IProcessRunner runner,
         DriverInjectionRequest request,
         StageExecutionOptions options,
@@ -68,7 +68,7 @@ public static class DriverInjectionExecutor
         var dirs = request.DriverDirs ?? [];
         if (dirs.Count == 0)
         {
-            return Task.FromResult(new StageStepResult(
+            return new StageStepResult(
                 DriversStepId,
                 DriversTitle,
                 "（跳过）",
@@ -76,19 +76,72 @@ public static class DriverInjectionExecutor
                 null,
                 request.Win7Detected
                     ? "跳过-未提供驱动目录：检测到 Windows 7 映像；新平台首次启动可能蓝屏（如 0x0000007B）或键鼠失灵。教程做法：把主板 USB 3.0（xHCI）、NVMe、AHCI 驱动解压到含 .inf 的目录层，用 --driver-dirs 指向后重试。"
-                    : "跳过-未提供驱动目录：Windows 7 / 8.x 装到新平台时建议注入 USB 3.0 / NVMe / AHCI 驱动（教程做法，--driver-dirs）。"));
+                    : "跳过-未提供驱动目录：Windows 7 / 8.x 装到新平台时建议注入 USB 3.0 / NVMe / AHCI 驱动（教程做法，--driver-dirs）。");
         }
 
-        return RunManyAsync(
+        var skippedInvalid = new List<string>();
+        if (!options.DryRun)
+        {
+            var valid = new List<string>();
+            foreach (var dir in dirs)
+            {
+                if (HasInfDirectory(dir))
+                {
+                    valid.Add(dir);
+                }
+                else
+                {
+                    skippedInvalid.Add(dir);
+                }
+            }
+
+            if (valid.Count == 0)
+            {
+                return new StageStepResult(
+                    DriversStepId,
+                    DriversTitle,
+                    "（跳过）",
+                    StageStepOutcome.Skipped,
+                    null,
+                    "驱动目录二次校验未通过（不存在或不含 .inf），已全部跳过：" + string.Join("；", skippedInvalid));
+            }
+
+            dirs = valid;
+        }
+
+        var step = await RunManyAsync(
             runner,
             options,
             DriversStepId,
             DriversTitle,
             "注入",
-            request.DriverDirs ?? [],
+            dirs,
             driverDir => BuildDriverArguments(request.ImageDir, driverDir),
             item => "驱动目录 " + item,
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+
+        if (skippedInvalid.Count > 0)
+        {
+            step = step with
+            {
+                Message = (step.Message ?? string.Empty) + "（已二次校验剔除无效驱动目录：" + string.Join("；", skippedInvalid) + "）"
+            };
+        }
+
+        return step;
+    }
+
+    private static bool HasInfDirectory(string directory)
+    {
+        try
+        {
+            return Directory.Exists(directory)
+                && Directory.EnumerateFiles(directory, "*.inf", SearchOption.AllDirectories).Any();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>安装离线补丁包（dry-run 渲染；未提供补丁为跳过，不阻断）。</summary>

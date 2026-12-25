@@ -3,6 +3,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Drivers;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
 using DesktopOps.Core.Unattend;
@@ -64,6 +65,12 @@ public sealed record PeDeployPlanOptions
 
     /// <summary>载体来源类型（可选；用于 PeCarrier 节点）。</summary>
     public FirpeCarrierKind? CarrierKind { get; init; }
+
+    /// <summary>覆盖设置中的允许官方驱动下载开关（默认 null 取设置，设置默认关闭）。</summary>
+    public bool? AllowVendorDriverDownload { get; init; }
+
+    /// <summary>覆盖设置中的完全离线模式开关（默认 null 取设置）。</summary>
+    public bool? OfflineMode { get; init; }
 }
 
 /// <summary>PE 部署计划生成结果。</summary>
@@ -328,6 +335,18 @@ public sealed class PeDeployService
 
             if (_driverPreparation is not null)
             {
+                var optimizationSwitchOff = !IsWindowsUpdateDriverDisabledByOptimization();
+                var storageBeforeBackup = await TryProbeStorageBeforeBackupAsync(cancellationToken).ConfigureAwait(false);
+                if (storageBeforeBackup is { RequiresDriverInjection: true })
+                {
+                    // 5.3 先写盘后校验修复：WimPath 有效性与可写性前置到任何驱动导出之前
+                    var wimPrecheckError = ValidatePeWimForWrite(options.WimPath);
+                    if (wimPrecheckError is not null)
+                    {
+                        return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, [wimPrecheckError]);
+                    }
+                }
+
                 progress?.Report("正在自动探测硬件并备份当前系统驱动…");
                 var mediaDriveRoot = Path.GetPathRoot(staged.MediaRoot);
                 var backupDirectory = string.IsNullOrWhiteSpace(mediaDriveRoot)
@@ -337,7 +356,11 @@ public sealed class PeDeployService
                     .PrepareAsync(
                         new DriverPreparationRequest(
                             backupDirectory,
-                            AllowWindowsUpdateDrivers: !IsWindowsUpdateDriverDisabledByOptimization()),
+                            AllowWindowsUpdateDrivers: optimizationSwitchOff)
+                        {
+                            FeedOptions = BuildDriverFeedOptions(options),
+                            OptimizationSwitchOff = optimizationSwitchOff
+                        },
                         cancellationToken)
                     .ConfigureAwait(false);
                 progress?.Report(_lastDriverPreparation.SkippedAllDrivers
@@ -359,27 +382,38 @@ public sealed class PeDeployService
                     }
 
                     var peInjector = new PeDriverInjector(_runner);
-                    foreach (var driverDirectory in _lastDriverPreparation.StorageDriverDirectories)
+                    // 5.2 WIM 索引不硬编码 1：Get-WimInfo 解析并按规则选择；索引解析失败明确跳过 PE 注入且不阻断计划生成（不回落 1）。
+                    var resolution = await peInjector
+                        .ResolveWimIndexAsync(options.WimPath, ResolvePeWimSelection(), cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!resolution.Succeeded || resolution.Index is null)
                     {
-                        var injectMount = Path.Combine(
-                            _paths.RootDirectory,
-                            "pe-driver-mount-" + Guid.NewGuid().ToString("N")[..8]);
-                        var injected = await peInjector
-                            .InjectAsync(options.WimPath, 1, driverDirectory, injectMount, cancellationToken)
-                            .ConfigureAwait(false);
-                        if (!injected.Succeeded)
-                        {
-                            return new DeploymentPrepareResult(
-                                false,
-                                string.Empty,
-                                string.Empty,
-                                0,
-                                null,
-                                [injected.Message]);
-                        }
+                        progress?.Report("PE 阵列驱动注入未执行：" + resolution.Message + "（未回落索引 1，继续使用备份驱动生成计划）。");
                     }
+                    else
+                    {
+                        foreach (var driverDirectory in _lastDriverPreparation.StorageDriverDirectories)
+                        {
+                            var injectMount = Path.Combine(
+                                _paths.RootDirectory,
+                                "pe-driver-mount-" + Guid.NewGuid().ToString("N")[..8]);
+                            var injected = await peInjector
+                                .InjectAsync(options.WimPath, resolution.Index.Value, driverDirectory, injectMount, cancellationToken)
+                                .ConfigureAwait(false);
+                            if (!injected.Succeeded)
+                            {
+                                return new DeploymentPrepareResult(
+                                    false,
+                                    string.Empty,
+                                    string.Empty,
+                                    0,
+                                    null,
+                                    [injected.Message]);
+                            }
+                        }
 
-                    progress?.Report("阵列驱动已注入 PE 启动镜像。");
+                        progress?.Report("阵列驱动已注入 PE 启动镜像（索引 " + resolution.Index.Value + "）。");
+                    }
                 }
 
                 planInput = BuildPlanInput(options, out errors);
@@ -417,7 +451,8 @@ public sealed class PeDeployService
             Cleanup = DeploymentCleanupDefaults.CreateDefault() with
             {
                 RunWindowsUpdateDrivers = _lastDriverPreparation is { SkippedAllDrivers: false }
-            }
+            },
+            DriverFirstLogon = BuildDriverFirstLogonNode()
         });
 
         var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
@@ -705,15 +740,61 @@ public sealed class PeDeployService
                 .Where(item => item.Enabled)
                 .Select(item => item.Path!.Trim())
                 .ToList() ?? [];
+            var p4cAudioDeferred = new List<DeferredDriverDirectory>();
             if (_lastDriverPreparation is { SkippedAllDrivers: true })
             {
                 driverDirs.Clear();
                 driverPackages.Clear();
             }
-            else if (_lastDriverPreparation?.Backup is { Packages.Count: > 0 } backup)
+            else
             {
-                driverDirs.Add(backup.DestinationDirectory);
+                // 用户自备离线驱动同样过音频分类门禁：AudioCompanion 移入首登延后集，绝不放进 D09b。
+                var manifestDriversDir = Path.Combine(AppContext.BaseDirectory, "manifests", "drivers");
+                var classifier = new AudioComponentClassifier(DriverManifestLoader.LoadAudioCompanionManifest(manifestDriversDir));
+                driverDirs.RemoveAll(dir =>
+                {
+                    if (!Directory.Exists(dir))
+                    {
+                        return false; // 不存在的目录保留原路径，走下方统一缺失阻断提示
+                    }
+
+                    var classification = classifier.ClassifyDirectory(dir);
+                    if (classification.Kind != AudioComponentKind.AudioCompanion)
+                    {
+                        return false;
+                    }
+
+                    p4cAudioDeferred.Add(new DeferredDriverDirectory(
+                        dir, DriverFirstLogonKind.AudioCompanion, [], "用户自备目录：" + classification.Reason));
+                    return true;
+                });
+
+                if (_lastDriverPreparation is { OfflineBackupDirectories.Count: > 0 } or { DownloadedDriverDirectories.Count: > 0 })
+                {
+                    foreach (var dir in _lastDriverPreparation.OfflineBackupDirectories)
+                    {
+                        if (!driverDirs.Contains(dir, StringComparer.OrdinalIgnoreCase))
+                        {
+                            driverDirs.Add(dir);
+                        }
+                    }
+
+                    foreach (var dir in _lastDriverPreparation.DownloadedDriverDirectories)
+                    {
+                        if (!driverDirs.Contains(dir, StringComparer.OrdinalIgnoreCase))
+                        {
+                            driverDirs.Add(dir);
+                        }
+                    }
+                }
+                else if (_lastDriverPreparation?.Backup is { Packages.Count: > 0 } backup
+                    && _lastDriverPreparation.DeferredDriverDirectories.Count == 0)
+                {
+                    driverDirs.Add(backup.DestinationDirectory);
+                }
             }
+
+            _lastP4cAudioDeferred = p4cAudioDeferred;
 
             // 真实执行时驱动注入发生在格式化之后；启用的路径缺失必须在计划态阻断。
             var missing = new List<string>();
@@ -1145,6 +1226,114 @@ public sealed class PeDeployService
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
         }
+    }
+
+    private List<DeferredDriverDirectory> _lastP4cAudioDeferred = [];
+
+    private DeploymentDriverFirstLogon? BuildDriverFirstLogonNode()
+    {
+        if (_lastDriverPreparation is not { SkippedAllDrivers: false } prep)
+        {
+            return null;
+        }
+
+        var deferred = new List<DeferredDriverDirectory>();
+        foreach (var item in prep.DeferredDriverDirectories.Concat(_lastP4cAudioDeferred))
+        {
+            if (deferred.Any(d => string.Equals(d.Directory, item.Directory, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            deferred.Add(item with { Locator = VolumePathLocator.TryCreate(item.Directory) });
+        }
+
+        if (deferred.Count == 0 && prep.GpuProtection is null)
+        {
+            return null;
+        }
+
+        var reportLocator = prep.Backup is { DestinationDirectory: not null } backup
+            && !string.IsNullOrWhiteSpace(backup.DestinationDirectory)
+            ? VolumePathLocator.TryCreate(Path.Combine(backup.DestinationDirectory, DriverDecisionReportStore.FileName))
+            : null;
+        return new DeploymentDriverFirstLogon(deferred, prep.GpuProtection)
+        {
+            DecisionReportLocator = reportLocator
+        };
+    }
+
+    private DriverFeedOptions BuildDriverFeedOptions(PeDeployPlanOptions options)
+    {
+        var persisted = _settings?.Drivers;
+        var allowDownload = options.AllowVendorDriverDownload ?? persisted?.AllowVendorDriverDownload ?? false;
+        var offline = options.OfflineMode ?? persisted?.OfflineMode ?? false;
+        return new DriverFeedOptions
+        {
+            AllowVendorDriverDownload = allowDownload,
+            OfflineMode = offline,
+            DownloadTimeout = TimeSpan.FromMinutes(Math.Clamp(persisted?.DownloadTimeoutMinutes ?? 10, 1, 120)),
+            MaxRetries = Math.Clamp(persisted?.MaxRetries ?? 2, 0, 5),
+            RetryBackoff = TimeSpan.FromSeconds(2),
+            MaxDownloadBytes = Math.Max(32, persisted?.MaxDownloadMegabytes ?? 512) * 1024L * 1024L
+        };
+    }
+
+    private async Task<StorageControllerInfo?> TryProbeStorageBeforeBackupAsync(CancellationToken cancellationToken)
+    {
+        if (_storageControllers is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _storageControllers.DetectAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ValidatePeWimForWrite(string? wimPath)
+    {
+        if (string.IsNullOrWhiteSpace(wimPath) || !File.Exists(wimPath))
+        {
+            return "检测到 Intel VMD / AMD RAID 存储控制器，但未提供有效的 FirPE WIM 路径（已在驱动备份导出前阻断，目标盘无写入残留）。";
+        }
+
+        try
+        {
+            using var stream = new FileStream(wimPath, FileMode.Open, FileAccess.Write, FileShare.Read);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "FirPE WIM 不可写（驱动备份前预检失败）：" + exception.Message;
+        }
+    }
+
+    private static PeWimIndexSelection ResolvePeWimSelection()
+    {
+        try
+        {
+            var manifest = P4CDriverManifestLoader.LoadOptional(Path.Combine(AppContext.BaseDirectory, "manifests", "p4c"));
+            var configured = manifest?.WimIndexSelection;
+            if (configured is not null)
+            {
+                var names = (configured.NameContains ?? [])
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Select(n => n.Trim())
+                    .ToList();
+                return new PeWimIndexSelection(names.Count > 0 ? names : PeWimIndexSelection.Default.NameContains, configured.ExplicitIndex);
+            }
+        }
+        catch (P4CManifestException)
+        {
+        }
+
+        return PeWimIndexSelection.Default;
     }
 
     private bool IsWindowsUpdateDriverDisabledByOptimization()

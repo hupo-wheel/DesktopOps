@@ -30,7 +30,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Registry/` | 离线注册表注入模型 |
 | `Remote/` | `IRemoteExecutor` 接口、远程计划模型 |
 | `Execution/` | 执行计划/步骤模型、journal 断点续跑抽象 |
-| `Drivers/`、`Cleanup/`、`Software/`、`Network/`、`Settings/`、`Logging/` | 对应领域的模型与接口 |
+| `Drivers/`、`Cleanup/`、`Tools/`、`Software/`、`Network/`、`Settings/`、`Logging/` | 对应领域的模型与接口（`Tools/` 为「小工具」预留的目录/执行/处理器扩展点契约） |
 | `Design/` | MD3 取色与配色算法（莫奈取色、9 方案 × 4 对比度、49 个角色） |
 
 ### `src/DesktopOps.Infrastructure`
@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务 |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行） |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
@@ -56,11 +56,11 @@ DesktopOps 就像一个分工明确的小队：
 
 ### `src/DesktopOps.Cli/Commands`
 
-每个文件对应一个命令族：`RemoteCommands`、`ImageCommands`、`DeployCommands`、`StageCommands`、`PeCommands`、`PeGuidedCommands`、`OptimizeCommands`、`CleanupCommands`、`DriversCommands`、`DebloatCommands`、`P4BConfigureCommands`；`CommandOptions` 负责参数解析，`CliRuntime` 负责运行时装配。参数以 [cli-reference.md](cli-reference.md) 为准。
+每个文件对应一个命令族：`RemoteCommands`、`ImageCommands`、`DeployCommands`、`StageCommands`、`PeCommands`、`PeGuidedCommands`、`OptimizeCommands`、`CleanupCommands`、`ToolsCommands`、`DriversCommands`、`DebloatCommands`、`P4BConfigureCommands`；`CommandOptions` 负责参数解析，`CliRuntime` 负责运行时装配。参数以 [cli-reference.md](cli-reference.md) 为准。
 
 ### `src/DesktopOps.App`
 
-- `Views/`：执行页、部署向导各步骤（目标/镜像源/镜像选择/账户/域名加入/网络配置/确认）、执行中心、优化步骤页、软件安装页、系统清理页、日志页、设置页。
+- `Views/`：执行页、部署向导各步骤（目标/镜像源/镜像选择/账户/域名加入/网络配置/确认）、执行中心、优化步骤页、软件安装页、系统清理页、小工具页（接口预留）、日志页、设置页。
 - `Services/`：主题服务、设置服务、日志存储、向导会话、PE 部署服务、快捷键/导航等。
 - `Design/Tokens/`、`Themes/`、`Controls/`、`Strings/`：MD3 令牌、GNOME 主题字典、自绘控件（HeaderBar、Toast、Spinner 等）与中文文案字典。
 
@@ -87,6 +87,7 @@ DesktopOps 就像一个分工明确的小队：
 | `cache\software\` | 软件安装 | 已下载的安装包 |
 | `inbox\` | 用户 | 自备离线安装包收件箱 |
 | `software-tools\` | 软件安装 | 便携工具解压目录 |
+| `python\3.15.3\` | App/Cli 小工具 | 首次使用时从随包 `assets\python\python_embed_3153.zip`（官方 `python-3.15.3-embed-amd64`）解压的内置 Python 运行时（持久目录，不随缓存清理删除） |
 | `settings.json` | App | 界面设置 |
 | `deploy-plans\` | `deploy --plan` | 部署计划 JSON |
 | `deploy\` | 部署 | 配置包 staging（按 planId） |

@@ -69,11 +69,12 @@ public sealed class CleanupCatalogLoaderTests
     [Fact]
     public void Parse_Rejects_Unknown_Operation_And_Unsafe_Command()
     {
-        var unknownOp = MinimalYaml.Replace("kind: 'folderContents'", "kind: 'deleteEverything'", StringComparison.Ordinal);
+        var yaml = MinimalYaml.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var unknownOp = yaml.Replace("kind: 'folderContents'", "kind: 'deleteEverything'", StringComparison.Ordinal);
         var act = () => CleanupCatalogLoader.Parse(unknownOp, "test.yaml");
         act.Should().Throw<CleanupCatalogException>().WithMessage("*未知 operation.kind*");
 
-        var unsafeCommand = MinimalYaml.Replace(
+        var unsafeCommand = yaml.Replace(
             "kind: 'folderContents'\n            path: '%TEMP%\\desktopops-cleanup-test'",
             "kind: 'command'\n            fileName: 'cmd'\n            args: ['/c', 'echo hi']",
             StringComparison.Ordinal);

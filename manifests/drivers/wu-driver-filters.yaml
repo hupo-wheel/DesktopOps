@@ -2,10 +2,10 @@ schemaVersion: 1
 kind: drivers.wu-filters
 metadata:
   id: wu-filters
-  description: Windows Update 驱动更新检查屏蔽规则；默认保留驱动更新，只屏蔽独立处理的显卡驱动
+  description: Windows Update 驱动更新过滤与显卡保护隐藏规则；vendor/respectOptimizationSwitch/allowGlobalFallback 供首登 G2 与合并逻辑统一使用
 rules:
   - id: amd-graphics
-    reason: 屏蔽 AMD 显卡驱动更新（显卡驱动由专用流程处理）
+    reason: AMD 显卡驱动保护：首登验证安装成功后隐藏该显卡驱动更新（其余驱动不受影响）
     driverClasses:
       - 'Display'
     vendorContains:
@@ -15,3 +15,17 @@ rules:
       - 'ATI'
     hardwareIdContains:
       - 'VEN_1002'
+    vendor: amd
+    respectOptimizationSwitch: true
+    allowGlobalFallback: false
+  - id: nvidia-graphics
+    reason: NVIDIA 显卡驱动保护：首登验证安装成功后隐藏该显卡驱动更新（其余驱动不受影响）
+    driverClasses:
+      - 'Display'
+    vendorContains:
+      - 'NVIDIA'
+    hardwareIdContains:
+      - 'VEN_10DE'
+    vendor: nvidia
+    respectOptimizationSwitch: true
+    allowGlobalFallback: false

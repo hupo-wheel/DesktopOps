@@ -1,0 +1,78 @@
+schemaVersion: 1
+kind: drivers.audio-companion
+metadata:
+  id: audio-companion
+  displayName: 声卡功能驱动与音效伴侣组件识别清单
+  description: 功能驱动可离线注入；APO/音效服务/配套应用与归属不明的音频包一律延后首登。inf/file 关键词经本机 DriverStore 实测（dtsapo4ultraasusextensionpkg、a-volutenh3aposwc、realtekusbapo、realtekhsa、realtekservice、c_apo、voiceclarityep_audio_component）；Dolby 关键词经公开资料核对（dax3swcaposvc.inf / DolbyAPO SWC Device / DolbyAPO Software Device (HSA) / DolbyDAX2APOv211.dll / DAX3APOv251.dll / DolbyAudioAPO.dll）。
+deviceClasses:
+  - 'MEDIA'
+  - '{4d36e96c-e325-11ce-bfc1-08002be10318}'
+devicePathContains:
+  - 'HDAUDIO\'
+  - 'UAI\'
+rules:
+  - id: realtek-hda-function
+    category: function
+    infNameContains: ['hdxrt', 'rtkvhd']
+    providerContains: []
+    serviceContains: []
+    fileNames: []
+    splitVerified: false
+    splitEvidence: ''
+  - id: intel-audio-function
+    category: function
+    infNameContains: ['intcazaud', 'intcdaud']
+    providerContains: []
+    serviceContains: []
+    fileNames: []
+    splitVerified: false
+    splitEvidence: ''
+  - id: generic-apo-companion
+    category: companion
+    infNameContains: ['apo']
+    providerContains: []
+    serviceContains: []
+    fileNames: ['NahimicService.exe', 'NAHIMICV3apo.dll']
+    splitVerified: false
+    splitEvidence: ''
+  - id: dts-companion
+    category: companion
+    infNameContains: ['dtsapo', 'dtsultra', 'dtsheadphone', 'extensionpkg']
+    providerContains: ['DTS']
+    serviceContains: []
+    fileNames: ['DTSAPO', 'DTSUltra']
+    splitVerified: false
+    splitEvidence: ''
+  - id: dolby-companion
+    category: companion
+    infNameContains: ['dolbyapo', 'dolbyaccess', 'dolbyvision', 'dolbyaudio', 'dax3']
+    providerContains: ['Dolby']
+    serviceContains: []
+    fileNames: ['DolbyAPO', 'DolbyDax', 'DAX3APO', 'DolbyAudioAPO']
+    splitVerified: false
+    splitEvidence: ''
+  - id: nahimic-companion
+    category: companion
+    infNameContains: ['nahimic', 'a-volutenh', 'volutenh3apo']
+    providerContains: ['A-Volute']
+    serviceContains: []
+    fileNames: ['NahimicSvc', 'NhNotifSys']
+    splitVerified: false
+    splitEvidence: ''
+  - id: realtek-companion-apps
+    category: companion
+    infNameContains: ['realtekhsa', 'realtekservice', 'realtekconsole', 'realtekusbapo', 'realtekapo']
+    providerContains: []
+    serviceContains: []
+    fileNames: ['RtkMicUUn64.dll']
+    splitVerified: false
+    splitEvidence: ''
+  - id: audio-effect-component-package
+    category: companion
+    infNameContains: ['audio_component']
+    providerContains: []
+    serviceContains: []
+    fileNames: []
+    splitVerified: false
+    splitEvidence: ''
+mixedOrUnknownDefault: '音频驱动未明确命中功能规则或同时承载功能与音效组件：按保守默认整包延后首登'

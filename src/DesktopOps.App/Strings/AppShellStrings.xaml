@@ -9,6 +9,7 @@
     <x:String x:Key="AppShell.Nav.DeployCenter">执行中心</x:String>
     <x:String x:Key="AppShell.Nav.Software">软件安装</x:String>
     <x:String x:Key="AppShell.Nav.Cleanup">系统清理</x:String>
+    <x:String x:Key="AppShell.Nav.Tools">小工具</x:String>
     <x:String x:Key="AppShell.Nav.Logs">日志</x:String>
     <x:String x:Key="AppShell.Nav.Settings">设置</x:String>
     <x:String x:Key="AppShell.SidebarToggle.Tooltip">切换侧栏 (F9)</x:String>

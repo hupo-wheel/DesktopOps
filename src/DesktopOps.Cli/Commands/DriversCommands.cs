@@ -44,6 +44,8 @@ internal static class DriversCommands
             "backup" => await RunBackupAsync(options).ConfigureAwait(false),
             "prepare" => await RunPrepareAsync(options).ConfigureAwait(false),
             "wu-search" => await RunWuSearchAsync(options).ConfigureAwait(false),
+            "check-update" => await RunCheckUpdateAsync(options).ConfigureAwait(false),
+            "fetch" => await RunFetchAsync(options).ConfigureAwait(false),
             _ => Unknown(args[0])
         };
     }
@@ -172,6 +174,154 @@ internal static class DriversCommands
         }
 
         return 0;
+    }
+
+    private static async Task<int> RunCheckUpdateAsync(CommandOptions options)
+    {
+        var backupDir = options.Require("backup-dir");
+        var manifestRoot = ResolveManifestRoot(options);
+        var offline = options.Has("offline");
+        using var sink = CliRuntime.CreateLogger(out var logger);
+        var runner = new ProcessRunner(logger);
+        using var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+        DriverBackupResult backup;
+        var backupStore = DriverBackupManifestStore.Load(backupDir);
+        if (backupStore is not null)
+        {
+            backup = new DriverBackupResult(backupDir, backupStore.Packages, backupStore.Excluded, [], DryRun: true);
+        }
+        else
+        {
+            var policy = DriverManifestLoader.LoadExclusionPolicy(manifestRoot);
+            var service = new DriverBackupService(runner, policy);
+            backup = await service.BackupAsync(new DriverBackupRequest(Path.Combine(backupDir, ".dry-run-probe"), DryRun: true))
+                .ConfigureAwait(false);
+        }
+
+        if (offline)
+        {
+            Console.WriteLine("OfflineMode 已开启：跳过全部网络比对，仅使用备份驱动（共 " + backup.Packages.Count + " 个驱动包）。");
+            return 0;
+        }
+
+        var config = DriverFeedConfigurationLoader.Load(manifestRoot);
+        var wu = new WindowsUpdateDriverService(runner, manifestRoot);
+        var providers = BuildFeedProviders(config, wu, includeWu: !options.Has("no-windows-update"));
+        var opts = new DriverFeedOptions { AllowVendorDriverDownload = true, OfflineMode = false };
+        var rows = new List<object>();
+
+        foreach (var package in backup.Packages)
+        {
+            var query = new DriverFeedQuery(package.HardwareIds.Count > 0 ? package.HardwareIds[0] : "", package.InfName, package.Provider, package.ClassName, "x64", package.DriverVersion, package.DriverDate);
+            foreach (var provider in providers)
+            {
+                var result = await provider.QueryAsync(query, opts).ConfigureAwait(false);
+                var best = result.Entries
+                    .OrderByDescending(e => e, Comparer<DriverFeedEntry>.Create((a, b) =>
+                        DriverVersionComparer.CompareNormalized(new(a.Version, a.ReleaseDate), new(b.Version, b.ReleaseDate))))
+                    .FirstOrDefault();
+                if (best is not null)
+                {
+                    var newer = DriverVersionComparer.IsNewerNormalized(new(best.Version, best.ReleaseDate), new(package.DriverVersion, package.DriverDate));
+                    Console.WriteLine($"{package.InfName} [{provider.Source}] 备份={package.DriverVersion} 最新={best.Version} 新版={newer}");
+                    rows.Add(new { inf = package.InfName, source = provider.Source.ToString(), backupVersion = package.DriverVersion, remoteVersion = best.Version, newer, result.ErrorCode });
+                }
+            }
+        }
+
+        if (Optional(options, "out") is { } outPath)
+        {
+            await WriteJsonAsync(outPath, new { offline, items = rows }).ConfigureAwait(false);
+        }
+
+        return 0;
+    }
+
+    private static async Task<int> RunFetchAsync(CommandOptions options)
+    {
+        var mutations = ResolveMutations(options);
+        var allowDownload = options.Has("allow-vendor-download") || options.Has("allow-vendor-driver-download");
+        var backupDir = options.Require("backup-dir");
+        var manifest = DriverBackupManifestStore.Load(backupDir)
+            ?? throw new UsageException("在 " + backupDir + " 未找到 driver-backup.json：请先执行 drivers backup --allow-mutations。");
+        var updatesRoot = Optional(options, "updates-root") ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(backupDir).TrimEnd(Path.DirectorySeparatorChar)) ?? backupDir, "DesktopOpsDriverUpdates");
+        var manifestRoot = ResolveManifestRoot(options);
+
+        using var sink = CliRuntime.CreateLogger(out var logger);
+        var runner = new ProcessRunner(logger);
+        using var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+        var config = DriverFeedConfigurationLoader.Load(manifestRoot);
+        var wu = new WindowsUpdateDriverService(runner, manifestRoot);
+        var providers = BuildFeedProviders(config, wu, includeWu: !options.Has("no-windows-update"));
+        var classifier = new AudioComponentClassifier(DriverManifestLoader.LoadAudioCompanionManifest(manifestRoot));
+        var downloader = new DriverDownloader(httpClient, runner);
+        var pipeline = new DriverFeedPipeline(classifier, providers, downloader, config.AllowedHosts);
+        var backupResult = new DriverBackupResult(backupDir, manifest.Packages, manifest.Excluded, [], DryRun: false);
+        var realFetch = allowDownload && mutations;
+        var opts = new DriverFeedOptions
+        {
+            AllowVendorDriverDownload = realFetch,
+            OfflineMode = !realFetch,
+            AllowWindowsUpdateDrivers = !options.Has("no-windows-update")
+        };
+
+        var outcome = await pipeline.RunAsync(new DriverFeedPipelineRequest(backupResult, updatesRoot, opts, null)).ConfigureAwait(false);
+        Console.WriteLine((mutations ? "fetch（真实下载）" : "fetch（dry-run，未开启下载或 --allow-mutations）：只输出决策") + "：");
+        foreach (var item in outcome.Report.Items)
+        {
+            Console.WriteLine($"  {item.InfName}: 备份={item.BackupVersion} 最新={item.RemoteLatestVersion ?? "-"} 来源={item.RemoteSource ?? "-"} 动作={item.Action} 阶段={item.InjectionStage} 原因={item.Reason} 错误={item.ErrorCode ?? "-"}");
+        }
+
+        if (mutations && allowDownload)
+        {
+            await DriverDecisionReportStore.SaveAsync(backupDir, outcome.Report).ConfigureAwait(false);
+            Console.WriteLine("已写入决策报告：" + Path.Combine(backupDir, DriverDecisionReportStore.FileName));
+        }
+
+        Console.WriteLine("延后首登安装目录：" + outcome.DeferredDriverDirectories.Count + " 个；D09b 离线驱动目录：" + (outcome.OfflineBackupDirectories.Count + outcome.DownloadedDriverDirectories.Count) + " 个。");
+        return 0;
+    }
+
+    private static List<IDriverFeedProvider> BuildFeedProviders(
+        DriverFeedConfiguration config,
+        WindowsUpdateDriverService wu,
+        bool includeWu)
+    {
+        var providers = new List<IDriverFeedProvider>();
+        foreach (var source in config.Providers.Where(p => p.Enabled))
+        {
+            if (source.Source == DriverFeedSource.UpdateCatalog)
+            {
+                // 复用长期存活的静态客户端，避免 HttpClient 频繁重建
+                providers.Add(new UpdateCatalogFeedProvider(SharedFeedHttpClient.Instance, source, config.AllowedHosts));
+            }
+            else if (source.Source == DriverFeedSource.Vendor)
+            {
+                providers.Add(new VendorFeedProvider(SharedFeedHttpClient.Instance, source, config.AllowedHosts));
+            }
+        }
+
+        if (includeWu)
+        {
+            providers.Add(new WindowsUpdateFeedProvider(wu));
+        }
+
+        return providers;
+    }
+
+    private sealed class SharedFeedHttpClient
+    {
+        public static readonly HttpClient Instance = Create();
+
+        private static HttpClient Create()
+        {
+            var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+            return client;
+        }
     }
 
     private static async Task<int> RunWuSearchAsync(CommandOptions options)
@@ -315,6 +465,8 @@ internal static class DriversCommands
         Console.WriteLine("  drivers prepare   --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update]");
         Console.WriteLine("                    [--out <file>] [--manifest-root <dir>]");
         Console.WriteLine("  drivers wu-search [--manifest-root <dir>]（只读查询 Windows Update 驱动候选，已过滤 AMD 显卡驱动）");
+        Console.WriteLine("  drivers check-update --backup-dir <dir> [--offline] [--no-windows-update] [--out <file>]（只读官方版本比对）");
+        Console.WriteLine("  drivers fetch --backup-dir <dir> [--updates-root <dir>] [--allow-vendor-download] [--allow-mutations | --dry-run]（下载+SHA256+干净目录，决策回退备份）");
         Console.WriteLine();
         Console.WriteLine("默认 dry-run；导出驱动、写报告等写盘操作必须显式传入 --allow-mutations。");
     }

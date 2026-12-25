@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Drivers;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Processes;
@@ -78,6 +79,9 @@ public sealed record DeployStageRequest
 
     /// <summary>首登自清理动作清单（可选；v2 计划 Cleanup 节点）。</summary>
     public DeploymentCleanup? FirstLogonCleanup { get; init; }
+
+    /// <summary>首登延后驱动与显卡保护节点（可选；v2 计划 DriverFirstLogon 节点）。</summary>
+    public DeploymentDriverFirstLogon? FirstLogonDrivers { get; init; }
 
     /// <summary>作业标识（可选；写入首登清理报告用于关联作业存储）。</summary>
     public string? JobId { get; init; }
@@ -665,6 +669,7 @@ public sealed class DeployStageExecutor
                     EmitFirstBootEvidence = request.EmitFirstBootEvidence,
                     EvidenceShareUnc = request.FirstBootEvidenceShareUnc,
                     Cleanup = request.FirstLogonCleanup,
+                    FirstLogonDrivers = request.FirstLogonDrivers,
                     FirstLogonScriptPath = firstLogonScriptPath,
                     JobId = request.JobId
                 },

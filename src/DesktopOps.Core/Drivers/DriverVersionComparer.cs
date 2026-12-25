@@ -107,6 +107,32 @@ public static class DriverVersionComparer
         return leftDate.Value.CompareTo(rightDate.Value);
     }
 
+    /// <summary>归一化前缀后再比较（版本数值优先，相同比日期，仍相同返回 0）。</summary>
+    public static int CompareNormalized(
+        DriverVersionInfo left,
+        DriverVersionInfo right,
+        IReadOnlyList<IReadOnlyList<string>>? prefixGroups = null)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        var leftVersion = DriverVersionNormalization.NormalizeVersionText(left.Version, prefixGroups);
+        var rightVersion = DriverVersionNormalization.NormalizeVersionText(right.Version, prefixGroups);
+        var versionCompare = CompareVersionText(leftVersion, rightVersion);
+        if (versionCompare != 0)
+        {
+            return versionCompare;
+        }
+
+        return CompareDate(left.DriverDate, right.DriverDate);
+    }
+
+    /// <summary>归一化后候选是否严格新于基准。</summary>
+    public static bool IsNewerNormalized(
+        DriverVersionInfo candidate,
+        DriverVersionInfo baseline,
+        IReadOnlyList<IReadOnlyList<string>>? prefixGroups = null)
+        => CompareNormalized(candidate, baseline, prefixGroups) > 0;
+
     /// <summary>解析驱动日期文本。</summary>
     /// <param name="text">日期文本（ISO 或常见本地格式）。</param>
     /// <returns>日期；无法解析时为 null。</returns>

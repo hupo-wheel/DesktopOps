@@ -10,12 +10,87 @@ namespace DesktopOps.Infrastructure.Drivers;
 /// <param name="Message">说明或错误。</param>
 public sealed record PeDriverInjectResult(bool Succeeded, string WimPath, string DriverDirectory, string Message);
 
+/// <summary>PE WIM 索引选择规则（显式索引优先，其次名称/描述包含关键词）。</summary>
+public sealed record PeWimIndexSelection(IReadOnlyList<string> NameContains, int? ExplicitIndex)
+{
+    public static PeWimIndexSelection Default { get; } = new(["11PEX64", "Windows PE", "WinPE"], null);
+}
+
+/// <summary>PE WIM 索引解析结果（失败时不回落到索引 1）。</summary>
+public sealed record PeWimIndexResolution(bool Succeeded, int? Index, string Message);
+
 /// <summary>将存储/阵列驱动离线注入 PE 启动镜像（DISM 挂载 → /Add-Driver /Recurse → 提交）。</summary>
 public sealed class PeDriverInjector
 {
     private static readonly TimeSpan MountTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AddDriverTimeout = TimeSpan.FromMinutes(15);
     private readonly IProcessRunner _runner;
+
+    /// <summary>通过 DISM /Get-WimInfo 解析 PE WIM 索引；解析失败或无匹配明确失败，绝不静默回落到 1。</summary>
+    public async Task<PeWimIndexResolution> ResolveWimIndexAsync(
+        string wimPath,
+        PeWimIndexSelection selection,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(wimPath) || !File.Exists(wimPath))
+        {
+            return new PeWimIndexResolution(false, null, "PE 启动镜像不存在：" + (wimPath ?? "(null)"));
+        }
+
+        var result = await _runner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = "dism.exe",
+                Arguments = ["/English", "/Get-WimInfo", "/WimFile:" + Path.GetFullPath(wimPath)],
+                Timeout = TimeSpan.FromMinutes(2)
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return new PeWimIndexResolution(false, null, "DISM Get-WimInfo 失败（退出码 " + result.ExitCode + "）：" + Tail(result.StandardError));
+        }
+
+        return SelectWimIndex(result.StandardOutput, selection);
+    }
+
+    /// <summary>纯函数解析 DISM Get-WimInfo 文本并选择索引（供单元测试）。</summary>
+    public static PeWimIndexResolution SelectWimIndex(string dismOutput, PeWimIndexSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        IReadOnlyList<DesktopOps.Infrastructure.Dism.WimImageInfo> images;
+        try
+        {
+            images = DesktopOps.Infrastructure.Dism.WimInfoParser.Parse(dismOutput);
+        }
+        catch (FormatException exception)
+        {
+            return new PeWimIndexResolution(false, null, "无法解析 DISM Get-WimInfo 输出：" + exception.Message);
+        }
+
+        if (selection.ExplicitIndex is { } explicitIndex)
+        {
+            if (explicitIndex < 1 || images.All(i => i.Index != explicitIndex))
+            {
+                return new PeWimIndexResolution(false, null, "指定的 WIM 索引不存在：" + explicitIndex);
+            }
+
+            return new PeWimIndexResolution(true, explicitIndex, "使用显式配置的 WIM 索引 " + explicitIndex + "。");
+        }
+
+        foreach (var image in images.OrderBy(i => i.Index))
+        {
+            var hit = selection.NameContains.Any(keyword =>
+                !string.IsNullOrWhiteSpace(keyword)
+                && ((image.Name?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (image.Description?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false)));
+            if (hit)
+            {
+                return new PeWimIndexResolution(true, image.Index, "按名称匹配到 WIM 索引 " + image.Index + "（" + image.Name + "）。");
+            }
+        }
+
+        return new PeWimIndexResolution(false, null, "WIM 内未找到匹配名称规则（" + string.Join("/", selection.NameContains) + "）的镜像。");
+    }
 
     /// <summary>创建注入器。</summary>
     /// <param name="runner">进程执行器。</param>

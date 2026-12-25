@@ -113,10 +113,17 @@ $items | ConvertTo-Json -Compress -Depth 4
         }
 
         var destination = Path.GetFullPath(request.DestinationDirectory);
+        var tempRoot = destination.TrimEnd(Path.DirectorySeparatorChar) + ".new";
         var devices = await EnumerateAsync(cancellationToken).ConfigureAwait(false);
         var packages = new List<DriverPackageRecord>();
         var excluded = new List<DriverExcludedRecord>();
         var errors = new List<string>();
+
+        if (!request.DryRun)
+        {
+            TryDeleteDirectory(tempRoot);
+            Directory.CreateDirectory(tempRoot);
+        }
 
         foreach (var group in devices
             .Where(item => item.Device.IsThirdPartyPublishedInf)
@@ -133,28 +140,31 @@ $items | ConvertTo-Json -Compress -Depth 4
                 continue;
             }
 
-            var exportDirectory = Path.Combine(destination, SanitizeDirectoryName(first.InfName));
+            var folderName = SanitizeDirectoryName(first.InfName);
+            var exportDirectory = Path.Combine(destination, folderName);
+            var exportTarget = Path.Combine(tempRoot, folderName);
             if (!request.DryRun)
             {
                 try
                 {
-                    Directory.CreateDirectory(exportDirectory);
                     var result = await _runner.RunAsync(
                         new ProcessRequest
                         {
                             FileName = "pnputil.exe",
-                            Arguments = ["/export-driver", first.InfName, exportDirectory],
+                            Arguments = ["/export-driver", first.InfName, exportTarget],
                             Timeout = TimeSpan.FromMinutes(2)
                         },
                         cancellationToken).ConfigureAwait(false);
                     if (!result.Succeeded)
                     {
+                        TryDeleteDirectory(exportTarget);
                         errors.Add($"导出 {first.InfName} 失败（退出码 {result.ExitCode}）：{Tail(result.StandardError)}");
                         continue;
                     }
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
+                    TryDeleteDirectory(exportTarget);
                     errors.Add($"导出 {first.InfName} 失败：{exception.Message}");
                     continue;
                 }
@@ -181,18 +191,72 @@ $items | ConvertTo-Json -Compress -Depth 4
                 Source: DriverPackageSource.Backup));
         }
 
-        if (!request.DryRun && errors.Count == 0)
+        if (!request.DryRun)
         {
             var manifest = new DriverBackupManifest(
                 1,
                 "drivers.backup",
                 DateTimeOffset.UtcNow,
                 packages,
-                excluded);
-            await DriverBackupManifestStore.SaveAsync(destination, manifest, cancellationToken).ConfigureAwait(false);
+                excluded,
+                errors.Count > 0,
+                errors.ToList());
+            await DriverBackupManifestStore.SaveAsync(tempRoot, manifest, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                PublishDirectory(tempRoot, destination);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                TryDeleteDirectory(tempRoot);
+                errors.Add("驱动备份目录原子替换失败：" + exception.Message);
+            }
         }
 
         return new DriverBackupResult(destination, packages, excluded, errors, request.DryRun);
+    }
+
+    private static void PublishDirectory(string source, string destination)
+    {
+        string? oldDirectory = null;
+        if (Directory.Exists(destination))
+        {
+            oldDirectory = destination.TrimEnd(Path.DirectorySeparatorChar) + ".old-" + Guid.NewGuid().ToString("N")[..8];
+            Directory.Move(destination, oldDirectory);
+        }
+
+        try
+        {
+            Directory.Move(source, destination);
+        }
+        catch
+        {
+            if (oldDirectory is not null && !Directory.Exists(destination) && Directory.Exists(oldDirectory))
+            {
+                Directory.Move(oldDirectory, destination);
+            }
+
+            throw;
+        }
+
+        if (oldDirectory is not null)
+        {
+            TryDeleteDirectory(oldDirectory);
+        }
+    }
+
+    private static void TryDeleteDirectory(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>只读枚举当前系统驱动与设备。</summary>

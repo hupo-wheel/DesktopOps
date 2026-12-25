@@ -1,6 +1,7 @@
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using DesktopOps.Core.Drivers;
 using DesktopOps.Core.Unattend;
 
 namespace DesktopOps.Infrastructure.Deployment;
@@ -25,6 +26,9 @@ public sealed record UnattendWriteRequest
 
     /// <summary>首登自清理动作清单（可选；v2 计划 Cleanup 节点）。</summary>
     public DeploymentCleanup? Cleanup { get; init; }
+
+    /// <summary>首登延后驱动与显卡保护节点（可选；v2 计划 DriverFirstLogon 节点）。</summary>
+    public DeploymentDriverFirstLogon? FirstLogonDrivers { get; init; }
 
     /// <summary>首登脚本在部署盘的写入路径（如 W:\Windows\Temp\desktopops-firstlogon.ps1；需要首登任务时必填）。</summary>
     public string? FirstLogonScriptPath { get; init; }
@@ -58,7 +62,8 @@ public static class UnattendGenerator
     public static string BuildXml(
         bool emitFirstBootEvidence = false,
         string? evidenceShareUnc = null,
-        DeploymentCleanup? cleanup = null)
+        DeploymentCleanup? cleanup = null,
+        DeploymentDriverFirstLogon? drivers = null)
     {
         var xml = """
            <?xml version="1.0" encoding="utf-8"?>
@@ -117,7 +122,7 @@ public static class UnattendGenerator
              </settings>
            </unattend>
            """;
-        var needsTask = FirstLogonScriptBuilder.NeedsScript(emitFirstBootEvidence, cleanup);
+        var needsTask = FirstLogonScriptBuilder.NeedsScript(emitFirstBootEvidence, cleanup, drivers);
         return xml.Replace(
             FirstLogonPlaceholder,
             needsTask ? BuildFirstLogonCommandElement() : string.Empty,
@@ -234,7 +239,7 @@ public static class UnattendGenerator
         var targetPath = request.TargetPath;
         var sourcePath = request.SourcePath;
         var sourceContent = request.SourceContent;
-        var needsFirstLogon = FirstLogonScriptBuilder.NeedsScript(request.EmitFirstBootEvidence, request.Cleanup);
+        var needsFirstLogon = FirstLogonScriptBuilder.NeedsScript(request.EmitFirstBootEvidence, request.Cleanup, request.FirstLogonDrivers);
         var commandLine = sourceContent is not null
             ? "写入 " + targetPath + "（使用预读的 unattend 内容）"
             : sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
@@ -303,7 +308,7 @@ public static class UnattendGenerator
             }
             else
             {
-                xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup);
+                xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup, request.FirstLogonDrivers);
             }
 
             // Windows 会按 schema 拒绝 CommandLine 超过 1024 字符的 oobeSystem 应答文件；写入前先阻断，避免部署后无法开机。
@@ -351,7 +356,8 @@ public static class UnattendGenerator
                     request.EmitFirstBootEvidence,
                     request.EvidenceShareUnc,
                     request.Cleanup,
-                    request.JobId);
+                    request.JobId,
+                    request.FirstLogonDrivers);
                 await File.WriteAllTextAsync(scriptPath, script, new UTF8Encoding(false), cancellationToken)
                     .ConfigureAwait(false);
             }

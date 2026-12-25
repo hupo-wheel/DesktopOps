@@ -38,6 +38,7 @@ public static class DeploymentPlanValidator
         ValidateStaging(plan.Staging, errors);
         ValidateBoot(plan.Boot, errors);
         ValidateCleanup(plan.Cleanup, errors);
+        ValidateDriverFirstLogon(plan.DriverFirstLogon, errors);
         errors.AddRange(DeploymentPlanHasher.Verify(plan));
 
         return errors;
@@ -254,6 +255,65 @@ public static class DeploymentPlanValidator
             if (string.IsNullOrWhiteSpace(action.Target))
             {
                 errors.Add("cleanup 动作 " + action.Id + " 的 target 不能为空。");
+            }
+        }
+    }
+
+    private static void ValidateDriverFirstLogon(DesktopOps.Core.Drivers.DeploymentDriverFirstLogon? drivers, List<string> errors)
+    {
+        if (drivers is null)
+        {
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in drivers.DriverDirsFirstLogon)
+        {
+            if (string.IsNullOrWhiteSpace(item.Directory))
+            {
+                errors.Add("driverFirstLogon.driverDirsFirstLogon 存在空目录路径。");
+                continue;
+            }
+
+            if (!seen.Add(item.Directory))
+            {
+                errors.Add("driverFirstLogon.driverDirsFirstLogon 目录重复：" + item.Directory);
+            }
+
+            if (item.Locator is not null)
+            {
+                ValidatePathLocator(item.Locator, "driverFirstLogon.driverDirsFirstLogon[" + item.Directory + "].locator", errors);
+            }
+        }
+
+        if (drivers.DecisionReportLocator is not null)
+        {
+            ValidatePathLocator(drivers.DecisionReportLocator, "driverFirstLogon.decisionReportLocator", errors);
+        }
+    }
+
+    private static void ValidatePathLocator(DesktopOps.Core.Drivers.PathLocator locator, string field, List<string> errors)
+    {
+        if (string.IsNullOrWhiteSpace(locator.LiteralPath))
+        {
+            errors.Add(field + ".literalPath 不能为空。");
+        }
+
+        if (locator.VolumeSerial is not null && (locator.VolumeSerial.Length != 8 || !locator.VolumeSerial.All(char.IsAsciiHexDigit)))
+        {
+            errors.Add(field + ".volumeSerial 必须为 8 位十六进制卷序列号。");
+        }
+
+        if (locator.RelativePath is not null)
+        {
+            var relative = locator.RelativePath;
+            if (Path.IsPathRooted(relative) || relative.Contains(':', StringComparison.Ordinal))
+            {
+                errors.Add(field + ".relativePath 必须为卷内相对路径（不含盘符）。");
+            }
+            else if (relative.Split('\\', '/').Any(segment => segment == ".."))
+            {
+                errors.Add(field + ".relativePath 不得包含 .. 越界段。");
             }
         }
     }

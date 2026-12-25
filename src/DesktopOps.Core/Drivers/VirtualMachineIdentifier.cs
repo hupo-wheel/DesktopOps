@@ -71,7 +71,17 @@ public static class StorageControllerClassifier
             }
         }
 
-        return best ?? InferInboxController(controllers);
+        if (best is not null)
+        {
+            var matchedIds = controllers
+                .Where(c => Match(c, rules) is { } m && m.Kind == best.Kind)
+                .Select(c => c.InstanceId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return best with { MatchedInstanceIds = matchedIds };
+        }
+
+        return InferInboxController(controllers);
     }
 
     private static StorageControllerInfo? Match(

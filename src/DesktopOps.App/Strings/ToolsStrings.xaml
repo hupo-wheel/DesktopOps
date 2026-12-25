@@ -1,0 +1,33 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <x:String x:Key="Tools.Title">小工具</x:String>
+    <x:String x:Key="Tools.Description">重装后执行的小工具模块：清单驱动、默认只读预演，支持内置 Python 脚本与处理器扩展。</x:String>
+    <x:String x:Key="Tools.OverviewTitle">模块状态</x:String>
+    <x:String x:Key="Tools.StatusInitial">正在读取小工具清单…</x:String>
+    <x:String x:Key="Tools.PythonChecking">正在检查内置 Python…</x:String>
+    <x:String x:Key="Tools.PythonStatusFormat">内置 Python：{Version}（可用）</x:String>
+    <x:String x:Key="Tools.PythonUnavailableFormat">内置 Python 不可用：{Message}</x:String>
+    <x:String x:Key="Tools.Refresh">刷新</x:String>
+    <x:String x:Key="Tools.BoundaryTitle">安全边界</x:String>
+    <x:String x:Key="Tools.BoundaryMessage">小工具默认只读预演；标注“需二次确认”的工具执行前会弹窗确认，CLI 需加 --confirm。内置 Python 以当前管理员权限在独立子进程运行，请只执行清单中可信的脚本。</x:String>
+    <x:String x:Key="Tools.SummaryFormat">已声明 {Count} 项工具</x:String>
+    <x:String x:Key="Tools.EmptyTitle">暂无可用小工具</x:String>
+    <x:String x:Key="Tools.EmptyDescription">接口已预留。在 manifests/tools/catalog.yaml 中声明小工具并注册对应处理器后，会在此处显示。</x:String>
+    <x:String x:Key="Tools.LoadFailedFormat">小工具清单加载失败：{Message}</x:String>
+    <x:String x:Key="Tools.RiskLow">低风险</x:String>
+    <x:String x:Key="Tools.RiskMedium">中风险</x:String>
+    <x:String x:Key="Tools.RiskHigh">高风险</x:String>
+    <x:String x:Key="Tools.RequiresConfirmationTag">需二次确认</x:String>
+    <x:String x:Key="Tools.RecoveryFormat">恢复说明：{Note}</x:String>
+    <x:String x:Key="Tools.DefaultGroupName">其他</x:String>
+    <x:String x:Key="Tools.RunAction">执行</x:String>
+    <x:String x:Key="Tools.RunningMessage">正在执行…</x:String>
+    <x:String x:Key="Tools.ResultSuccessPrefix">成功：</x:String>
+    <x:String x:Key="Tools.ResultFailurePrefix">失败：</x:String>
+    <x:String x:Key="Tools.ConfirmTitle">确认执行小工具</x:String>
+    <x:String x:Key="Tools.ConfirmBodyFormat">即将执行「{Name}」：{Description}&#x0A;&#x0A;风险等级：{Risk}&#x0A;恢复说明：{Recovery}</x:String>
+    <x:String x:Key="Tools.ConfirmWarning">小工具可能修改系统；Python 脚本以当前管理员权限运行，请确认来源可信。</x:String>
+    <x:String x:Key="Tools.ConfirmPrimary">确认执行</x:String>
+    <x:String x:Key="Tools.ConfirmClose">取消</x:String>
+</ResourceDictionary>

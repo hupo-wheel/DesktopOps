@@ -66,6 +66,7 @@
 | 软件安装（P0–P6 阶段） | 界面「软件安装」 | 已实现；先下载、再逐个点“安装” |
 | 流氓软件免疫 / OEM 品牌信息 | `manifests/immunity`、`manifests/oem` | 清单已存在；由首登脚本/相关流程消费 |
 | 垃圾清理（系统清理） | 界面「系统清理」、`cleanup scan/run` | 已实现；清单驱动（`manifests/cleanup/`），扫描只读，默认 dry-run，需确认项须显式确认 |
+| 小工具 | 界面「小工具」、`tools list/run` | 已接入内置 Python（官方 embeddable 3.15.3，首次解压到 ProgramData，经 `IProcessRunner` 子进程隔离执行）；清单 `manifests/tools/`，`kind: python` 脚本在 `manifests/tools/scripts/`，默认 dry-run |
 | 代理进程 | `DesktopOps.Agent` | **Phase 0 骨架**，只打印版本与阶段提示 |
 | 插件系统 | `DesktopOps.Plugins` | 占位工程，当前无实际 provider |
 | MSIX 打包 | — | 当前仓库无 MSIX 工程；发布形态为解包自包含 |

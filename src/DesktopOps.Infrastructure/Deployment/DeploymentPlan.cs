@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using DesktopOps.Core.Deployment;
+using DesktopOps.Core.Drivers;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
@@ -173,6 +175,10 @@ public sealed record DeploymentPlan
 
     /// <summary>首次进系统自清理动作清单。</summary>
     public DeploymentCleanup? Cleanup { get; init; }
+
+    /// <summary>首登延后驱动集与显卡保护节点（可选；WhenWritingDefault 保证旧计划哈希不变）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public DeploymentDriverFirstLogon? DriverFirstLogon { get; init; }
 
     /// <summary>PE 内进度心跳位置与阶段列表。</summary>
     public DeploymentProgress? Progress { get; init; }

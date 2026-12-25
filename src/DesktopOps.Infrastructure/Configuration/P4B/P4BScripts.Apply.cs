@@ -137,20 +137,48 @@ if ($build -ge 22000) {
     Add-Skip 'shell:machineLayout' 'win11-start-layout-uses-policy（不走 LayoutModification.xml）'
     $pinsPath = Join-Path $stateRoot 'start11-pins.json'
     $pinsJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($cfg.win11JsonBase64))
-    Add-Change 'shell:startPins' '(policy not set)' 'ConfigureStartPins(json)' 'set'
-    if (-not $dryRun) {
-        [IO.Directory]::CreateDirectory($stateRoot) | Out-Null
-        [IO.File]::WriteAllText($pinsPath, $pinsJson, [Text.Encoding]::UTF8)
-        $winrtOk = $false
-        try {
-            $null = [Windows.UI.Shell.StartTilePolicyManager, Windows.UI.Shell, ContentType = WindowsRuntime]
-            $winrtOk = [Windows.UI.Shell.StartTilePolicyManager]::ConfigureStartPins($pinsJson)
+    $policyKey = 'HKLM\Software\Policies\Microsoft\Windows\Explorer'
+    $existingEnabled = Get-RegValueNative $policyKey 'ConfigureStartPins'
+    $existingJson = Get-RegValueNative $policyKey 'ConfigureStartPinsJSON'
+    $existingText = ''
+    if ($null -ne $existingJson) { $existingText = [string]$existingJson.Data }
+    $enabledNow = ($null -ne $existingEnabled -and (([string]$existingEnabled.Data -eq '0x1') -or ([string]$existingEnabled.Data -eq '1')))
+    $existingNorm = $existingText -replace '\s+', ''
+    $wantNorm = $pinsJson -replace '\s+', ''
+    $alreadyOk = ($enabledNow -and ($existingNorm -eq $wantNorm))
+    if ($alreadyOk) {
+        Add-Skip 'shell:startPins' 'already-conformant'
+        $verified = $true
+    }
+    else {
+        Add-Change 'shell:startPins' ([string]$existingText) 'ConfigureStartPins(policy json)' 'set'
+        if (-not $dryRun) {
+            [IO.Directory]::CreateDirectory($stateRoot) | Out-Null
+            [IO.File]::WriteAllText($pinsPath, $pinsJson, [Text.Encoding]::UTF8)
+            $policyOk = $false
+            try {
+                if ($build -ge 26100) {
+                    # Win11 24H2+：ConfigureStartPins 组策略对应 Explorer 键 ConfigureStartPins=1 + ConfigureStartPinsJSON（见 StartMenu.admx）
+                    Set-RegValueNative $policyKey 'ConfigureStartPins' 'REG_DWORD' '1'
+                    Set-RegValueNative $policyKey 'ConfigureStartPinsJSON' 'REG_SZ' $pinsJson
+                    $readEnabled = Get-RegValueNative $policyKey 'ConfigureStartPins'
+                    $readJson = Get-RegValueNative $policyKey 'ConfigureStartPinsJSON'
+                    $enabledOk = ($null -ne $readEnabled -and (([string]$readEnabled.Data -eq '0x1') -or ([string]$readEnabled.Data -eq '1')))
+                    $readNorm = $null
+                    if ($null -ne $readJson) { $readNorm = ([string]$readJson.Data) -replace '\s+', '' }
+                    $policyOk = ($enabledOk -and $null -ne $readNorm -and $readNorm -eq $wantNorm)
+                    if (-not $policyOk) { Add-Skip 'shell:startPins' 'policy-readback-mismatch' }
+                }
+                else {
+                    Add-Skip 'shell:startPins' ('win11-policy-requires-24H2(build=' + $build + ')')
+                }
+            }
+            catch {
+                Add-Skip 'shell:startPins' ('policy-write-failed: ' + $_.Exception.Message)
+                $policyOk = $false
+            }
+            $verified = $policyOk
         }
-        catch {
-            Add-Skip 'shell:startPins' ('win11-policy-api-unavailable: ' + $_.Exception.Message)
-            $winrtOk = $false
-        }
-        $verified = [bool]$winrtOk
     }
 }
 else {
@@ -202,13 +230,10 @@ else {
 
         return Wrap("B51-default-apps", payload, """
 $xmlPath = Join-Path $stateRoot 'defaultapps.xml'
-$currentPath = Join-Path $stateRoot 'defaultapps-current.xml'
-$probePath = Join-Path $env:TEMP 'desktopops-defaultapps-probe.xml'
-$probe = Invoke-CaptureMerged { dism.exe /Online /English ('/Export-DefaultAppAssociations:' + $probePath) }
+$probe = Invoke-CaptureMerged { dism.exe /Online /English /Get-DefaultAppAssociations }
 $probeText = $null
-if ($probe.ExitCode -eq 0 -and [IO.File]::Exists($probePath)) {
-    $probeText = [IO.File]::ReadAllText($probePath)
-    try { [IO.File]::Delete($probePath) } catch { }
+if ($probe.ExitCode -eq 0) {
+    $probeText = ($probe.Output -join "`n")
 }
 $tokensPresent = $false
 if ($null -ne $probeText) {
@@ -218,22 +243,23 @@ if ($null -ne $probeText) {
     }
 }
 if ($tokensPresent) {
-    Add-Skip 'defaultApps' 'already-conformant（当前关联已包含全部期望项）'
+    Add-Skip 'defaultApps' 'already-conformant（当前默认关联配置已包含全部期望项）'
     $verified = $true
 }
 else {
     foreach ($token in @($cfg.checkTokens)) {
-        Add-Change ('defaultApps:' + $token) '(see export)' $token 'associate'
+        Add-Change ('defaultApps:' + $token) '(see config)' $token 'associate'
     }
     if (-not $dryRun) {
         [IO.Directory]::CreateDirectory($stateRoot) | Out-Null
         $associationXml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($cfg.xmlBase64))
         [IO.File]::WriteAllText($xmlPath, $associationXml, [Text.Encoding]::UTF8)
-        & dism.exe /Online /Import-DefaultAppAssociations:$xmlPath | Out-Null
+        & dism.exe /Online /English ('/Import-DefaultAppAssociations:' + $xmlPath) | Out-Null
         if ($LASTEXITCODE -ne 0) { throw ('DISM 导入默认关联失败，退出码 ' + $LASTEXITCODE) }
-        & dism.exe /Online /English ('/Export-DefaultAppAssociations:' + $currentPath) | Out-Null
-        $afterText = [IO.File]::ReadAllText($currentPath)
-        $allOk = $true
+        # Win11 上 Import 仅写入新用户默认关联配置（当前用户关联受保护不可改），必须用 Get-DefaultAppAssociations 回读
+        $after = Invoke-CaptureMerged { dism.exe /Online /English /Get-DefaultAppAssociations }
+        $afterText = ($after.Output -join "`n")
+        $allOk = ($after.ExitCode -eq 0)
         foreach ($token in @($cfg.checkTokens)) {
             if (-not $afterText.Contains($token)) { $allOk = $false }
         }

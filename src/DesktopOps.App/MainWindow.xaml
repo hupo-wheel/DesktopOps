@@ -33,6 +33,10 @@
                 Key="Number7"
                 Invoked="OnNavAcceleratorInvoked"
                 Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="Number8"
+                Invoked="OnNavAcceleratorInvoked"
+                Modifiers="Control" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -252,6 +256,19 @@
                                 <TextBlock Text="{StaticResource AppShell.Nav.Cleanup}" />
                             </StackPanel>
                         </Button>
+                        <Button
+                            x:Name="NavTools"
+                            AutomationProperties.AcceleratorKey="Ctrl+6"
+                            AutomationProperties.Name="小工具"
+                            Click="OnNavClick"
+                            Style="{StaticResource Gnome.SidebarItemStyle}"
+                            Tag="tools"
+                            ToolTipService.ToolTip="小工具 (Ctrl+6)">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <FontIcon FontSize="15" Glyph="&#xE90F;" />
+                                <TextBlock Text="{StaticResource AppShell.Nav.Tools}" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <Border
@@ -263,12 +280,12 @@
                         <StackPanel Spacing="4">
                             <Button
                                 x:Name="NavLogs"
-                                AutomationProperties.AcceleratorKey="Ctrl+6"
+                                AutomationProperties.AcceleratorKey="Ctrl+7"
                                 AutomationProperties.Name="日志"
                                 Click="OnNavClick"
                                 Style="{StaticResource Gnome.SidebarItemStyle}"
                                 Tag="logs"
-                                ToolTipService.ToolTip="日志 (Ctrl+6)">
+                                ToolTipService.ToolTip="日志 (Ctrl+7)">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <FontIcon FontSize="15" Glyph="&#xE8A5;" />
                                     <TextBlock x:Name="NavLogsText" Text="{StaticResource AppShell.Nav.Logs}" />
@@ -276,12 +293,12 @@
                             </Button>
                             <Button
                                 x:Name="NavSettings"
-                                AutomationProperties.AcceleratorKey="Ctrl+7"
+                                AutomationProperties.AcceleratorKey="Ctrl+8"
                                 AutomationProperties.Name="设置"
                                 Click="OnNavClick"
                                 Style="{StaticResource Gnome.SidebarItemStyle}"
                                 Tag="settings"
-                                ToolTipService.ToolTip="设置 (Ctrl+7)">
+                                ToolTipService.ToolTip="设置 (Ctrl+8)">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <FontIcon FontSize="15" Glyph="&#xE790;" />
                                     <TextBlock Text="{StaticResource AppShell.Nav.Settings}" />

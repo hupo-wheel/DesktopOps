@@ -122,7 +122,12 @@ public static class DriverManifestLoader
                 string.IsNullOrWhiteSpace(item.Reason) ? "命中屏蔽规则" : item.Reason.Trim(),
                 Clean(item.DriverClasses),
                 Clean(item.VendorContains),
-                Clean(item.HardwareIdContains)));
+                Clean(item.HardwareIdContains))
+            {
+                Vendor = string.IsNullOrWhiteSpace(item.Vendor) ? null : item.Vendor.Trim().ToLowerInvariant(),
+                RespectOptimizationSwitch = item.RespectOptimizationSwitch ?? true,
+                AllowGlobalFallback = item.AllowGlobalFallback ?? false
+            });
         }
 
         return rules;
@@ -277,5 +282,70 @@ public static class DriverManifestLoader
         public List<string>? VendorContains { get; set; }
 
         public List<string>? HardwareIdContains { get; set; }
+
+        public string? Vendor { get; set; }
+
+        public bool? RespectOptimizationSwitch { get; set; }
+
+        public bool? AllowGlobalFallback { get; set; }
+    }
+
+    /// <summary>加载音频/音效伴侣分类清单；文件缺失时返回保守空规则（音频类默认全部延后）。</summary>
+    public static AudioCompanionManifest LoadAudioCompanionManifest(string manifestDirectory)
+    {
+        var path = Path.Combine(manifestDirectory, "audio-companion.yaml");
+        if (!File.Exists(path))
+        {
+            return new AudioCompanionManifest([], [], [], "未加载到 audio-companion.yaml：音频包一律保守延后首登");
+        }
+
+        var document = Deserialize<AudioCompanionDocument>(path, "drivers.audio-companion");
+        var rules = (document.Rules ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
+            .Select(item => new AudioCompanionRule(
+                item.Id!.Trim(),
+                string.IsNullOrWhiteSpace(item.Category) ? "companion" : item.Category.Trim(),
+                Clean(item.InfNameContains),
+                Clean(item.ProviderContains),
+                Clean(item.ServiceContains),
+                Clean(item.FileNames),
+                item.SplitVerified ?? false,
+                item.SplitEvidence))
+            .ToList();
+        return new AudioCompanionManifest(
+            Clean(document.DeviceClasses),
+            Clean(document.DevicePathContains),
+            rules,
+            string.IsNullOrWhiteSpace(document.MixedOrUnknownDefault) ? "音频归属不明，保守延后首登" : document.MixedOrUnknownDefault.Trim());
+    }
+
+    private sealed class AudioCompanionDocument : DriverManifestDocument
+    {
+        public List<string>? DeviceClasses { get; set; }
+
+        public List<string>? DevicePathContains { get; set; }
+
+        public List<AudioCompanionRuleModel>? Rules { get; set; }
+
+        public string? MixedOrUnknownDefault { get; set; }
+    }
+
+    private sealed class AudioCompanionRuleModel
+    {
+        public string? Id { get; set; }
+
+        public string? Category { get; set; }
+
+        public List<string>? InfNameContains { get; set; }
+
+        public List<string>? ProviderContains { get; set; }
+
+        public List<string>? ServiceContains { get; set; }
+
+        public List<string>? FileNames { get; set; }
+
+        public bool? SplitVerified { get; set; }
+
+        public string? SplitEvidence { get; set; }
     }
 }

@@ -1,0 +1,21 @@
+# DesktopOps 重装后「小工具」目录。
+# 每项须声明 id/name/description/kind/riskLevel/recovery，且 supportsDryRun 必须为 true。
+# kind=python 的条目额外声明 script（相对 manifests/tools/scripts 的 .py 路径）与可选 args/timeoutMinutes。
+schemaVersion: 1
+kind: 'tool.catalog'
+metadata:
+  id: 'post-deploy-tools'
+  displayName: '小工具'
+  description: '重装后执行阶段的小工具目录；当前内置 Python 运行时与 Python 环境自检工具。'
+tools:
+  - id: 'python-env-check'
+    name: 'Python 环境自检'
+    description: '使用主程序内置的 Python 3.15.3 运行只读自检脚本，输出解释器版本、平台与标准流编码信息。'
+    kind: 'python'
+    group: 'Python'
+    script: 'python_env_check.py'
+    riskLevel: 'low'
+    requiresConfirmation: false
+    supportsDryRun: true
+    timeoutMinutes: 30
+    recovery: '仅输出环境信息，不修改系统；异常时忽略结果即可。'

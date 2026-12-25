@@ -11,6 +11,7 @@
     <x:String x:Key="Shortcut.NavDeployCenter">执行中心</x:String>
     <x:String x:Key="Shortcut.NavSoftware">软件安装</x:String>
     <x:String x:Key="Shortcut.NavCleanup">系统清理</x:String>
+    <x:String x:Key="Shortcut.NavTools">小工具</x:String>
     <x:String x:Key="Shortcut.NavLogs">日志</x:String>
     <x:String x:Key="Shortcut.NavSettings">设置</x:String>
     <x:String x:Key="Shortcut.ToggleSidebar">折叠 / 展开侧栏</x:String>

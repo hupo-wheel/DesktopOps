@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
     private const int OemCommaKey = 188;
     private const int OemQuestionKey = 191;
     private const double PageSlideDistance = 16;
-    private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "software", "cleanup", "logs", "settings"];
+    private static readonly string[] NavOrder = ["execution", "wizard", "deploycenter", "software", "cleanup", "tools", "logs", "settings"];
 
     private readonly Dictionary<string, Button> _navButtons = new();
     private OverlappedPresenter? _presenter;
@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
         _navButtons["deploycenter"] = NavDeployCenter;
         _navButtons["software"] = NavSoftwareInstall;
         _navButtons["cleanup"] = NavSystemCleanup;
+        _navButtons["tools"] = NavTools;
         _navButtons["logs"] = NavLogs;
         _navButtons["settings"] = NavSettings;
 
@@ -289,8 +290,9 @@ public sealed partial class MainWindow : Window
             VirtualKey.Number3 => "deploycenter",
             VirtualKey.Number4 => "software",
             VirtualKey.Number5 => "cleanup",
-            VirtualKey.Number6 => "logs",
-            VirtualKey.Number7 => "settings",
+            VirtualKey.Number6 => "tools",
+            VirtualKey.Number7 => "logs",
+            VirtualKey.Number8 => "settings",
             _ => null
         };
 
@@ -310,6 +312,7 @@ public sealed partial class MainWindow : Window
             "deploycenter" => typeof(DeployCenterPage),
             "software" => typeof(SoftwareInstallPage),
             "cleanup" => typeof(SystemCleanupPage),
+            "tools" => typeof(ToolsPage),
             "logs" => typeof(LogsPage),
             "settings" => typeof(SettingsPage),
             _ => null
@@ -335,6 +338,7 @@ public sealed partial class MainWindow : Window
         _ when pageType == typeof(DeployCenterPage) => "deploycenter",
         _ when pageType == typeof(SoftwareInstallPage) => "software",
         _ when pageType == typeof(SystemCleanupPage) => "cleanup",
+        _ when pageType == typeof(ToolsPage) => "tools",
         _ when pageType == typeof(LogsPage) => "logs",
         _ when pageType == typeof(SettingsPage) => "settings",
         _ => null
@@ -359,6 +363,7 @@ public sealed partial class MainWindow : Window
             "deploycenter" => "AppShell.Nav.DeployCenter",
             "software" => "AppShell.Nav.Software",
             "cleanup" => "AppShell.Nav.Cleanup",
+            "tools" => "AppShell.Nav.Tools",
             "logs" => "AppShell.Nav.Logs",
             "settings" => "AppShell.Nav.Settings",
             _ => null

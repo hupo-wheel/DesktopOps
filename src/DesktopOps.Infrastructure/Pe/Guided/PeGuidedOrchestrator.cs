@@ -396,7 +396,7 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, unattendContent, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId, firstLogonScripts);
+        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, unattendContent, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId, firstLogonScripts, v2Plan?.DriverFirstLogon);
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
@@ -517,7 +517,8 @@ public sealed class PeGuidedOrchestrator
         string? evidenceShareUnc,
         DeploymentCleanup? cleanup,
         string? jobId,
-        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts)
+        IReadOnlyList<FirstLogonScriptFile> firstLogonScripts,
+        DesktopOps.Core.Drivers.DeploymentDriverFirstLogon? driverFirstLogon = null)
         => new()
         {
             MediaRoot = plan.MediaRoot,
@@ -542,6 +543,7 @@ public sealed class PeGuidedOrchestrator
             EmitFirstBootEvidence = emitFirstBootEvidence,
             FirstBootEvidenceShareUnc = evidenceShareUnc,
             FirstLogonCleanup = cleanup,
+            FirstLogonDrivers = driverFirstLogon,
             JobId = jobId,
             DriverDirs = plan.DriverDirs,
             DriverPackages = plan.DriverPackages

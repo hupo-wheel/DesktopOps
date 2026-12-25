@@ -17,6 +17,9 @@ public sealed record ProcessRequest
     /// <summary>超时时间（可选）。</summary>
     public TimeSpan? Timeout { get; init; }
 
+    /// <summary>标准输出/错误解码编码（可选；缺省按系统 OEM 代码页解码，如 UTF-8 工具可显式指定）。</summary>
+    public Encoding? OutputEncoding { get; init; }
+
     /// <summary>生成用于审计展示的命令行文本；实际执行仍使用参数列表。</summary>
     /// <returns>命令行文本。</returns>
     public string ToCommandLine()

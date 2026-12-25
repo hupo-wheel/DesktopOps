@@ -14,6 +14,9 @@ directories:
     enabled: false
     path: 'D:\DesktopOps-Drivers\nvme'
     note: 示例：NVMe/AHCI 驱动目录
+wimIndexSelection:
+  nameContains: ['11PEX64', 'Windows PE', 'WinPE']
+  explicitIndex: null
 packages:
   - id: sample-win7-nvme-package
     enabled: false

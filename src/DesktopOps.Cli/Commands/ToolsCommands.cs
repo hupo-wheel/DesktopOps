@@ -1,0 +1,141 @@
+using DesktopOps.Core.Logging;
+using DesktopOps.Core.Tools;
+using DesktopOps.Infrastructure.Paths;
+using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Tools;
+
+namespace DesktopOps.Cli.Commands;
+
+/// <summary>tools 命令：列出/预演重装后小工具（当前仅预留接口与处理器扩展点，默认 dry-run）。</summary>
+internal static class ToolsCommands
+{
+    /// <summary>执行 tools 子命令。</summary>
+    /// <param name="args">参数。</param>
+    /// <returns>退出码。</returns>
+    public static async Task<int> RunAsync(string[] args)
+    {
+        if (args.Length == 0)
+        {
+            PrintUsage();
+            return 2;
+        }
+
+        if (IsHelp(args[0]))
+        {
+            PrintUsage();
+            return 0;
+        }
+
+        var command = args[0].ToLowerInvariant();
+        var options = CommandOptions.Parse(args[1..]);
+        return command switch
+        {
+            "list" => await ListAsync(options).ConfigureAwait(false),
+            "run" => await ExecuteAsync(options).ConfigureAwait(false),
+            _ => UnknownCommand(command)
+        };
+    }
+
+    private static async Task<int> ListAsync(CommandOptions options)
+    {
+        using var sink = CliRuntime.CreateLogger(out var logger);
+        var service = CreateService(options, logger);
+        var result = await service.ListAsync().ConfigureAwait(false);
+        Console.WriteLine(result.Message);
+        if (!result.Available)
+        {
+            return 1;
+        }
+
+        foreach (var item in result.Items)
+        {
+            Console.WriteLine(
+                $"  {item.Id,-24} {RiskText(item.RiskLevel),-4} kind={item.Kind,-16} 需确认={(item.RequiresConfirmation ? "是" : "否")}  {item.Name}");
+        }
+
+        return 0;
+    }
+
+    private static async Task<int> ExecuteAsync(CommandOptions options)
+    {
+        using var sink = CliRuntime.CreateLogger(out var logger);
+        var service = CreateService(options, logger);
+        var toolId = options.Require("tool");
+        var dryRun = !options.Has("apply");
+        var confirmed = options.Has("confirm") && !string.Equals(options.Get("confirm"), "false", StringComparison.OrdinalIgnoreCase);
+        var result = await service.ExecuteAsync(new ToolExecutionRequest(toolId, dryRun, confirmed)).ConfigureAwait(false);
+        Console.WriteLine(result.Message);
+        return result.Succeeded ? 0 : 1;
+    }
+
+    private static ToolService CreateService(CommandOptions options, IStructuredLogger logger)
+    {
+        var catalogDirectory = Optional(options, "catalog")
+            ?? CliRuntime.FindRepositoryDirectory(Path.Combine("manifests", "tools"));
+        var paths = DesktopOpsPaths.CreateDefault();
+        var python = new BundledPythonRuntime(
+            new PythonRuntimeOptions(
+                ResolvePythonArchive(),
+                Path.Combine(paths.RootDirectory, "python", "3.15.3")),
+            new ProcessRunner(logger),
+            logger);
+        var handlers = new IToolHandler[]
+        {
+            new PythonToolHandler(python, Path.Combine(catalogDirectory, "scripts"))
+        };
+        return ToolService.LoadFromDirectory(catalogDirectory, handlers, logger);
+    }
+
+    private static string ResolvePythonArchive()
+    {
+        var fileName = "python_embed_3153.zip";
+        var baseCandidate = Path.Combine(AppContext.BaseDirectory, "assets", "python", fileName);
+        if (File.Exists(baseCandidate))
+        {
+            return baseCandidate;
+        }
+
+        var repoAssets = CliRuntime.TryFindRepositoryDirectory(Path.Combine("assets", "python"));
+        if (repoAssets is not null)
+        {
+            var repoCandidate = Path.Combine(repoAssets, fileName);
+            if (File.Exists(repoCandidate))
+            {
+                return repoCandidate;
+            }
+        }
+
+        return baseCandidate;
+    }
+
+    private static string RiskText(ToolRiskLevel level) => level switch
+    {
+        ToolRiskLevel.Low => "低",
+        ToolRiskLevel.Medium => "中",
+        _ => "高"
+    };
+
+    private static string? Optional(CommandOptions options, string key)
+    {
+        var value = options.Get(key);
+        return string.IsNullOrWhiteSpace(value) || value == "true" ? null : value;
+    }
+
+    private static bool IsHelp(string argument) => argument is "help" or "--help" or "-h";
+
+    private static int UnknownCommand(string command)
+    {
+        Console.Error.WriteLine("未知 tools 子命令：" + command);
+        PrintUsage();
+        return 2;
+    }
+
+    private static void PrintUsage()
+    {
+        Console.WriteLine("用法：");
+        Console.WriteLine("  tools list [--catalog <dir>]");
+        Console.WriteLine("    列出 manifests/tools 声明的小工具（当前为接口预留，默认无具体工具）。");
+        Console.WriteLine("  tools run --tool <id> [--apply --confirm] [--catalog <dir>]");
+        Console.WriteLine("    默认 dry-run；--apply 才真实执行，需二次确认的工具必须同时加 --confirm；未注册处理器时明确失败。");
+    }
+}

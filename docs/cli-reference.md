@@ -214,6 +214,22 @@ cleanup run  --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]
 
 ---
 
+## 6.2 `tools` —— 小工具（接口预留）
+
+```text
+tools list [--catalog <dir>]
+tools run  --tool <id> [--apply --confirm] [--catalog <dir>]
+```
+
+| 子命令 | 做什么 |
+|---|---|
+| `list` | 列出 `manifests/tools/` 声明的小工具（当前含内置 `python-env-check`） |
+| `run` | 默认 dry-run；加 `--apply` 才真实执行，需二次确认的工具必须同时加 `--confirm`；`kind: python` 条目经内置 embeddable Python 子进程执行（首次使用自动解压到 `C:\ProgramData\DesktopOps\python\3.15.3`），未注册对应 `kind` 的处理器时明确失败且不做任何系统变更 |
+
+清单字段与预留接口见 [manifests-schema.md](manifests-schema.md) 5.5。
+
+---
+
 ## 7. `drivers` —— 驱动迁移
 
 ```text

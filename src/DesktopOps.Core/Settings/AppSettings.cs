@@ -21,6 +21,28 @@ public sealed class AppSettings
 
     /// <summary>外观与主题偏好。</summary>
     public AppearanceSettings Appearance { get; set; } = new();
+
+    /// <summary>驱动官方比对/下载开关（默认关闭）。</summary>
+    public DriverFeedSettings Drivers { get; set; } = new();
+}
+
+/// <summary>驱动来源与下载持久化设置。</summary>
+public sealed class DriverFeedSettings
+{
+    /// <summary>允许厂商/目录官方驱动下载（默认 false）。</summary>
+    public bool AllowVendorDriverDownload { get; set; }
+
+    /// <summary>完全离线模式：跳过所有网络比对，只用备份（默认 false）。</summary>
+    public bool OfflineMode { get; set; }
+
+    /// <summary>单次下载超时（分钟）。</summary>
+    public int DownloadTimeoutMinutes { get; set; } = 10;
+
+    /// <summary>重试次数上限。</summary>
+    public int MaxRetries { get; set; } = 2;
+
+    /// <summary>下载大小上限（MB）。</summary>
+    public int MaxDownloadMegabytes { get; set; } = 512;
 }
 
 /// <summary>wimcache 设置。</summary>

@@ -44,6 +44,10 @@
              Link="manifests\cleanup\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\manifests\tools\**\*"
+             Link="manifests\tools\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\manifests\oem\**\*.yaml"
              Link="manifests\oem\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
@@ -77,6 +81,11 @@
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\assets\oem\**\*"
              Link="assets\oem\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <!-- 内置 Python 运行时：官方 embeddable 包首次使用时解压到 ProgramData，再经 IProcessRunner 子进程调用。 -->
+    <Content Include="..\..\assets\python\**\*"
+             Link="assets\python\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\templates\diskpart\**\*.tpl"

@@ -35,6 +35,7 @@ internal static class Program
                 "pe-guided" => await PeGuidedCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "optimize" => await OptimizeCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "cleanup" => await CleanupCommands.RunAsync(args[1..]).ConfigureAwait(false),
+                "tools" => await ToolsCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "drivers" => await DriversCommands.RunAsync(args[1..]).ConfigureAwait(false),
                 "help" or "--help" or "-h" => PrintUsage(),
                 _ => UnknownCommand(args[0])
@@ -99,11 +100,15 @@ internal static class Program
         Console.WriteLine("  optimize audit   [--root <manifests/optimize>]");
         Console.WriteLine("  cleanup scan     [--catalog <dir>]");
         Console.WriteLine("  cleanup run      --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]");
+        Console.WriteLine("  tools list       [--catalog <dir>]");
+        Console.WriteLine("  tools run        --tool <id> [--apply --confirm] [--catalog <dir>]");
         Console.WriteLine("  drivers probe    [--manifest-root <dir>] [--out <file>]");
         Console.WriteLine("  drivers backup   --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]");
         Console.WriteLine("  drivers prepare  --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update]");
         Console.WriteLine("                   [--out <file>] [--manifest-root <dir>]");
         Console.WriteLine("  drivers wu-search [--manifest-root <dir>]");
+        Console.WriteLine("  drivers check-update --backup-dir <dir> [--offline]");
+        Console.WriteLine("  drivers fetch --backup-dir <dir> [--allow-vendor-download] [--allow-mutations]");
         Console.WriteLine();
         Console.WriteLine("目标解析顺序：--target 参数，其次环境变量 DESKTOPOPS_VM_HOST；不会使用任何默认目标。");
         Console.WriteLine("凭据：DPAPI 加密文件，先用 scripts\\vm-credential.ps1 -Name <name> 登记。");

@@ -494,6 +494,7 @@ Opt-Log 'all done'
             }
         }
 
+        var whitelist = VendorKeepWhitelist.Override ?? VendorKeepWhitelist.LoadDefault();
         var blocks = new List<(OptimizeItem, string?, List<OptimizeOperation>, bool)>();
         foreach (var catalog in catalogs)
         foreach (var item in catalog.AllItems())
@@ -501,7 +502,7 @@ Opt-Log 'all done'
             if (string.Equals(item.Kind, "checkbox", StringComparison.Ordinal)
                 && selection.EnabledItems.Contains(item.Id!, StringComparer.Ordinal))
             {
-                blocks.Add((item, null, item.Operations, item.NotifyExplorer));
+                blocks.Add((item, null, whitelist.FilterOperations(item.Operations), item.NotifyExplorer));
                 continue;
             }
 
@@ -510,7 +511,7 @@ Opt-Log 'all done'
             {
                 var option = item.Options.First(
                     candidate => string.Equals(candidate.Id, optionId, StringComparison.Ordinal));
-                blocks.Add((item, optionId, option.Operations, option.NotifyExplorer));
+                blocks.Add((item, optionId, whitelist.FilterOperations(option.Operations), option.NotifyExplorer));
             }
         }
 

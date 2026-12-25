@@ -5,6 +5,7 @@ using DesktopOps.Core.Images;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.SelfCheck;
 using DesktopOps.Core.Software;
+using DesktopOps.Core.Tools;
 using DesktopOps.Infrastructure.Cleanup;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Desktop;
@@ -23,6 +24,7 @@ using DesktopOps.Infrastructure.Registry;
 using DesktopOps.Infrastructure.SelfCheck;
 using DesktopOps.Infrastructure.Settings;
 using DesktopOps.Infrastructure.Software;
+using DesktopOps.Infrastructure.Tools;
 using Microsoft.UI.Dispatching;
 
 namespace DesktopOps.App.Services;
@@ -99,7 +101,8 @@ public sealed class AppServices : IDisposable
             VirtualMachine,
             StorageControllers,
             DriverBackup,
-            WindowsUpdateDrivers);
+            WindowsUpdateDrivers,
+            new DriverPreparationDependencies(_httpClient, ProcessRunner, driverManifestDirectory));
         DnsPresets = new DnsPresetStore(Path.Combine(manifestDirectory, "dns-presets.json"), Logger);
         var softwareCatalogPath = Path.Combine(manifestDirectory, "software", "catalog.yaml");
         SoftwareCatalog = new ManifestSoftwareCatalogProvider(softwareCatalogPath);
@@ -122,6 +125,17 @@ public sealed class AppServices : IDisposable
         SystemCleanup = SystemCleanupService.LoadFromDirectory(
             Path.Combine(manifestDirectory, "cleanup"),
             ProcessRunner,
+            Logger);
+        var toolsDirectory = Path.Combine(manifestDirectory, "tools");
+        Python = new BundledPythonRuntime(
+            new PythonRuntimeOptions(
+                Path.Combine(AppContext.BaseDirectory, "assets", "python", "python_embed_3153.zip"),
+                Path.Combine(Paths.RootDirectory, "python", "3.15.3")),
+            ProcessRunner,
+            Logger);
+        Tools = ToolService.LoadFromDirectory(
+            toolsDirectory,
+            new IToolHandler[] { new PythonToolHandler(Python, Path.Combine(toolsDirectory, "scripts")) },
             Logger);
         RegistryManifests = new RegistryManifestStore(Path.Combine(manifestDirectory, "registry"), Logger);
         OfflineRegistry = new OfflineRegistryService(ProcessRunner, Logger);
@@ -234,6 +248,12 @@ public sealed class AppServices : IDisposable
     /// <summary>系统垃圾清理服务（由 manifests/cleanup/*.yaml 驱动；扫描只读、执行需确认、默认 dry-run）。</summary>
     public ISystemCleanupService SystemCleanup { get; }
 
+    /// <summary>重装后「小工具」服务（由 manifests/tools/*.yaml 驱动；已接入内置 Python 处理器）。</summary>
+    public IToolService Tools { get; }
+
+    /// <summary>内置 Python 运行时（随程序分发的 embeddable Python，经 IProcessRunner 子进程隔离执行）。</summary>
+    public IPythonRuntime Python { get; }
+
     /// <summary>离线注册表注入清单。</summary>
     public RegistryManifestStore RegistryManifests { get; }
 
@@ -335,6 +355,7 @@ public sealed class AppServices : IDisposable
     public void Dispose()
     {
         Theme.Dispose();
+        (Python as IDisposable)?.Dispose();
         _fileLogSink.Dispose();
         _httpClient.Dispose();
     }

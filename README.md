@@ -144,6 +144,7 @@
 - **优化目录工具**：`optimize import-dismpp`（把 Dism++ 导出的优化数据转成 yaml 清单）、`optimize check`（校验清单）、`optimize audit`（按 Win7/8/8.1/10/11 审计重名与冲突）。
 - **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。
 - **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`（Dism++ 空间回收 + 小鱼儿yr 清理项）。先只读扫描，勾选后二次确认再执行；默认 dry-run，高风险项与需确认项必须显式确认，删除不可恢复。
+- **小工具（内置 Python）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/`。主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，官方 `python-3.15.3-embed-amd64`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`manifests/tools/catalog.yaml` 中的 `kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本，默认 dry-run、支持二次确认与回滚说明。当前内置「Python 环境自检」工具。
 - **外观**：GNOME 外壳 × Material 3 调色。默认从当前壁纸取色（纯灰等取不到合格颜色时回退到系统强调色，再回退默认蓝 `#00639B`）；「设置」页可切 9 种调色方案、4 档对比度，也能改用系统强调色或自定义种子色。
 
 > **终端记录**

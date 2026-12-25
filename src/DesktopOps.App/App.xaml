@@ -18,6 +18,7 @@
                 <ResourceDictionary Source="ms-appx:///Strings/SettingsStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/SoftwareStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/SystemCleanupStrings.xaml" />
+                <ResourceDictionary Source="ms-appx:///Strings/ToolsStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/AppShellStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Strings/ShortcutStrings.xaml" />
                 <ResourceDictionary Source="ms-appx:///Design/Tokens/Md3ColorTokens.xaml" />

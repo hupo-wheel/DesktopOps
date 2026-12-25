@@ -210,6 +210,29 @@ elseif ($cfg.kind -eq 'shell') {
         }
     }
     else { Add-Skip 'rollback:hkcuLayout' 'already-conformant' }
+    $pinsKey = 'HKLM\Software\Policies\Microsoft\Windows\Explorer'
+    foreach ($pinName in @('ConfigureStartPins', 'ConfigureStartPinsJSON')) {
+        $currentPin = Get-RegValueNative $pinsKey $pinName
+        $desiredPin = $null
+        if ($hasState -and $pinName -eq 'ConfigureStartPins' -and $null -ne $state.startPinsEnabled) { $desiredPin = $state.startPinsEnabled }
+        if ($hasState -and $pinName -eq 'ConfigureStartPinsJSON' -and $null -ne $state.startPinsJson) { $desiredPin = $state.startPinsJson }
+        $currentPinText = $null
+        if ($null -ne $currentPin) { $currentPinText = [string]$currentPin.Data }
+        $desiredPinText = $null
+        if ($null -ne $desiredPin) { $desiredPinText = [string]$desiredPin.Data }
+        if ($currentPinText -ne $desiredPinText) {
+            if ($null -eq $desiredPin) {
+                Add-Change ('rollback:' + $pinName) ([string]$currentPinText) '(deleted)' 'delete'
+                if (-not $dryRun) { Invoke-Capture { reg.exe delete $pinsKey /v $pinName /f } | Out-Null }
+            }
+            else {
+                $pinType = 'REG_SZ'
+                if ($pinName -eq 'ConfigureStartPins') { $pinType = 'REG_DWORD' }
+                Add-Change ('rollback:' + $pinName) ([string]$currentPinText) $desiredPinText 'restore'
+                if (-not $dryRun) { Set-RegValueNative $pinsKey $pinName $pinType $desiredPinText }
+            }
+        }
+    }
 }
 elseif ($cfg.kind -eq 'apps') {
     $beforeXml = Join-Path $backupRoot 'defaultapps-before.xml'

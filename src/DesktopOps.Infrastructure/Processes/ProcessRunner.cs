@@ -65,15 +65,15 @@ public sealed class ProcessRunner : IProcessRunner
             ["workingDirectory"] = request.WorkingDirectory
         }).ConfigureAwait(false);
 
-        var oemEncoding = GetOemEncoding();
+        var outputEncoding = request.OutputEncoding ?? GetOemEncoding();
         var startInfo = new ProcessStartInfo(request.FileName)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardOutputEncoding = oemEncoding,
-            StandardErrorEncoding = oemEncoding
+            StandardOutputEncoding = outputEncoding,
+            StandardErrorEncoding = outputEncoding
         };
 
         if (!string.IsNullOrWhiteSpace(request.WorkingDirectory))

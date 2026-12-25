@@ -703,9 +703,12 @@ public sealed class DeployStageExecutorTests
                     TimeSpan.Zero);
             });
 
+        var usbDriverDir = Path.Combine(workspace.Root, "usb-driver");
+        Directory.CreateDirectory(usbDriverDir);
+        File.WriteAllText(Path.Combine(usbDriverDir, "usb3.inf"), "x");
         var request = Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath) with
         {
-            DriverDirs = [@"Z:\drivers\usb3"],
+            DriverDirs = [usbDriverDir],
             DriverPackages = [@"Z:\kb\kb2990941.msu"]
         };
         var report = await CreateExecutor(runner, rootExists: _ => false)
@@ -720,7 +723,7 @@ public sealed class DeployStageExecutorTests
             "dism.exe", "dism.exe", "dism.exe", "bcdboot.exe", "dism.exe");
         var dismRequests = requests.Where(item => item.FileName == "dism.exe").ToList();
         dismRequests[0].Arguments.Should().Contain("/Apply-Image");
-        dismRequests[1].Arguments.Should().Contain("/Add-Driver").And.Contain(@"/Driver:Z:\drivers\usb3");
+        dismRequests[1].Arguments.Should().Contain("/Add-Driver").And.Contain("/Driver:" + usbDriverDir);
         dismRequests[2].Arguments.Should().Contain("/Add-Package")
             .And.Contain(@"/PackagePath:Z:\kb\kb2990941.msu");
     }

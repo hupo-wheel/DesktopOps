@@ -1,0 +1,18 @@
+schemaVersion: 1
+kind: optimize.vendor-keep-whitelist
+metadata:
+  id: vendor-keep-whitelist
+  description: AMD / NVIDIA 厂商管理软件（Adrenalin、NVIDIA App/控制面板）及其服务与组件永久白名单；优化精简与清理操作不得命中
+vendors:
+  - id: amd
+    label: 'AMD Software: Adrenalin Edition'
+    serviceTokens: ['AMD External Events', 'AMD Crash Defender', 'AUEPLauncher', 'AMDRyzenMaster', 'AMD PSP', 'AMD PMF']
+    registryTokens: ['SOFTWARE\\AMD', 'AMD\CN', 'AMD\AUEP64']
+    pathTokens: ['AMD Software', 'AMD\\CN', 'AMD\\InstallManager']
+    taskTokens: ['AMDLink', 'StartCN', 'AMDAUEP']
+  - id: nvidia
+    label: NVIDIA App / Control Panel
+    serviceTokens: ['NvContainer', 'NvContainerLocalSystem', 'NVDisplay.ContainerLocalSystem', 'NVIDIA Display Container LS']
+    registryTokens: ['SOFTWARE\\NVIDIA Corporation', 'NVIDIA\NvContainer']
+    pathTokens: ['NVIDIA Corporation', 'NVIDIA App', 'NVIDIA Control Panel']
+    taskTokens: ['NvProfileUpdateTask', 'NvDriverUpdateCheckDaily', 'NVIDIA GeForce Experience']

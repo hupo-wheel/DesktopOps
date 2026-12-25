@@ -17,6 +17,19 @@ public sealed class P4CDriverManifest
 
     /// <summary>离线补丁包（.msu/.cab）。</summary>
     public List<P4CDriverPackageItem> Packages { get; set; } = [];
+
+    /// <summary>PE WIM 索引选择规则（可选）。</summary>
+    public P4CWimIndexSelection? WimIndexSelection { get; set; }
+}
+
+/// <summary>PE WIM 索引选择规则。</summary>
+public sealed class P4CWimIndexSelection
+{
+    /// <summary>镜像名称/描述包含的关键词（任一中）。</summary>
+    public List<string>? NameContains { get; set; }
+
+    /// <summary>显式指定索引（优先于关键词；必须真实存在于 Get-WimInfo 列表）。</summary>
+    public int? ExplicitIndex { get; set; }
 }
 
 /// <summary>离线驱动目录条目。</summary>

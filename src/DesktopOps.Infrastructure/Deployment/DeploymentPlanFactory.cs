@@ -38,6 +38,9 @@ public sealed record DeploymentPlanInput
     /// <summary>首次进系统自清理动作清单（可选）。</summary>
     public DeploymentCleanup? Cleanup { get; init; }
 
+    /// <summary>首登延后驱动与显卡保护节点（可选）。</summary>
+    public DesktopOps.Core.Drivers.DeploymentDriverFirstLogon? DriverFirstLogon { get; init; }
+
     /// <summary>PE 内进度心跳与阶段（可选）。</summary>
     public DeploymentProgress? Progress { get; init; }
 }
@@ -66,6 +69,7 @@ public static class DeploymentPlanFactory
             Authorization = input.Authorization,
             Boot = input.Boot,
             Cleanup = input.Cleanup,
+            DriverFirstLogon = input.DriverFirstLogon,
             Progress = input.Progress ?? DeploymentProgressDefaults.CreateDefault()
         };
 

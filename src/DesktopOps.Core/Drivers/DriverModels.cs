@@ -54,7 +54,9 @@ public sealed record DriverBackupManifest(
     string Kind,
     DateTimeOffset CreatedAtUtc,
     IReadOnlyList<DriverPackageRecord> Packages,
-    IReadOnlyList<DriverExcludedRecord> Excluded);
+    IReadOnlyList<DriverExcludedRecord> Excluded,
+    bool Partial = false,
+    IReadOnlyList<string>? Errors = null);
 
 /// <summary>被排除的驱动记录。</summary>
 public sealed record DriverExcludedRecord(string InfName, string Provider, string DeviceName, string Reason);
@@ -166,7 +168,11 @@ public sealed record StorageControllerInfo(
     StorageControllerKind Kind,
     string EvidenceDeviceId,
     string EvidenceName,
-    bool RequiresDriverInjection);
+    bool RequiresDriverInjection)
+{
+    /// <summary>本次分类命中的控制器实例 ID 列表（用于 VEN+DEV 精确匹配阵列驱动，避免误纳声卡/网卡/蓝牙）。</summary>
+    public IReadOnlyList<string> MatchedInstanceIds { get; init; } = [];
+}
 
 /// <summary>Windows Update 驱动更新屏蔽规则。</summary>
 public sealed record WindowsUpdateDriverBlockRule(
@@ -174,7 +180,17 @@ public sealed record WindowsUpdateDriverBlockRule(
     string Reason,
     IReadOnlyList<string> DriverClasses,
     IReadOnlyList<string> VendorContains,
-    IReadOnlyList<string> HardwareIdContains);
+    IReadOnlyList<string> HardwareIdContains)
+{
+    /// <summary>显卡保护厂商标识（amd / nvidia；可空表示纯过滤器规则）。</summary>
+    public string? Vendor { get; init; }
+
+    /// <summary>当优化开关「更新时不带驱动程序」已勾选时跳过隐藏（避免与全局排除冲突）。</summary>
+    public bool RespectOptimizationSwitch { get; init; } = true;
+
+    /// <summary>是否允许全局注册表 ExcludeWUDriversInQualityUpdate 兜底（默认 false，不默认启用）。</summary>
+    public bool AllowGlobalFallback { get; init; }
+}
 
 /// <summary>驱动流程短路的虚拟机判定结果。</summary>
 public sealed record DriverPipelineGate(

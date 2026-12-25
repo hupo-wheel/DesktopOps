@@ -20,6 +20,21 @@ public sealed class SettingsService
         {
             _settings.Appearance = new AppearanceSettings();
         }
+
+        if (_settings.Drivers is null)
+        {
+            _settings.Drivers = new DriverFeedSettings();
+        }
+    }
+
+    /// <summary>驱动官方来源下载开关（只读引用；修改后通过 UpdateDrivers 持久化）。</summary>
+    public DriverFeedSettings Drivers => _settings.Drivers;
+
+    public void UpdateDrivers(Action<DriverFeedSettings> mutate)
+    {
+        ArgumentNullException.ThrowIfNull(mutate);
+        mutate(_settings.Drivers);
+        _store.Save(_settings);
     }
 
     /// <summary>外观偏好变更后触发。</summary>

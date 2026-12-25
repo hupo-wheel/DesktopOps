@@ -41,6 +41,7 @@
 - `unattend.xml` 导出、离线注册表注入等界面操作：默认干跑，真实写入需要二次确认；离线注册表注入要求 `DryRun=false` 且 `AllowMutating=true`。
 - `debloat`、`drivers backup/prepare`：同样强制 `--dry-run` 或 `--allow-mutations` 二选一。
 - `pe build`、`pe boot register/unregister`：默认只出计划，`--allow-mutations` 才真正写 WIM 或 BCD。
+- 「小工具」Python 处理器：默认 dry-run 只返回计划不运行脚本；真实执行经 `IProcessRunner` 调用随包 embeddable Python 的子进程，`requiresConfirmation: true` 的工具在界面弹窗确认、CLI 需 `--confirm`；脚本仅允许位于 `manifests/tools/scripts/` 内的相对 `.py` 路径。
 
 ## 2. 确认串：两把“共鸣密钥”
 

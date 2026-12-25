@@ -332,6 +332,207 @@ foreach ($update in $result.Updates) {
 """;
     }
 
+    /// <summary>
+    /// 生成合并后的首登 Windows Update + 显卡保护脚本（单一 WUA 搜索，G2 隐藏与 Phase 3 安装互斥，无空 catch）。
+    /// 依赖外层脚本已设置的变量：$gpuVendor、$gpuExpectedVersion、$gpuVerified、$gpuDeviceOk、$gpuSkippedReasonEffective、
+    /// $optimizationSwitchOff、$allowGlobalFallback、$runWuInstall，以及辅助函数 Add-DriverResult。
+    /// </summary>
+    public static string BuildFirstLogonMergedScript(
+        IReadOnlyList<WindowsUpdateDriverBlockRule> rules,
+        bool runWuInstall)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var filterDefs = new List<string>();
+        foreach (var rule in rules)
+        {
+            var vendor = string.IsNullOrWhiteSpace(rule.Vendor) ? string.Empty : rule.Vendor;
+            var respect = rule.RespectOptimizationSwitch ? "$true" : "$false";
+            filterDefs.Add(
+                "    @{ id = '" + Escape(rule.Id) + "'; classes = @(" + PsArray(rule.DriverClasses)
+                + "); vendors = @(" + PsArray(rule.VendorContains)
+                + "); hwids = @(" + PsArray(rule.HardwareIdContains)
+                + "); vendor = '" + Escape(vendor) + "'; respectSwitch = " + respect + " }");
+        }
+
+        var filtersLiteral = filterDefs.Count == 0 ? "@()" : "@(\n" + string.Join(",\n", filterDefs) + "\n)";
+        return $$"""
+$ErrorActionPreference = 'Stop'
+$runWuInstall = {{(runWuInstall ? "$true" : "$false")}}
+$filters = {{filtersLiteral}}
+function Test-FilterExplicitMatch($update) {
+  foreach ($f in $filters) {
+    $clsOk = ($f.classes.Count -eq 0) -or ($f.classes -contains [string]$update.DriverClass)
+    if (-not $clsOk) { continue }
+    $hwId = [string]$update.DriverHardwareID
+    $prov = [string]$update.DriverProvider
+    $title = [string]$update.Title
+    $vOk = $false
+    foreach ($v in $f.vendors) { if ($v -and (($prov -like ('*' + $v + '*')) -or ($title -like ('*' + $v + '*')))) { $vOk = $true; break } }
+    $hOk = $false
+    foreach ($h in $f.hwids) { if ($h -and ($hwId -like ('*' + $h + '*') -or $title.Contains($h))) { $hOk = $true; break } }
+    if ($f.vendors.Count -eq 0 -and $f.hwids.Count -eq 0) { return $f }
+    if ($vOk -or $hOk) { return $f }
+  }
+  return $null
+}
+$gpuToken = ''
+if ($gpuVendor -eq 'amd') { $gpuToken = 'VEN_1002' }
+elseif ($gpuVendor -eq 'nvidia') { $gpuToken = 'VEN_10DE' }
+
+$session = New-Object -ComObject Microsoft.Update.Session
+$searcher = $session.CreateUpdateSearcher()
+$searcher.ServerSelection = 2
+$searchResult = $searcher.Search("IsInstalled=0 and Type='Driver'")
+$toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
+$blockedCount = 0
+$hiddenCount = 0
+$hideAttempts = 0
+$hiddenIds = @()
+$wuErrors = @()
+
+foreach ($update in $searchResult.Updates) {
+  try {
+    if ([bool]$update.IsHidden) { $blockedCount++; continue }
+    $explicit = Test-FilterExplicitMatch $update
+    $shouldHide = $false
+    $ruleLabel = ''
+    if ($null -ne $explicit) {
+      # 9.3 合并判定顺序：wu-driver-filters 显式命中优先（若尊重优化开关且开关为关闭排除驱动更新状态，则全局策略已覆盖，跳过重复隐藏）
+      $respect = [bool]$explicit.respectSwitch
+      if ($respect -and (-not $optimizationSwitchOff)) {
+        Add-DriverResult 'G2' ([string]$update.Title) 'switch-on-skip' $null $null $null 'respectOptimizationSwitch: 全局排除驱动更新已生效，跳过重复隐藏'
+        $blockedCount++
+        continue
+      }
+      $shouldHide = $true
+      $ruleLabel = [string]$explicit.id
+    } elseif ($gpuVendor -ne 'none' -and [string]::IsNullOrEmpty($gpuSkippedReasonEffective)) {
+      # 否则按 9.1 条件判定（G1 必须已验证成功）
+      $hwId = [string]$update.DriverHardwareID
+      if ([string]$update.DriverClass -eq 'Display' -and $gpuToken -and ($hwId -like ('*' + $gpuToken + '*'))) {
+        $shouldHide = $gpuVerified
+        $ruleLabel = 'gpu-protection-9.1'
+      }
+    }
+
+    if ($shouldHide) {
+      $hideAttempts++
+      try {
+        $update.IsHidden = $true
+        $hiddenCount++
+        $hiddenIds += [string]$update.Identity.UpdateID
+        Add-DriverResult 'G2-hide' ([string]$update.Title) ('hidden:' + $ruleLabel) $null $null $null ('updateId=' + [string]$update.Identity.UpdateID)
+      } catch {
+        $wuErrors += ('hide ' + [string]$update.Title + ': ' + $_.Exception.Message)
+        Add-DriverResult 'G2-hide' ([string]$update.Title) 'failed' $null $_.Exception.HResult $_.Exception.GetType().FullName $_.Exception.Message
+      }
+      continue
+    }
+
+    if ($runWuInstall) {
+      [void]$toInstall.Add($update)
+    }
+  } catch {
+    $wuErrors += $_.Exception.Message
+    Add-DriverResult 'Phase3' ([string]$update.Title) 'failed' $null $_.Exception.HResult $_.Exception.GetType().FullName $_.Exception.Message
+  }
+}
+
+$installedCount = 0
+$rebootRequired = $false
+if ($runWuInstall -and $toInstall.Count -gt 0) {
+  try {
+    $downloader = $session.CreateUpdateDownloader()
+    $downloader.Updates = $toInstall
+    $downloadResult = $downloader.Download()
+    if ($downloadResult.ResultCode -ne 2) {
+      $msg = '下载失败，结果码 ' + $downloadResult.ResultCode
+      $wuErrors += $msg
+      Add-DriverResult 'Phase3' 'WU download' 'failed' $downloadResult.ResultCode $null $null $msg
+    } else {
+      $installer = $session.CreateUpdateInstaller()
+      $installer.Updates = $toInstall
+      $installResult = $installer.Install()
+      $installedCount = $toInstall.Count
+      $rebootRequired = [bool]$installResult.RebootRequired
+      if ($installResult.ResultCode -ne 2) {
+        $msg = '安装失败，结果码 ' + $installResult.ResultCode
+        $wuErrors += $msg
+        Add-DriverResult 'Phase3' 'WU install' 'failed' $installResult.ResultCode $null $null $msg
+      } else {
+        Add-DriverResult 'Phase3' 'WU install' 'installed' $installResult.ResultCode $null $null ($installedCount.ToString() + ' driver updates installed')
+      }
+    }
+  } catch {
+    $wuErrors += $_.Exception.Message
+    Add-DriverResult 'Phase3' 'WU install' 'failed' $null $_.Exception.HResult $_.Exception.GetType().FullName $_.Exception.Message
+  }
+}
+
+$fallbackUsed = 'none'
+$skippedOut = if ([string]::IsNullOrEmpty($gpuSkippedReasonEffective)) { $null } else { $gpuSkippedReasonEffective }
+if ($hideAttempts -gt 0 -and $hiddenCount -eq 0 -and $allowGlobalFallback -and $optimizationSwitchOff -and $gpuVendor -ne 'none' -and $gpuVerified) {
+  try {
+    # 兜底仅主手段全部失败且清单显式 allowGlobalFallback:true 时写入；该键为全局排除质量更新中的驱动，影响范围大于隐藏单项
+    $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+    if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $key -Name 'ExcludeWUDriversInQualityUpdate' -Value 1 -Type DWord -Force
+    $fallbackUsed = 'registry-global'
+    Add-DriverResult 'G2-fallback' 'ExcludeWUDriversInQualityUpdate' 'FallbackUsed' 0 $null $null '全局排除质量更新中的驱动已启用（粗粒度）'
+  } catch {
+    Add-DriverResult 'G2-fallback' 'ExcludeWUDriversInQualityUpdate' 'failed' $null $_.Exception.HResult $_.Exception.GetType().FullName $_.Exception.Message
+  }
+}
+
+$companionState = 'missing'
+try {
+  if ($gpuVendor -eq 'amd') {
+    # 实测：Adrenalin 客户端为 C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe；AUEPLauncher 为 AMD Software 安装器组件
+    $hasClient = Test-Path -LiteralPath 'C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe'
+    $hasSvc = [bool](@(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @('AUEPLauncher', 'AMD Crash Defender Service', 'AMD External Events Utility') } | Select-Object -First 1).Count)
+    if ($hasClient -or $hasSvc) { $companionState = 'present' } else { $companionState = 'missing' }
+  } elseif ($gpuVendor -eq 'nvidia') {
+    # 实测/公开资料：NVIDIA App/控制面板由 NvContainerLocalSystem、NVDisplay.ContainerLocalSystem 承载
+    $hasDir = Test-Path -LiteralPath 'C:\Program Files\NVIDIA Corporation'
+    $hasSvc = [bool](@(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @('NvContainerLocalSystem', 'NVDisplay.ContainerLocalSystem') } | Select-Object -First 1).Count)
+    if ($hasDir -or $hasSvc) { $companionState = 'present' } else { $companionState = 'missing' }
+  } else {
+    $companionState = 'missing'
+  }
+} catch {
+  $companionState = 'failed'
+}
+if ($gpuVendor -ne 'none' -and $companionState -ne 'present') {
+  Add-DriverResult 'G3' 'gpu-vendor-management-app' 'CompanionAppFailed' $null $null $null ('厂商管理软件组件状态=' + $companionState + '（仅记录，不阻断部署）')
+} else {
+  Add-DriverResult 'G3' 'gpu-vendor-management-app' ('kept:' + $companionState) $null $null $null '厂商管理软件保留（不卸载/不精简）'
+}
+
+$gpuReport = [ordered]@{
+  vendor = $gpuVendor
+  optimizationSwitchOff = [bool]$optimizationSwitchOff
+  installVerified = [bool]$gpuVerified
+  installedVersion = [string]$gpuInstalledVersion
+  hiddenUpdateCount = $hiddenCount
+  hiddenUpdateIds = @($hiddenIds)
+  fallbackUsed = $fallbackUsed
+  companionApp = $companionState
+  skippedReason = $skippedOut
+}
+$summary = [ordered]@{
+  installed = $installedCount
+  blocked = $blockedCount
+  hidden = $hiddenCount
+  rebootRequired = $rebootRequired
+  errors = @($wuErrors)
+  gpuProtection = $gpuReport
+}
+$summary | ConvertTo-Json -Depth 6 -Compress
+""";
+    }
+
+    private static string Escape(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
     private static string PsArray(IEnumerable<string> values)
         => string.Join(", ", values.Select(value => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'"));
 
