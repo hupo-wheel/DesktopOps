@@ -39,8 +39,10 @@
 ### 1.4 其它 UI 闸门
 
 - `unattend.xml` 导出、离线注册表注入等界面操作：默认干跑，真实写入需要二次确认；离线注册表注入要求 `DryRun=false` 且 `AllowMutating=true`。
-- `debloat`、`drivers backup/prepare`：同样强制 `--dry-run` 或 `--allow-mutations` 二选一。
+- `debloat`、`drivers backup/prepare/fetch`：同样强制 `--dry-run` 或 `--allow-mutations` 二选一；`drivers fetch` 真实下载还需额外 `--allow-vendor-download`，未在清单钉住 SHA-256 的驱动包不下载并回退备份。
 - `pe build`、`pe boot register/unregister`：默认只出计划，`--allow-mutations` 才真正写 WIM 或 BCD。
+- 「软件安装」：本机检测只读（注册表 Uninstall + Appx/MSIX 与联网版本查询）；更新与一键更新需确认后逐个下载安装，不自动重启；卸载前二次确认，仅调用 Windows 程序和功能已注册的卸载命令或 Appx 卸载通道（`Remove-AppxPackage`），找不到卸载命令时打开「程序和功能」由用户手动处理。
+- 「系统清理」：进入页面后台只读扫描；界面默认勾选低/中风险项，高风险项不默认勾选且执行前二次确认；CLI 默认 dry-run，`--apply` 才真实执行，`requiresConfirmation` 项必须列入 `--confirm`。清单加载 fail-closed：路径越界、通配符落在受保护路径、命令不在白名单、未知操作类型都会拒绝整份清单；`pythonScript` 仅允许 `manifests/cleanup/scripts/` 下相对 `.py` 路径，缺失内置 Python 运行时即失败，脚本内 `pnputil`/PowerShell 子进程不绕过路径与候选过滤规则。
 - 「小工具」处理器：默认 dry-run 只返回计划不改系统；真实执行需显式确认（界面弹窗、CLI `--confirm`）。Python 处理器经 `IProcessRunner` 调用随包 embeddable Python 子进程，脚本仅允许位于 `manifests/tools/scripts/` 内的相对 `.py` 路径。`download-install` 仅接受清单内 HTTPS 固定地址与 SHA256，经加权选路下载校验后才运行安装程序（参数为空为交互向导），安装后自动探测；`link` 仅打开 HTTPS 页面（OldNewExplorer 不代下、成品主题仅跳转 zhutix.com）；`font-changer` 基于 noMeiryoUI（MIT）移植，执行前备份原字体，检测到 MacType 时阻止执行；`profile-relocation` 执行前自动备份注册表（常用文件夹值写入 JSON、完整迁移先 `reg export` ProfileList 键），所有文件复制与注册表写入经 `IProcessRunner`（robocopy / reg），先复制校验再改注册表，禁止迁移当前正在使用的配置文件，目标目录不得与当前家目录/系统目录重叠，原文件默认保留且支持恢复上次迁移。第三方主题/字体修改属高风险，界面与清单均要求二次确认并提示创建还原点。
 
 ## 2. 确认串：两把“共鸣密钥”
@@ -165,7 +167,9 @@ Windows 应答文件规范要求账户密码以节点形式写进 `unattend.xml`
 |---|---|---|
 | 镜像获取（HTTP/HTTPS） | 会 | 用户主动填地址；匿名下载，URL 里不允许带用户名密码 |
 | 镜像获取（ED2K/BT） | 会 | 走用户粘贴的链接与 `manifests/ed2k/servers.yaml` 里的服务器 |
-| 软件安装下载 | 会 | 按 `manifests/software/catalog.yaml` 的官方/开源来源或 GitHub 镜像下载 |
+| 软件安装下载与状态检测 | 会 | 按 `manifests/software/catalog.yaml` 的官方/开源来源或 GitHub 镜像下载；状态检测会联网查询 GitHub Release / winget 最新版本（只读查询，内存缓存 20 分钟） |
+| 驱动更新比对/抓取 | 会 | 按 `manifests/drivers/vendor-sources.yaml` 允许的官方更新源（当前为 Microsoft Update Catalog）与 Windows Update 查询、下载驱动包；真实下载需显式放行并校验 SHA-256 |
+| 小工具官方下载 | 会 | 仅对清单内的 `download-install` 条目按官方地址与 SHA256 下载（UltraUXThemePatcher 4.6.1、MacType 官方安装包） |
 | `bootstrap.ps1` 在线模式 | 会 | winget 或 `https://dot.net/v1/dotnet-install.ps1` |
 | `bootstrap.ps1 -Offline` | 不会 | 只用 `packages\` 里的离线载荷 |
 | 远程命令 | 只连用户显式指定的目标机 | 拒绝 localhost/本机名/本机 IP，无默认目标 |

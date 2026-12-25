@@ -61,12 +61,12 @@
 | 破坏性部署（格式化/Apply-Image/BCD） | `deploy --stage deploy` / PE 内 `pe-guided` | 已实现，需三重闸门与确认串 |
 | 在线后配置 baseline/full/rollback | `remote configure/rollback` | 已实现；full 的软件/驱动/可选功能/OEM 卸载需逐条批准 |
 | 系统去臃肿（AppX/优化/Defender 策略停用） | `remote debloat` | 已实现 |
-| 驱动探测/备份/准备/WU 候选 | `drivers` | 已实现 |
+| 驱动探测/备份/准备/WU 候选/更新比对/抓取 | `drivers` | 已实现；`check-update` 只读比对官方更新源，`fetch` 默认 dry-run、真实下载需 `--allow-vendor-download --allow-mutations`，未钉住 SHA-256 时回退备份，音频伴侣组件延后首登 |
 | 优化目录导入/校验/审计 | `optimize` | 已实现 |
-| 软件安装（P0–P6 阶段） | 界面「软件安装」 | 已实现；先下载、再逐个点“安装” |
+| 软件安装（P0–P6 阶段） | 界面「软件安装」 | 已实现；先下载、再逐个点“安装”；支持本机已安装/最新版本检测（注册表 + Appx，运行库非 winget/系统组件可识别）、单个更新、一键更新与卸载（程序和功能 / Appx 通道） |
 | 流氓软件免疫 / OEM 品牌信息 | `manifests/immunity`、`manifests/oem` | 清单已存在；由首登脚本/相关流程消费 |
-| 垃圾清理（系统清理） | 界面「系统清理」、`cleanup scan/run` | 已实现；清单驱动（`manifests/cleanup/`），扫描只读，默认 dry-run，需确认项须显式确认 |
-| 小工具 | 界面「小工具」、`tools list/run` | 已接入内置 Python 运行时作为预留接口（官方 embeddable 3.15.3，首次解压到 ProgramData，经 `IProcessRunner` 子进程隔离执行，当前清单无 Python 工具）、家目录迁移（在线常用文件夹 / 离线完整配置文件 / 恢复注册表备份，先备份后执行）、UltraUXThemePatcher 官方下载+安装+patched 探测、MacType 官方安装包（加权选路 + SHA256）、OldNewExplorer 官方页跳转+安装检测、No!! MeiryoUI 移植字体修改（备份/恢复/MacType 冲突检测）、zhutix.com 跳转；清单 `manifests/tools/`，默认 dry-run |
+| 垃圾清理（系统清理） | 界面「系统清理」、`cleanup scan/run` | 已实现；清单驱动（`manifests/cleanup/` 含 Dism++、小鱼儿yr 与 DesktopOps Python 清理项：WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、驱动仓库旧驱动包、被取代 Appx、此电脑第三方快捷方式等）；进入页面后台只读扫描，默认勾选低/中风险项，高风险不默认勾选且执行须确认，默认 dry-run，删除不可恢复 |
+| 小工具 | 界面「小工具」、`tools list/run` | 已实现；内置 Python 运行时（官方 embeddable 3.15.3，首次解压到 ProgramData，经 `IProcessRunner` 子进程隔离执行，同时供系统清理 Python 脚本使用；当前小工具清单无 Python 条目）、家目录迁移（在线常用文件夹 / 离线完整配置文件 / 恢复注册表备份，先备份后执行）、UltraUXThemePatcher 官方下载+安装+patched 探测、MacType 官方安装包（加权选路 + SHA256）、OldNewExplorer 官方页跳转+安装检测、No!! MeiryoUI 移植字体修改（备份/恢复/MacType 冲突检测）、zhutix.com 跳转；清单 `manifests/tools/`，默认 dry-run |
 | 代理进程 | `DesktopOps.Agent` | **Phase 0 骨架**，只打印版本与阶段提示 |
 | 插件系统 | `DesktopOps.Plugins` | 占位工程，当前无实际 provider |
 | MSIX 打包 | — | 当前仓库无 MSIX 工程；发布形态为解包自包含 |

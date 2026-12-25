@@ -101,7 +101,7 @@
 | 某步失败 | 看 `--evidence` 目录的 `report.json` 与 `calls\`；终端会提示 journal 位置 | 修复后直接重跑：同 profile + target 已完成步骤自动跳过；想从头来加 `--force` |
 | 想回滚 | — | `DesktopOps.Cli remote rollback --target <主机> --allow-mutations`（先 `--dry-run` 看看）；它消费目标机 B01 备份。注意：已写入注册表之外的副作用（如服务重启）不会撤销 |
 | secedit 生效后账户策略变了 | 正常现象：密码长度/复杂度/锁定策略立即生效 | 用 rollback 还原，或提前把 `security-baseline.yaml` 的阈值调成你能接受的 |
-| WinRM 连不上 | 目标未开 WinRM、TrustedHosts 未配置、凭据没登记 | 按 [contributing.md](contributing.md) 第 5 节与 [cli-reference.md](cli-reference.md) 处理；修改本机 TrustedHosts 属环境红线，自己确认后手动改 |
+| WinRM 连不上 | 目标未开 WinRM、TrustedHosts 未配置、凭据没登记 | 按 [security.md](security.md) 第 5.1 节与 [cli-reference.md](cli-reference.md) 处理；修改本机 TrustedHosts 属环境红线，自己确认后手动改 |
 
 ## 8. 去臃肿与驱动
 
@@ -111,8 +111,42 @@
 | Defender 没停用 | 开启篡改保护，策略被拒绝并还原 | 在安全中心手动关闭篡改保护后重跑；引擎已读回并如实报告 |
 | `drivers backup`/`prepare` 守门阻断 | 检测到 Intel VMD / AMD RAID，但备份里找不到匹配的阵列驱动 | 先把对应阵列驱动放进备份，再跑 `prepare`，否则新系统可能认不到硬盘 |
 | `drivers prepare` 默认不下载 | 没有 `--allow-mutations` | 先 `--dry-run` 看计划，再加 `--allow-mutations` |
+| `drivers fetch` 只输出决策未下载 | 默认 dry-run，或只传了 `--allow-mutations` 没传 `--allow-vendor-download` | 先用 `drivers check-update` 核对版本，再加 `--allow-vendor-download --allow-mutations`；清单未钉住 SHA-256 的驱动包会回退使用备份 |
+| `drivers fetch` 报找不到 `driver-backup.json` | `--backup-dir` 不是有效备份目录 | 先执行 `drivers backup --out <目录> --allow-mutations` |
+| `drivers check-update` 无结果或很慢 | 离线环境、官方源不可达或 WU 查询超时 | 加 `--offline` 仅用备份；或加 `--no-windows-update` 跳过 WU 源；`--out` 可保留 JSON 比对结果 |
 
-## 9. 开发环境与构建
+## 9. 软件安装
+
+| 症状 | 原因 | 怎么办 |
+|---|---|---|
+| 打开页面长时间显示“正在检测…” | 最新版本查询需要访问 GitHub Release / winget / 官方源，受网络和镜像速度影响 | 探测已并行竞速并做并发限制、结果缓存 20 分钟；等待或点「刷新状态」重试。已安装状态本身只读本机注册表与 Appx |
+| 明明已安装却显示未安装，或版本不对 | 条目缺少匹配规则，或程序未在 Uninstall/Appx 中登记 | 在 `manifests/software/catalog.yaml` 对应条目的 `detect` 中补 `displayNamePatterns` / `publisherPatterns` / `appxName`；运行库已支持非 winget 安装与 `SystemComponent` 条目识别 |
+| `一键更新` 提示没有可更新项 | 当前没有“已安装且最新版本更高”的条目，或最新版本无法解析 | 看卡片上的“最新版本/本机版本”；无法解析最新版本时按“以官方渠道为准”处理，可手动下载或点「打开官方页面」 |
+| 更新/一键更新失败 | 下载失败、需要交互的安装器或安装退出码非成功 | 看卡片状态与日志；可单独重试该软件。确认后逐个执行，不会自动重启，请先保存工作 |
+| 卸载后仍显示已安装 | 卸载程序可能只打开了交互向导，或 Appx 卸载尚未完成 | 按 Windows 程序和功能向导完成操作后点「刷新状态」；找不到卸载命令时会打开「程序和功能」需手动选择卸载 |
+| 卸载/更新想恢复 | 软件安装/更新/卸载不会自动回滚 | 重新通过卡片安装旧版本或从官方渠道获取；卸载前请确认已保存工作 |
+
+## 10. 系统清理与内置 Python
+
+| 症状 | 原因 | 怎么办 |
+|---|---|---|
+| 进入页面一直停在扫描中 | 扫描在后台线程只读统计全部清理项，包含文件枚举与 Python 子进程扫描 | 首次运行或系统盘文件较多时等待完成；可取消后重试。若日志出现 `python.extract-failed` / `python.probe-failed`，按下一行检查内置 Python |
+| Python 清理项全部失败（解压/探测失败） | 发布目录缺少 `assets\python\python_embed_3153.zip`，或 `C:\ProgramData\DesktopOps\python\3.15.3` 无法写入/被拦截 | 确认发布目录包含 `assets/python` 与随包 Python 压缩包；用管理员运行；检查安全软件是否拦截 ProgramData；删除损坏的 `python\3.15.3` 后重试 |
+| 某项清理提示跳过或部分成功 | 文件被占用、目标为不存在的路径或重解析点（占用/个别失败计入 skipped） | 关闭占用程序后重试；跳过的文件不会强行删除 |
+| 旧驱动包清理失败 | `pnputil` 需要管理员权限，当前设备引用的驱动不会被删除，且不使用 `/force` | 用管理员运行；先创建系统还原点；失败项可在设备管理器或厂商安装包中重新安装驱动 |
+| Appx 旧包清理失败/未清理 | 包被占用、属于框架/资源/不可移除包，或同 family+arch 没有更高版本 | 关闭相关应用后重试；被移除旧包可由应用商店或应用更新重新部署 |
+| 高风险项未勾选/CLI 未执行 | 高风险项默认不勾选，执行时必须二次确认；CLI 需同时传入 `--apply --confirm <id>` | 确认风险后手动勾选；CLI 参考 `cleanup run` 示例。删除不可恢复，建议先创建系统还原点 |
+
+## 11. 小工具
+
+| 症状 | 原因 | 怎么办 |
+|---|---|---|
+| 字体修改被阻止 | 检测到已安装 MacType，二者存在冲突 | 先在界面中卸载/关闭 MacType 再修改字体；或直接跳过字体修改 |
+| 字体修改效果不满意 | 修改的是系统界面字体，影响标题栏/菜单/消息框等 | 使用「恢复上次字体备份」；原始字体备份保存在 `C:\ProgramData\DesktopOps\tools\font-changer-backup.json` |
+| 主题解锁/美化异常 | 第三方主题或 patched 系统文件与 Windows 更新冲突 | 重大更新前切回默认主题并卸载 UltraUXThemePatcher；操作前创建系统还原点。相关第三方软件不随本项目分发 |
+| 家目录迁移报错 | 目标与当前家目录/系统目录重叠、尝试在线迁移当前配置文件，或备份缺失 | 在线迁移只用 `known-folders`；完整迁移 `full-profile` 需在 WinPE 或另一管理员账户下执行；按提示更换目标目录或先执行一次迁移生成备份 |
+
+## 12. 开发环境与构建
 
 | 症状 | 怎么办 |
 |---|---|

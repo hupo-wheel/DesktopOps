@@ -163,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 ## 6. 代码与文档约定
 
 - 分层：`App`（UI）/ `Core`（领域与编排）/ `Infrastructure`（系统调用）/ `Plugins` / `Agent` / `Cli`。UI 只用 WinUI 3。
-- 所有 DISM、pnputil、reg、secedit、bcdedit 等外部命令必须走 `IProcessRunner` 抽象，便于 mock 与记录退出码。
+- 所有 DISM、pnputil、reg、secedit、bcdedit 等外部命令必须走 `IProcessRunner` 抽象，便于 mock 与记录退出码；内置 Python 运行时同样经 `IProcessRunner` 启动，系统清理脚本内部的 `pnputil`/PowerShell 调用必须通过受控 subprocess 捕获退出码与输出并汇总为 JSON 结果。
 - 策略、软件、驱动、OEM 等内容一律写进 `manifests/`，不要在代码里写死；字段说明见 [manifests-schema.md](manifests-schema.md)。
 - 每个步骤要幂等、可重入、支持 dry-run；破坏性操作要有二次确认与回滚说明。
 - 凭据走 DPAPI，日志与报告脱敏；不内置或下载任何厂商版权软件与驱动。

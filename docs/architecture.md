@@ -15,7 +15,7 @@ DesktopOps 就像一个分工明确的小队：
 | `DesktopOps.Agent` | 预留的代理进程（未来用于 WinPE/首登执行） | 目前是 **Phase 0 骨架**：`Program.cs` 只打印版本与阶段提示 |
 | `DesktopOps.Cli` | 命令行入口：把 Core + Infrastructure 串起来给人/脚本用 | — |
 
-所有会“改系统”的外部命令都要经过 `IProcessRunner` 这层统一出口：有日志、有退出码，能 mock、能测试、能追溯。
+所有会“改系统”的外部命令都要经过 `IProcessRunner` 这层统一出口：有日志、有退出码，能 mock、能测试、能追溯。内置 Python 运行时也由 `IProcessRunner` 启动子进程；系统清理 `pythonScript` 脚本内部的 `pnputil`/PowerShell 通过受控 subprocess 捕获退出码与输出，并只以最后一行 JSON 结果回传。
 
 ## 2. 源码目录速查
 
@@ -30,7 +30,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Registry/` | 离线注册表注入模型 |
 | `Remote/` | `IRemoteExecutor` 接口、远程计划模型 |
 | `Execution/` | 执行计划/步骤模型、journal 断点续跑抽象 |
-| `Drivers/`、`Cleanup/`、`Tools/`、`Software/`、`Network/`、`Settings/`、`Logging/` | 对应领域的模型与接口（`Tools/` 为「小工具」预留的目录/执行/处理器扩展点契约） |
+| `Drivers/`、`Cleanup/`、`Tools/`、`Software/`、`Network/`、`Settings/`、`Logging/` | 对应领域的模型与接口（`Tools/` 含目录/执行/处理器与 `IPythonRuntime` 契约；`Software/` 含安装计划、本机检测、版本比较、更新与卸载契约） |
 | `Design/` | MD3 取色与配色算法（莫奈取色、9 方案 × 4 对比度、49 个角色） |
 
 ### `src/DesktopOps.Infrastructure`
@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录与安装、清理清单加载/路径守卫/文件与注册表引擎/清理服务、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移（常用文件夹在线迁移、配置文件离线迁移与注册表备份恢复） |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录/安装/本机状态探测（注册表 Uninstall + Appx/MSIX、版本比较、更新与卸载）/下载选路、清理清单加载/路径守卫/文件与注册表引擎/清理服务（含 `pythonScript` 经内置 Python 执行）、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行，同时服务小工具与系统清理）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移（常用文件夹在线迁移、配置文件离线迁移与注册表备份恢复） |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
@@ -70,7 +70,7 @@ DesktopOps 就像一个分工明确的小队：
 
 | 目录 | 内容 |
 |---|---|
-| `manifests/` | 全部清单，见 [manifests-schema.md](manifests-schema.md) |
+| `manifests/` | 全部清单，见 [manifests-schema.md](manifests-schema.md)；`cleanup/scripts/` 放系统清理 Python 脚本（如 `cleanup_ops.py`） |
 | `scripts/` | `bootstrap.ps1`（环境引导）、`package.ps1`（打包）、`test-report.ps1`（测试报告）、`vm-credential.ps1`（凭据登记）、`installer.iss`（Inno Setup 脚本）、`monet-oracle/`（取色黄金向量生成） |
 | `tests/` | `DesktopOps.Core.Tests`、`DesktopOps.Infrastructure.Tests`、`DesktopOps.Integration.Tests` |
 | `docs/` | 本套文档与 `docs/testing/`（测试报告与证据） |
@@ -87,7 +87,7 @@ DesktopOps 就像一个分工明确的小队：
 | `cache\software\` | 软件安装 | 已下载的安装包 |
 | `inbox\` | 用户 | 自备离线安装包收件箱 |
 | `software-tools\` | 软件安装 | 便携工具解压目录 |
-| `python\3.15.3\` | App/Cli 小工具 | 首次使用时从随包 `assets\python\python_embed_3153.zip`（官方 `python-3.15.3-embed-amd64`）解压的内置 Python 运行时（持久目录，不随缓存清理删除） |
+| `python\3.15.3\` | App/Cli | 首次使用时从随包 `assets\python\python_embed_3153.zip`（官方 `python-3.15.3-embed-amd64`）解压的内置 Python 运行时（持久目录，不随缓存清理删除；系统清理 Python 清理项与小工具共用） |
 | `settings.json` | App | 界面设置 |
 | `deploy-plans\` | `deploy --plan` | 部署计划 JSON |
 | `deploy\` | 部署 | 配置包 staging（按 planId） |

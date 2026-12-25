@@ -207,10 +207,12 @@ cleanup run  --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]
 
 | 子命令 | 做什么 |
 |---|---|
-| `scan` | 只读扫描 `manifests/cleanup/` 清单中的可清理项与预计空间（不删除任何文件） |
-| `run` | 默认 dry-run 只报告预计释放量；加 `--apply` 才真实执行，需二次确认的项（如回收站、WinSxS、系统还原点、右键新建残留）必须同时列入 `--confirm` |
+| `scan` | 只读扫描 `manifests/cleanup/` 清单中的可清理项与预计空间（不删除任何文件）；输出包含默认勾选与是否需确认 |
+| `run` | 默认 dry-run 只报告预计释放量；加 `--apply` 才真实执行，需二次确认的项（`requiresConfirmation: true`）必须同时列入 `--confirm` |
 
-示例：`cleanup scan`；`cleanup run --categories dp-temp-user,xy-recent-items`；`cleanup run --categories dp-temp-user,xy-recycle-bin --apply --confirm xy-recycle-bin`。清单字段见 [manifests-schema.md](manifests-schema.md) 5.4。
+清单来源：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录、右键新建残留、清除此电脑第三方快捷方式）与 `desktopops-cleanup.yaml`（WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、驱动仓库旧驱动包、被取代的 Appx 旧包）。低/中风险项默认勾选，高风险项不默认勾选且必须确认；`pythonScript` 项由内置 Python 运行时执行 `<catalog>/scripts/cleanup_ops.py`，运行时或压缩包缺失时 fail-closed。
+
+示例：`cleanup scan`；`cleanup run --categories dp-temp-user,xy-recent-items`；`cleanup run --categories dp-temp-user,xy-recycle-bin --apply --confirm xy-recycle-bin`；`cleanup run --categories do-prefetch-cache --apply --confirm do-prefetch-cache`。清单字段见 [manifests-schema.md](manifests-schema.md) 5.4。
 
 ---
 
@@ -223,8 +225,8 @@ tools run  --tool <id> [--apply --confirm] [--catalog <dir>] [--face <字体> --
 
 | 子命令 | 做什么 |
 |---|---|
-| `list` | 列出 `manifests/tools/` 声明的小工具（当前含 `profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`） |
-| `run` | 默认 dry-run；加 `--apply` 才真实执行，需二次确认的工具必须同时加 `--confirm`；其余 `--key value` 作为处理器参数（如字体修改的 `face/size/bold/action`）。`kind: python` 经内置 embeddable Python 子进程执行；`kind: download-install` 经加权选路下载并校验 SHA256 后运行安装程序；`kind: link` 打开官方页面；`kind: font-changer` 与 MacType 冲突时直接失败；`kind: profile-relocation` 按 `--action` 执行家目录迁移（`known-folders` / `full-profile` / `restore`，配合 `--target`、`--sid`、`--removeSource`），默认 dry-run 输出计划与当前状态。未注册对应 `kind` 的处理器时明确失败且不做任何系统变更 |
+| `list` | 列出 `manifests/tools/` 声明的小工具（当前含 `profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`；当前清单暂无 `kind: python` 条目） |
+| `run` | 默认 dry-run；加 `--apply` 才真实执行，需二次确认的工具必须同时加 `--confirm`；其余 `--key value` 作为处理器参数（如字体修改的 `face/size/bold/action`）。`kind: python` 经内置 embeddable Python 子进程执行（同一运行时也服务系统清理的 `pythonScript` 项）；`kind: download-install` 经加权选路下载并校验 SHA256 后运行安装程序；`kind: link` 打开官方页面；`kind: font-changer` 与 MacType 冲突时直接失败；`kind: profile-relocation` 按 `--action` 执行家目录迁移（`known-folders` / `full-profile` / `restore`，配合 `--target`、`--sid`、`--removeSource`），默认 dry-run 输出计划与当前状态。未注册对应 `kind` 的处理器时明确失败且不做任何系统变更 |
 
 示例：`tools run --tool theme-unlock --apply --confirm`（下载官方 UltraUXThemePatcher 并启动向导，结束后自动探测是否 patched）；`tools run --tool font-changer --apply --confirm --face "Microsoft YaHei UI" --size 9 --bold false`；`tools run --tool font-changer --apply --confirm --action restore`；`tools run --tool profile-relocation --apply --confirm --action known-folders --target "D:\Users\hupo"`（在线迁移常用文件夹）；`tools run --tool profile-relocation --apply --confirm --action full-profile --sid S-1-5-21-... --target "D:\Users\alice"`（离线完整迁移，需 WinPE/另一管理员账户）；`tools run --tool profile-relocation --apply --confirm --action restore`。
 
@@ -235,10 +237,13 @@ tools run  --tool <id> [--apply --confirm] [--catalog <dir>] [--face <字体> --
 ## 7. `drivers` —— 驱动迁移
 
 ```text
-drivers probe     [--manifest-root <dir>] [--out <file>]
-drivers backup    --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]
-drivers prepare   --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update] [--out <file>] [--manifest-root <dir>]
-drivers wu-search [--manifest-root <dir>]
+drivers probe        [--manifest-root <dir>] [--out <file>]
+drivers backup       --out <dir> [--dry-run | --allow-mutations] [--manifest-root <dir>]
+drivers prepare      --backup-dir <dir> [--dry-run | --allow-mutations] [--no-windows-update] [--out <file>] [--manifest-root <dir>]
+drivers wu-search    [--manifest-root <dir>]
+drivers check-update --backup-dir <dir> [--offline] [--no-windows-update] [--out <file>] [--manifest-root <dir>]
+drivers fetch        --backup-dir <dir> [--updates-root <dir>] [--dry-run | --allow-mutations]
+                     [--allow-vendor-download] [--no-windows-update] [--manifest-root <dir>]
 ```
 
 | 子命令 | 做什么 | 默认值 / 注意 |
@@ -246,7 +251,9 @@ drivers wu-search [--manifest-root <dir>]
 | `probe` | 只读探测虚拟机与存储控制器（含证据） | 可 `--out` 写报告 |
 | `backup` | 导出旧机驱动包 | 默认 dry-run；写盘必须 `--allow-mutations`；按 `manifests/drivers/backup-exclusions.yaml` 排除虚拟机/远程控制虚拟显示/虚拟网卡等不迁移的设备 |
 | `prepare` | 准备迁移清单与驱动包 | 若检测到 Intel VMD / AMD RAID 但备份里找不到匹配阵列驱动，会守门阻断；`--no-windows-update` 跳过 WU 候选；`--out` 写准备报告 |
-| `wu-search` | 只读查询 Windows Update 驱动候选 | 按 `manifests/drivers/wu-driver-filters.yaml` 过滤（当前屏蔽 AMD 显卡驱动） |
+| `wu-search` | 只读查询 Windows Update 驱动候选 | 按 `manifests/drivers/wu-driver-filters.yaml` 过滤（当前屏蔽 AMD/NVIDIA 显卡驱动） |
+| `check-update` | 只读比对备份驱动与官方更新源的最新版本 | `--offline` 跳过网络仅用备份；`--no-windows-update` 跳过 WU 源；`--out` 输出 JSON 比对结果。更新源由 `manifests/drivers/vendor-sources.yaml` 驱动（当前启用 Microsoft Update Catalog，其余厂商源默认禁用） |
+| `fetch` | 按官方更新源决策并下载新版驱动包 | 默认 dry-run 只输出决策；真实下载需同时传入 `--allow-vendor-download --allow-mutations`，下载的驱动包必须校验 SHA-256（清单未钉住哈希则回退备份）。默认输出到备份目录同级的 `DesktopOpsDriverUpdates`（`--updates-root` 可覆盖），并写入决策报告 `driver-decision-report.json`；音频伴侣/音效组件按 `manifests/drivers/audio-companion.yaml` 延后到首登安装，路径分类结果写入 `D09b` 离线驱动目录 |
 
 ---
 

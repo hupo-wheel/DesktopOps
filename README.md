@@ -50,7 +50,7 @@
 5. **进 PE 安装**：通过定制的 [FirPE](https://github.com/FirPE-Team) 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活，避免手滑。
 6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，全部由 `manifests/` 下的清单驱动，可以反复执行，每项都有回滚说明。
 7. **PE 定制**：用漂泊者自己合法获取的 FirPE 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
-8. **优化目录工具**：导入和检查 Dism++ 的优化数据（`optimize` 命令族），也可以做清单审计。
+8. **重装后执行与优化目录工具**：软件安装（本机检测、版本对比、单个更新/一键更新、卸载）、系统清理（Dism++ / 小鱼儿yr / DesktopOps 自研 Python 清理项）、小工具（家目录迁移、主题解锁、MacType、OldNewExplorer、字体修改、成品主题），以及优化目录工具的导入/校验/审计。
 
 （有些词看不懂没关系，接着往下看；想了解细节，文末有整套文档的入口。）
 
@@ -140,12 +140,12 @@
 
 - **在线后配置（P4-B）**：`remote configure --profile baseline|full|rollback`。baseline 共 18 步：审计快照 → 备份 → 安全基线（secedit）→ 区域语言 → 时区 → NTP → 隐私遥测 → 开始菜单与默认关联 → 电源 → Windows Update 策略 → OEM 清点 → 复核/差异/报告/归档；full 追加软件、驱动、可选功能与 OEM 卸载（红线项默认跳过，需逐条 `--approve`）。rollback 共 9 步，消费 B01 备份还原。备份原点在目标机的 `C:\ProgramData\DesktopOps\state\p4b\backup`。
 - **系统清理/去臃肿**：`remote debloat`，三个阶段 `debloat-appx-NN → debloat-optimize → debloat-defender`。注意：真实执行会把 Microsoft Defender 通过策略停用（不删文件），重启后生效。
-- **驱动迁移**：`drivers probe / backup / prepare / wu-search`，导出旧机驱动、排除虚拟设备与远程控制虚拟显示，屏蔽 AMD 显卡驱动的自动更新。
+- **驱动迁移**：`drivers probe / backup / prepare / wu-search / check-update / fetch`，导出旧机驱动、排除虚拟设备与远程控制虚拟显示，屏蔽 AMD 显卡驱动的自动更新；`check-update` 只读比对官方更新源，`fetch` 按清单决策下载新版或回退备份、写入决策报告并把音频伴侣组件延后首登。厂商更新源由 `manifests/drivers/vendor-sources.yaml` 驱动（当前启用 Microsoft Update Catalog，无 SHA-256 的驱动包不下载），`fetch` 默认 dry-run，真实下载需显式 `--allow-vendor-download --allow-mutations`。
 - **优化目录工具**：`optimize import-dismpp`（把 Dism++ 导出的优化数据转成 yaml 清单）、`optimize check`（校验清单）、`optimize audit`（按 Win7/8/8.1/10/11 审计重名与冲突）。
-- **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。
-- **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`（Dism++ 空间回收 + 小鱼儿yr 清理项）。先只读扫描，勾选后二次确认再执行；默认 dry-run，高风险项与需确认项必须显式确认，删除不可恢复。
+- **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。页面会并行检测本机已安装版本与最新版本：本机条目读取注册表 Uninstall 与 Appx/MSIX，显式 `detect` 规则可识别非 winget 安装的运行库与系统组件；最新版本来自 GitHub Release、winget 或直链，探测对 GitHub 直连与镜像并发竞速并缓存 20 分钟。卡片显示“已安装/可更新至 x.y.z”，支持单个更新、确认后逐个下载安装的**一键更新**（不会自动重启）以及调用 Windows 程序和功能或 Appx 通道的**卸载**（卸载前二次确认）。
+- **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`，包含 Dism++ 空间回收、小鱼儿yr 清理项与 DesktopOps 自研 Python 清理项（WPS 旧版残留、桌面失效快捷方式、截图目录 PrtScn/Win+Shift+S、内核诊断残留、Prefetch 预读缓存、驱动仓库旧驱动包、被取代的 Appx/MSIX 旧包、清除此电脑第三方快捷方式等）。进入页面即后台只读扫描并显示预计空间；默认勾选低/中风险项，高风险项不默认勾选且必须二次确认；执行前始终二次确认，删除不可恢复。自研清理项由随包内置 Python 脚本 `manifests/cleanup/scripts/cleanup_ops.py` 执行，脚本内通过受控子进程调用 `pnputil`/PowerShell 并捕获退出码与输出；路径或清单校验失败时 fail-closed。
 - **小工具（重装后执行）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/catalog.yaml`，全部条目驱动自清单、支持只读预演（界面「预演」/ CLI 默认 dry-run）、需二次确认的工具会弹窗确认。当前包含：
-  - **Python 运行时（预留接口，当前无内置 Python 工具）**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）；`kind: python` 条目由 `PythonToolHandler` 执行 `manifests/tools/scripts/` 下脚本。清单目前不声明任何 Python 工具，仅保留接口供后续接入。
+  - **内置 Python 运行时**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）。它同时服务系统清理的 `pythonScript` 操作（`manifests/cleanup/scripts/cleanup_ops.py`）与小工具的 `kind: python` 条目（`manifests/tools/scripts/`）；当前小工具清单尚未声明 Python 条目，接口为后续扩展保留。未找到内置运行时或压缩包时相关清理/工具项明确失败（fail-closed），不会悄悄跳过。
   - **转移当前用户家目录**：将家目录迁移到其他磁盘，支持三种方式——①在线迁移常用文件夹（桌面/文档/下载/图片/音乐/视频）到目标目录并更新 `User Shell Folders`；②离线完整迁移用户配置文件并更新 `ProfileList\ProfileImagePath`（需在 WinPE 或其他管理员账户下执行，不能在线迁移当前正在使用的配置文件）；③恢复上次迁移的注册表路径。复制经 robocopy、注册表写入经 reg.exe，先备份并校验再改路径，原文件默认保留，目标目录与当前家目录/系统目录重叠会被拒绝。
   - **主题解锁（UltraUXThemePatcher）**：不移植该软件，仅从作者官网下载固定版本 4.6.1 并校验 SHA256；下载后自动启动安装向导（请一直点“下一步”，协议页选择“我同意此许可协议”）。安装结束后自动用 WinVerifyTrust 探测 `uxtheme.dll / themeui.dll / uxinit.dll` 是否已变为 patched 并提示重启生效。
   - **MacType 字体渲染**：开源（GPL-3.0）但需 hook 系统渲染，不移植；直接下载官方安装包 `v1.2025.6.9`，复用软件下载的 BGP 风格选路（首包延迟 0.6 + 吞吐 0.4 加权、GitHub 直连/gh-proxy/ghfast/ghproxy.net 镜像）并校验官方 Release 摘要，安装后自动探测是否已安装。
@@ -169,7 +169,7 @@
 
 ## 第八章：鸣潮守则——默认拒绝，不会乱来
 
-- 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）都走统一出口：有日志、有退出码（CLI 约定 `0` 成功、`1` 执行失败、`2` 参数或环境错误），能测试也能追溯。
+- 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）以及内置 Python 运行时都走统一子进程出口 `IProcessRunner`：有日志、有退出码（CLI 约定 `0` 成功、`1` 执行失败、`2` 参数或环境错误），能测试也能追溯；清理脚本内部的 `pnputil`/PowerShell 也通过捕获输出与退出码并汇总为 JSON 结果。
 - **改系统默认是关着的**：命令行的 `--dry-run` 和 `--allow-mutations` 必须二选一（不能都不写，也不能同时写）；界面里对应“允许修改”开关的二次确认；涉及红线的步骤还要逐条 `--approve`，没批准的步骤直接跳过、不发起任何远程调用。
 - 部署计划主确认串与 `BCD-OVERWRITE-OK` 严格分离——两把“共鸣密钥”，PE 里对不上就拒绝执行（manual 模式最多给 3 次输入机会）。
 - 每个步骤都能重复执行、能重入，并配有回滚说明。断点续跑靠 journal：强杀进程后重跑会自动跳过已完成的步骤，加 `--force` 才清掉重来。
@@ -217,8 +217,8 @@ src/
   DesktopOps.Infrastructure 系统调用（进程 / DISM / 注册表 / WinRM / PE 构建）
   DesktopOps.Plugins        provider 扩展（当前为占位工程）
   DesktopOps.Agent          代理进程（当前为 Phase 0 骨架）
-  DesktopOps.Cli            命令行（remote / image / deploy / pe / pe-guided / optimize / drivers）
-manifests/                  全部清单（p4b、p4c、oem、optimize、pe、debloat、drivers、ed2k、immunity、registry、software…）
+  DesktopOps.Cli            命令行（remote / image / deploy / pe / pe-guided / optimize / cleanup / tools / drivers）
+manifests/                  全部清单（p4b、p4c、oem、optimize、pe、debloat、drivers、ed2k、immunity、registry、software、cleanup、tools…；cleanup/scripts 为清理 Python 脚本）
 scripts/                    bootstrap、打包、测试报告、凭据登记
 tests/                      单元与集成测试
 docs/testing/               测试报告与证据
@@ -240,6 +240,8 @@ docs/                       使用与维护文档（见下方文档地图）
 | [docs/contributing.md](docs/contributing.md) | 开发环境、构建测试打包、Issue 提交 |
 | [docs/architecture.md](docs/architecture.md) | 分层职责、目录说明、远程能力边界 |
 | [docs/design-system.md](docs/design-system.md) | 界面设计系统（GNOME 骨架 × MD3 视觉） |
+| [docs/testing/README.md](docs/testing/README.md) | VM 集成测试分级、证据与报告说明 |
+| [README-ENVIRONMENT.md](README-ENVIRONMENT.md) | 开发环境分阶段说明、离线载荷与 NuGet 配置细节 |
 
 ## 第十章：关于 FirPE 与第三方合规（这条请漂泊者认真看！）
 

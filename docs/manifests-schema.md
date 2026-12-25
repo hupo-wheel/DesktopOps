@@ -16,7 +16,8 @@ manifests/
     assets/onBootFinished.cmd
     firpe.yaml
   optimize/                 Dism++ 等来源的系统优化目录（含 gpo/ 等价表、overrides/ 覆盖与冲突规则）
-  cleanup/                  垃圾清理目录（Dism++ 空间回收、小鱼儿yr 清理项，kind: cleanup.catalog）
+  cleanup/                  垃圾清理目录（Dism++ 空间回收、小鱼儿yr 清理项、DesktopOps 自研 Python 清理项，kind: cleanup.catalog）
+    scripts/                清理 Python 脚本（cleanup_ops.py，由内置 Python 运行时执行）
   tools/                    重装后「小工具」目录（kind: tool.catalog；含预留的 scripts/）
   software/catalog.yaml     界面「软件安装」的分阶段软件目录
   drivers/                  驱动备份排除、WU 驱动过滤、存储控制器、虚拟化等规则
@@ -119,18 +120,21 @@ metadata:
 - `routePolicy`：探测超时 `probeTimeoutMilliseconds: 2500`、探测字节 `probeBytes: 65536`、延迟/吞吐权重、缓存 `cacheMinutes: 30`、GitHub 镜像前缀列表（`direct`、`ghproxy`、`ghfast`、`ghproxy-net`）。
 - `phases[]`：P0 运行库 / P1 eNSP 前置依赖 / P2 开源软件与音视频替代 / P3 商业与厂商客户端 / P3.5 可选项 / P4 eNSP 本体 / P5 开发大类 / P6 依赖收尾。
 - `items[]` 常见字段：`id`、`name`、`publisher`、`version`、`category`、`group`、`description`、`phase`、`order`、`defaultSelected`、`requiresAdmin`（这里指 **Windows 管理员权限，不是终末地那位**）、`autoSelectWith`、`note`、`detect{displayNamePatterns, publisherPatterns, appxName}`、`download{type, url, repo, assetRegex, packageId, fileName}`、`install{kind, args, successExitCodes, timeoutMinutes}`、以及互斥/手动下载等标记。
-- `detect` 可选：用于把清单条目匹配到注册表卸载项（正则）或 Appx/MSIX 包名；缺省按条目名称启发式匹配。软件页据此显示“已安装 + 本机版本”，并与最新版本比较显示“更新”与“卸载”。
-- 流程：先自动下载（`download`），再由用户点卡片上的“安装”（`install`）；`type: manual` 的条目只给官方页面链接。
+- `detect` 可选：用于把清单条目匹配到本机已安装条目：注册表 Uninstall 项（`displayNamePatterns` / `publisherPatterns` 正则）或 Appx/MSIX 包（`appxName` 及 displayName 正则）；缺省按条目名称启发式匹配。已安装来源同时包含 HKLM/HKLM WOW6432Node/HKCU 与 Appx，非 winget 安装的运行库、系统组件条目（`SystemComponent=1`）也能识别。软件页据此显示“已安装 + 本机版本”，并与最新版本比较显示“可更新至 x.y.z”；最新版本按 GitHub Release、winget show 或直链解析，探测对 GitHub 直连与镜像并发竞速并做 20 分钟内存缓存。
+- 流程：先自动下载（`download`），再由用户点卡片上的“安装”（`install`）；已安装且有新版本时可点“更新”，也可使用顶部“一键更新”（确认后逐个下载并安装，不会自动重启）；已安装条目可点“卸载”，走 Windows 程序和功能注册的卸载命令或 Appx 卸载通道（`Remove-AppxPackage`），卸载前二次确认。`type: manual` 的条目只给官方页面链接。
 
 ### 5.2 `drivers/`
 
 | 文件 | kind | 作用 |
 |---|---|---|
 | `backup-exclusions.yaml` | `drivers.backup-exclusions` | 规则 `rules[].{id, providerContains, nameContains, hardwareIdContains}`：远程控制虚拟显示、虚拟网卡、虚拟机设备、过滤驱动不迁移 |
-| `wu-driver-filters.yaml` | `drivers.wu-filters` | 规则 `rules[].{id, reason, driverClasses, vendorContains, hardwareIdContains}`：默认保留驱动更新，只屏蔽单独处理的 AMD 显卡驱动 |
-| `storage-controllers.yaml` | — | 存储控制器识别（如 Intel VMD / AMD RAID） |
-| `virtualization.yaml` | — | 虚拟化环境识别 |
-| `optimization-conflicts.yaml` | — | 驱动优化冲突规则 |
+| `wu-driver-filters.yaml` | `drivers.wu-filters` | 规则 `rules[].{id, reason, driverClasses, vendorContains, hardwareIdContains, vendor, respectOptimizationSwitch, allowGlobalFallback}`：默认保留驱动更新，只屏蔽单独处理的 AMD/NVIDIA 显卡驱动 |
+| `storage-controllers.yaml` | `drivers.storage-controllers` | 存储控制器识别（Intel VMD / AMD RAID）：`rules[].{id, kind, vendorToken, nameContains, serviceContains}` |
+| `virtualization.yaml` | `drivers.virtualization` | 虚拟化环境识别：`patterns[].{platform, keywords}`，命中后跳过全部驱动相关步骤 |
+| `optimization-conflicts.yaml` | `drivers.optimization-conflicts` | 优化冲突：`items[].{id, reason}` 列出会关闭 WU 驱动更新的优化项，驱动流程不得依赖 WU 驱动更新 |
+| `vendor-sources.yaml` | `drivers.vendor-sources` | 官方更新源：`allowedHosts[]`、`providers[].{id, source(updateCatalog\|vendor), vendor, enabled, endpoint, downloadDialogEndpoint, browserUserAgent, sha256Overrides}`；当前启用 Microsoft Update Catalog，AMD/NVIDIA/Realtek 厂商源默认禁用；未在 `sha256Overrides` 钉住哈希的驱动包不下载并回退备份 |
+| `audio-companion.yaml` | `drivers.audio-companion` | 声卡功能驱动与音效伴侣组件识别：`deviceClasses[]`、`devicePathContains[]`、`rules[].{id, category(function\|companion), infNameContains, providerContains, fileNames}`、`mixedOrUnknownDefault`；命中 companion 或归属不明的包延后首登安装 |
+| `vendor-keep-whitelist.yaml` | `optimize.vendor-keep-whitelist` | AMD/NVIDIA 厂商管理软件与服务/注册表/路径/计划任务永久白名单，供优化精简与清理避让 |
 
 ### 5.3 `debloat/`
 
@@ -145,7 +149,7 @@ metadata:
 
 - 通用字段：`metadata.{id, displayName, description, attribution}`、`groups[].{id, name, items[]}`。
 - 条目：`id`（跨清单唯一）、`name`、`description`、`riskLevel: low|medium|high`、`requiresConfirmation`、`defaultSelected`、`recovery`（恢复说明）、可选 `condition`（`os` / `file` / `and` / `or` / `not`）、`operations[]`。
-- 约束：`high` 必须 `requiresConfirmation: true` 且 `defaultSelected: false`；`folderContents` 路径禁止通配符与 `..`，`%SystemRoot%`、磁盘根、用户目录等受保护路径与其祖先目录由路径守卫拒绝。
+- 约束：`high` 必须 `requiresConfirmation: true` 且 `defaultSelected: false`；当前清单约定 `low`/`medium` 默认勾选（`DefaultSelected == true`，由清单测试守卫）。`folderContents` 路径禁止通配符与 `..`，`%SystemRoot%`、磁盘根、用户目录等受保护路径与其祖先目录由路径守卫拒绝。
 - 操作类型：
   - `folderContents`：`path`（支持 `%变量%`）、`include[]`（默认 `*`）、`exclude[]`、`recurse`（默认 `true`）、`minAgeHours`；删除目录内容并保留目录本身，跳过重解析点与占用文件。
   - `file`：`path`（仅末段可含通配符）、`exclude[]`、`minAgeHours`；删除匹配文件。
@@ -154,12 +158,12 @@ metadata:
   - `shellNewOrphans`：`hive`（`HKLM` / `HKCU`）、`rootKey`（默认 `Software\Classes`）；仅删除缺少默认 ProgID 且无 `OpenWithProgids` 的扩展名键下的 `ShellNew` 子键。
   - `restorePointsKeepLatest`：通过 `vssadmin list shadows` 计数，用 `/oldest` 逐个删除系统盘较旧还原点，保留最新 1 个。
   - `thisPcNamespaceLinks`：删除 `Explorer\MyComputer\NameSpace`（HKLM 64/32 位与 HKCU）下非系统自带的 GUID 子键，清除百度网盘、123 云盘、WPS 云盘等注入“此电脑”的快捷方式，保留系统文件夹与磁盘。
-  - `pythonScript`：`script`（相对 `manifests/cleanup/scripts` 的 `.py` 路径）、`args[]`、`timeoutMinutes`（1..240）；由内置 Python 运行时以 `python cleanup_ops.py <scan|execute> <args...>` 调用，脚本最后一行输出 JSON `{"ok":true,"bytes":123,"message":"..."}`；扫描与 dry-run 使用 `scan`，实际执行使用 `execute`，失败时 fail-closed。
+  - `pythonScript`：`script`（相对 `manifests/cleanup/scripts` 的 `.py` 路径）、`args[]`、`timeoutMinutes`（1..240）；由内置 Python 运行时以 `python cleanup_ops.py <scan|execute> <args...>` 调用，脚本最后一行输出 JSON `{"ok":true,"bytes":123,"message":"..."}`；扫描与 dry-run 使用 `scan`，实际执行使用 `execute`，失败或未配置运行时均 fail-closed。当前 `cleanup_ops.py` 实现的操作：`wpsOldVersions`（按已安装 WPS 当前版本清理旧版目录）、`brokenDesktopShortcuts`（仅删除指向本地固定盘且目标不存在的桌面 `.lnk`/`.url`，跳过网络/UWP/`shell:`/解析失败项）、`screenshots`（系统“截图”已知文件夹顶层图片，覆盖 PrtScn 与 Win+Shift+S 产物）、`kernelDiagJunk`（DumpStack、WMI ETL、CrashDumps、LiveKernelReports 附属文件）、`prefetchCache`（`%SystemRoot%\Prefetch\*.pf`）、`staleDriverPackages`（`pnputil` 枚举驱动仓库与设备引用，仅候选未被当前设备引用的 `oem*.inf`，不加 `/force`）、`supersededAppx`（`Get-AppxPackage -AllUsers` 筛选同 family+arch 存在更高版本的旧包，排除框架/资源/不可移除后用 `Remove-AppxPackage -AllUsers` 移除）。脚本内的 `pnputil`/PowerShell 经 subprocess 调用并捕获退出码与输出（UTF-8/OEM 代码页回退解码），占用中文件与重解析点跳过。
 - 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留/此电脑净化）、`desktopops-cleanup.yaml`（WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、旧驱动包、被取代的 Appx 旧包，均通过 `scripts/cleanup_ops.py` 执行）。
 
 ### 5.5 `tools/`（小工具目录，kind: `tool.catalog`）
 
-由界面「小工具」与 `tools list/run` 消费；已接入内置 Python 运行时（官方 embeddable 3.15.3，首次使用解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，经 `IProcessRunner` 子进程隔离调用）。
+由界面「小工具」与 `tools list/run` 消费；已接入内置 Python 运行时（官方 embeddable 3.15.3，首次使用解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，经 `IProcessRunner` 子进程隔离调用），该运行时同时供系统清理的 `pythonScript` 项使用。
 
 - 通用字段：`metadata.{id, displayName, description}`、可选顶层 `routePolicy.githubMirrors[]`（复用软件下载的 GitHub 镜像策略）、`tools[]`。
 - 通用条目：`id`（跨清单唯一）、`name`、`description`、`kind`（处理器类型，小写字母/数字/连字符，与 `IToolHandler.Kind` 对应）、`group`、`riskLevel: low|medium|high`、`requiresConfirmation`、`supportsDryRun`（缺省 `true` 且必须为 `true`）、`recovery`（恢复说明，必填）、`timeoutMinutes`（1..240，缺省 10）、`args[]`（可选参数）、`source`、`license`、`version`、`homepage`（HTTPS）、`actionLabel`（主按钮文案）、`conflictsWith[]`（互斥工具 id）。
@@ -169,7 +173,7 @@ metadata:
 - `kind: font-changer`：基于 `Tatsu-syo/noMeiryoUI`（MIT）移植的字体修改；参数 `action=apply|restore`、`face`、`size`、`bold`；检测到 MacType 时禁止执行；`conflictsWith` 建议声明 `mactype`。
 - `kind: profile-relocation`：由 `ProfileRelocationService` 执行家目录迁移，参数 `action`（`known-folders` 默认 / `full-profile` / `restore`）、`target`、`sid`、`removeSource`。`known-folders` 在线把桌面/文档/下载/图片/音乐/视频复制（robocopy）到目标目录并更新 `HKCU\...\User Shell Folders`；`full-profile` 仅在非当前用户（WinPE 或其他管理员账户）下执行，先 `reg export` ProfileList 键备份，再 robocopy 复制并更新 `ProfileImagePath`；`restore` 按备份还原注册表路径。所有注册表写入与复制经 `IProcessRunner`，执行前自动备份，计划生成（预演）只读。
 - 约束：`high` 必须 `requiresConfirmation: true`；缺少处理器时执行明确失败、不做任何系统变更；所有处理器 dry-run 只返回计划不修改系统；状态探测实现 `IToolStatusHandler`（只读）。
-- 示例条目见 `manifests/tools/catalog.yaml`（`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`）；`kind: python` 与内置运行时仅作为预留接口，当前清单不声明 Python 工具。
+- 示例条目见 `manifests/tools/catalog.yaml`（`profile-relocation`、`theme-unlock`、`mactype`、`oldnewexplorer`、`font-changer`、`theme-download`）；`kind: python` 与内置运行时接口已就绪，当前清单暂不声明 Python 工具。
 - 接口：`IToolCatalogProvider`、`IToolService`、`IToolHandler`、`IToolStatusHandler`、`IUrlLauncher`（`src/DesktopOps.Core/Tools/`）；实现在 `src/DesktopOps.Infrastructure/Tools/`（`ToolService`、`PythonToolHandler`、`BundledPythonRuntime`、`ToolArtifactDownloader`、`LinkToolHandler`、`DownloadInstallToolHandler`、`FontChanger/`、`ProfileRelocation/`（`ProfileRelocationService`、`WindowsProfileRegistry`、`PhysicalProfileFileSystem`）、`ProfileRelocationToolHandler`、`IToolSystemProbe`）。
 
 ### 5.6 其余
