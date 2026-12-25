@@ -15,6 +15,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     private readonly IProcessRunner _processRunner;
     private readonly string _toolsDirectory;
     private readonly string _inboxDirectory;
+    private readonly IReadOnlyList<string>? _desktopDirectories;
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建安装服务。</summary>
@@ -24,7 +25,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         IProcessRunner processRunner,
         string toolsDirectory,
         IStructuredLogger? logger = null,
-        string? inboxDirectory = null)
+        string? inboxDirectory = null,
+        IReadOnlyList<string>? desktopDirectories = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         ArgumentNullException.ThrowIfNull(downloader);
@@ -38,6 +40,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         _inboxDirectory = Path.GetFullPath(string.IsNullOrWhiteSpace(inboxDirectory)
             ? Path.Combine(string.IsNullOrWhiteSpace(defaultRoot) ? Path.GetTempPath() : defaultRoot, "DesktopOps", "inbox")
             : inboxDirectory);
+        _desktopDirectories = desktopDirectories;
         _logger = logger;
     }
 
@@ -354,6 +357,68 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         string? preDownloadedPath = null,
         bool userConfirmed = false)
     {
+        var result = await ExecuteStepCoreAsync(
+            item,
+            routePolicy,
+            userProvidedFiles,
+            progress,
+            cancellationToken,
+            preDownloadedPath,
+            userConfirmed).ConfigureAwait(false);
+        if (!result.Succeeded || result.Skipped
+            || item.PostInstall is not { DesktopShortcutRenames.Count: > 0 } postInstall)
+        {
+            return result;
+        }
+
+        var outcomes = _desktopDirectories is null
+            ? DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames)
+            : DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames, _desktopDirectories);
+        var renamed = outcomes
+            .Where(outcome => outcome.Renamed && !string.IsNullOrWhiteSpace(outcome.DestinationPath))
+            .Select(outcome => Path.GetFileName(outcome.DestinationPath!))
+            .ToArray();
+        var failed = outcomes.Where(outcome => !outcome.Renamed).ToArray();
+        if (failed.Length > 0)
+        {
+            await LogAsync(LogLevel.Warning, "software.install.postInstallFailed", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["errors"] = failed.Select(outcome => outcome.Error).ToArray()
+            }).ConfigureAwait(false);
+            return result with
+            {
+                Message = result.Message + " 桌面快捷方式重命名失败："
+                    + string.Join("；", failed.Select(outcome => Path.GetFileName(outcome.SourcePath) + "（" + outcome.Error + "）"))
+            };
+        }
+
+        if (renamed.Length > 0)
+        {
+            progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "收尾", 100, "已重命名桌面快捷方式：" + string.Join("、", renamed)));
+            await LogAsync(LogLevel.Information, "software.install.postInstallRenamed", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["shortcuts"] = renamed
+            }).ConfigureAwait(false);
+            return result with
+            {
+                Message = result.Message + " 桌面快捷方式已重命名为：" + string.Join("、", renamed) + "。"
+            };
+        }
+
+        return result;
+    }
+
+    private async Task<SoftwareStepResult> ExecuteStepCoreAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        IReadOnlyDictionary<string, string>? userProvidedFiles,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken,
+        string? preDownloadedPath = null,
+        bool userConfirmed = false)
+    {
         var installKind = item.Install?.Kind?.ToLowerInvariant() ?? "manual";
         var downloadKind = item.Download?.Type?.ToLowerInvariant() ?? "manual";
         var name = item.Name!;
@@ -380,6 +445,13 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
         if (downloadKind == "winget" || installKind == "winget")
         {
+            var routed = await TryInstallWingetWithRoutingAsync(
+                item, routePolicy, timeout, successCodes, progress, cancellationToken).ConfigureAwait(false);
+            if (routed is not null)
+            {
+                return routed;
+            }
+
             var packageId = item.Download?.PackageId ?? throw new InvalidOperationException("缺少 winget 包标识。");
             var arguments = new List<string>
             {
@@ -436,6 +508,35 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         else
         {
             outcome = await _downloader.DownloadAsync(item, routePolicy, progress, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (installKind == "manualdownload")
+        {
+            progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"已自动下载，正在启动安装器：{outcome.FilePath}"));
+            var manualArguments = new List<string>();
+            if (!string.IsNullOrWhiteSpace(item.Install?.Args))
+            {
+                manualArguments.AddRange(SplitArguments(item.Install!.Args!));
+            }
+
+            manualArguments.AddRange(item.Install?.Arguments ?? []);
+            var manualResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = outcome.FilePath,
+                    Arguments = manualArguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+            var manualStep = ToResult(item, manualResult, successCodes);
+            return manualStep with { Message = "已自动下载并等待手动完成安装：" + manualStep.Message };
+        }
+
+        if (installKind == "powershellbundle")
+        {
+            return await ExecutePowerShellBundleAsync(
+                item, outcome.FilePath, timeout, successCodes, progress, cancellationToken).ConfigureAwait(false);
         }
 
         progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"开始安装：{outcome.FilePath}"));
@@ -542,6 +643,229 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
 
         return ToResult(item, result, successCodes);
+    }
+
+    private async Task<SoftwareStepResult?> TryInstallWingetWithRoutingAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var packageId = item.Download?.PackageId;
+        if (string.IsNullOrWhiteSpace(packageId) || routePolicy is null || routePolicy.Mirrors.Count == 0)
+        {
+            return null;
+        }
+
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "选路", null, $"查询 winget 元数据：{packageId}…"));
+        ProcessResult show;
+        try
+        {
+            show = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "winget",
+                    Arguments = ["show", "--id", packageId!, "-e", "--accept-source-agreements", "--disable-interactivity"],
+                    Timeout = TimeSpan.FromMinutes(2)
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+
+        if (show.TimedOut || show.ExitCode != 0)
+        {
+            return null;
+        }
+
+        var url = ParseWingetShowField(show.StandardOutput, "Installer Url");
+        var installerType = ParseWingetShowField(show.StandardOutput, "Installer Type");
+        if (string.IsNullOrWhiteSpace(url)
+            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
+        var silent = BuildSilentInstallerArguments(installerType);
+        if (silent is null)
+        {
+            await LogAsync(LogLevel.Information, "software.install.wingetRoutingSkipped", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["installerType"] = installerType,
+                ["reason"] = "未知安装器类型的静默参数，回退 winget install。"
+            }).ConfigureAwait(false);
+            return null;
+        }
+
+        var fileName = Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
+        if (string.IsNullOrWhiteSpace(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            fileName = item.Id + (silent.Value.Msi ? ".msi" : ".exe");
+        }
+
+        var synthetic = new SoftwareItemDefinition
+        {
+            Id = item.Id,
+            Name = item.Name,
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = url,
+                FileName = fileName
+            }
+        };
+        SoftwareDownloadOutcome outcome;
+        try
+        {
+            outcome = await _downloader.DownloadAsync(synthetic, routePolicy, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is SoftwareDownloadException or IOException or UnauthorizedAccessException)
+        {
+            await LogAsync(LogLevel.Warning, "software.install.wingetRoutingDownloadFailed", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["error"] = exception.Message
+            }).ConfigureAwait(false);
+            return null;
+        }
+
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "安装", 0, $"静默安装 {fileName}…"));
+        ProcessResult processResult;
+        if (silent.Value.Msi)
+        {
+            var msiArguments = new List<string> { "/i", outcome.FilePath };
+            msiArguments.AddRange(silent.Value.Arguments);
+            processResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "msiexec.exe",
+                    Arguments = msiArguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            processResult = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = outcome.FilePath,
+                    Arguments = silent.Value.Arguments,
+                    WorkingDirectory = Path.GetDirectoryName(outcome.FilePath),
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var result = ToResult(item, processResult, successCodes);
+        return result with { Message = result.Message + "（winget 元数据 + BGP 选路下载）" };
+    }
+
+    private async Task<SoftwareStepResult> ExecutePowerShellBundleAsync(
+        SoftwareItemDefinition item,
+        string archivePath,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var target = Path.Combine(_toolsDirectory, item.Id!);
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解压", 0, $"解压到 {target}…"));
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, recursive: true);
+        }
+
+        Directory.CreateDirectory(target);
+        ZipFile.ExtractToDirectory(archivePath, target, overwriteFiles: true);
+        var root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+        foreach (var script in item.Install!.Scripts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var scriptPath = Path.GetFullPath(Path.Combine(target, script.File!));
+            if (!scriptPath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(scriptPath))
+            {
+                return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, "整合包内缺少脚本：" + script.File);
+            }
+
+            var arguments = new List<string>
+            {
+                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath
+            };
+            arguments.AddRange(script.Args);
+            progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "安装", null, "执行脚本：" + script.File));
+            var result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "powershell.exe",
+                    Arguments = arguments,
+                    WorkingDirectory = target,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+            if (result.TimedOut)
+            {
+                return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, $"脚本超时：{script.File}");
+            }
+
+            if (!successCodes.Contains(result.ExitCode))
+            {
+                var detail = string.IsNullOrWhiteSpace(result.StandardError) ? string.Empty : "：" + result.StandardError.Trim();
+                return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, $"脚本 {script.File} 退出码 {result.ExitCode}{detail}");
+            }
+        }
+
+        return new SoftwareStepResult(item.Id!, item.Name!, true, false, false,
+            $"已执行 {item.Install!.Scripts.Count} 个安装脚本（{string.Join(" → ", item.Install.Scripts.Select(script => script.File))}）。");
+    }
+
+    private static (bool Msi, List<string> Arguments)? BuildSilentInstallerArguments(string? installerType)
+    {
+        switch (installerType?.Trim().ToLowerInvariant())
+        {
+            case "msi":
+            case "wix":
+                return (true, ["/qn", "/norestart"]);
+            case "nullsoft":
+            case "nsis":
+                return (false, ["/S"]);
+            case "inno":
+                return (false, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]);
+            case "burn":
+            case "wixburn":
+                return (false, ["/quiet", "/norestart"]);
+            default:
+                return null;
+        }
+    }
+
+    private static string? ParseWingetShowField(string output, string field)
+    {
+        if (string.IsNullOrWhiteSpace(output) || string.IsNullOrWhiteSpace(field))
+        {
+            return null;
+        }
+
+        var match = Regex.Match(
+            output,
+            "^\\s*" + Regex.Escape(field) + "\\s*:\\s*(.+?)\\s*$",
+            RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success ? match.Groups[1].Value.Trim() : null;
     }
 
     private string ResolveLocalPackage(

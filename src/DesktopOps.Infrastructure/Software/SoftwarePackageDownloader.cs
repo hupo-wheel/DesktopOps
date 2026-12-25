@@ -88,7 +88,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解析下载线路", null, "正在解析官方/镜像下载地址…"));
         var resolved = type == "githubrelease"
             ? await ResolveGitHubReleaseAsync(item, download, policy, cancellationToken).ConfigureAwait(false)
-            : ResolveDirect(item, download);
+            : ResolveDirect(item, download, policy);
         var candidates = resolved.Candidates;
         var choice = await _routeSelector.SelectAsync(candidates, policy, cancellationToken).ConfigureAwait(false);
         await LogAsync(LogLevel.Information, "software.download.route", new Dictionary<string, object?>
@@ -184,7 +184,8 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
 
     private static ResolvedDownload ResolveDirect(
         SoftwareItemDefinition item,
-        DownloadDefinition download)
+        DownloadDefinition download,
+        RoutePolicySection? policy)
     {
         var urls = new List<string>();
         if (!string.IsNullOrWhiteSpace(download.Url))
@@ -193,12 +194,30 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         }
 
         urls.AddRange(download.Urls);
-        var candidates = urls
-            .Select((url, index) => new DownloadCandidate(
-                index == 0 ? "official" : "official-" + (index + 1),
-                new Uri(url, UriKind.Absolute),
-                IsMirror: false))
-            .ToList();
+        var candidates = new List<DownloadCandidate>();
+        var mirrors = policy?.Mirrors ?? [];
+        for (var index = 0; index < urls.Count; index++)
+        {
+            var suffix = index == 0 ? string.Empty : "-" + (index + 1);
+            candidates.Add(new DownloadCandidate(
+                "official" + suffix,
+                new Uri(urls[index], UriKind.Absolute),
+                IsMirror: false));
+            foreach (var mirror in mirrors)
+            {
+                if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
+                {
+                    continue;
+                }
+
+                var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
+                if (Uri.TryCreate(prefix + urls[index], UriKind.Absolute, out var mirrorUri))
+                {
+                    candidates.Add(new DownloadCandidate("mirror-" + mirror.Id + suffix, mirrorUri, IsMirror: true));
+                }
+            }
+        }
+
         return new ResolvedDownload(candidates, download.FileName, null);
     }
 
@@ -210,29 +229,71 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
     {
         var repo = download.Repo!;
         var regex = new Regex(download.AssetRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        var api = new Uri($"https://api.github.com/repos/{repo}/releases?per_page=30", UriKind.Absolute);
-        using var request = new HttpRequestMessage(HttpMethod.Get, api);
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
-        string json;
-        try
+        var apiUrl = $"https://api.github.com/repos/{repo}/releases?per_page=30";
+        var endpoints = new List<(string Id, string Url)> { ("api-direct", apiUrl) };
+        foreach (var mirror in policy?.GithubMirrors ?? [])
         {
-            using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
             {
-                throw new SoftwareDownloadException(
-                    $"GitHub Release 查询失败（{repo}）：HTTP {(int)response.StatusCode}，可能触发匿名 API 限流。");
+                continue;
             }
 
-            json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
+            endpoints.Add(("api-mirror-" + mirror.Id, prefix + apiUrl));
         }
-        catch (OperationCanceledException)
+
+        string? json = null;
+        string? lastError = null;
+        foreach (var endpoint in endpoints)
         {
-            throw;
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint.Url, UriKind.Absolute));
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            try
+            {
+                using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    lastError = $"HTTP {(int)response.StatusCode}";
+                    continue;
+                }
+
+                json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                await LogAsync(LogLevel.Information, "software.download.releaseSource", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["repo"] = repo,
+                    ["endpoint"] = endpoint.Id
+                }).ConfigureAwait(false);
+                break;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (HttpRequestException exception)
+            {
+                lastError = exception.Message;
+            }
         }
-        catch (HttpRequestException exception)
+
+        if (json is null)
         {
-            throw new SoftwareDownloadException($"GitHub Release 查询失败（{repo}）：{exception.Message}", exception);
+            try
+            {
+                return await ResolveGitHubReleaseViaHtmlAsync(item, download, policy, repo, regex, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is SoftwareDownloadException or HttpRequestException or IOException)
+            {
+                lastError ??= exception.Message;
+            }
+
+            throw new SoftwareDownloadException($"GitHub Release 查询失败（{repo}）：{lastError ?? "未知错误"}");
         }
 
         using var document = JsonDocument.Parse(json);
@@ -277,24 +338,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 }
 
                 var original = new Uri(url!, UriKind.Absolute);
-                var candidates = new List<DownloadCandidate>
-                {
-                    new("github-direct", original, IsMirror: false)
-                };
-                var mirrors = policy?.GithubMirrors ?? [];
-                foreach (var mirror in mirrors)
-                {
-                    if (string.IsNullOrWhiteSpace(mirror.Prefix))
-                    {
-                        continue;
-                    }
-
-                    var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
-                    if (Uri.TryCreate(prefix + url, UriKind.Absolute, out var mirrorUri))
-                    {
-                        candidates.Add(new DownloadCandidate("mirror-" + mirror.Id, mirrorUri, IsMirror: true));
-                    }
-                }
+                var candidates = BuildGitHubCandidates(original, policy);
 
                 await LogAsync(LogLevel.Information, "software.download.resolved", new Dictionary<string, object?>
                 {
@@ -309,6 +353,100 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
 
         throw new SoftwareDownloadException(
             $"GitHub Release 未找到匹配资源（{repo}，assetRegex={download.AssetRegex}）。");
+    }
+
+    private async Task<ResolvedDownload> ResolveGitHubReleaseViaHtmlAsync(
+        SoftwareItemDefinition item,
+        DownloadDefinition download,
+        RoutePolicySection? policy,
+        string repo,
+        Regex regex,
+        CancellationToken cancellationToken)
+    {
+        using var latestRequest = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{repo}/releases/latest");
+        latestRequest.Headers.TryAddWithoutValidation("User-Agent", "DesktopOps");
+        using var latestResponse = await _httpClient.SendAsync(latestRequest, cancellationToken).ConfigureAwait(false);
+        if (!latestResponse.IsSuccessStatusCode)
+        {
+            throw new SoftwareDownloadException(
+                $"GitHub Release 查询失败（{repo}）：HTTP {(int)latestResponse.StatusCode}。");
+        }
+
+        var finalUri = latestResponse.RequestMessage?.RequestUri;
+        var segments = finalUri?.AbsolutePath.TrimEnd('/').Split('/') ?? [];
+        if (segments.Length == 0 || !string.Equals(segments[^2], "tag", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SoftwareDownloadException($"GitHub Release 页面解析失败（{repo}）：无法确定最新版本标签。");
+        }
+
+        var tag = Uri.UnescapeDataString(segments[^1]);
+        using var assetsRequest = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"https://github.com/{repo}/releases/expanded_assets/{Uri.EscapeDataString(tag)}");
+        assetsRequest.Headers.TryAddWithoutValidation("User-Agent", "DesktopOps");
+        using var assetsResponse = await _httpClient.SendAsync(assetsRequest, cancellationToken).ConfigureAwait(false);
+        if (!assetsResponse.IsSuccessStatusCode)
+        {
+            throw new SoftwareDownloadException(
+                $"GitHub Release 资源列表查询失败（{repo}）：HTTP {(int)assetsResponse.StatusCode}。");
+        }
+
+        var html = await assetsResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        foreach (Match match in Regex.Matches(html, "href=\"([^\"]*/releases/download/[^\"]+)\"", RegexOptions.IgnoreCase))
+        {
+            var href = WebUtility.HtmlDecode(match.Groups[1].Value);
+            var assetName = Uri.UnescapeDataString(href[(href.LastIndexOf('/') + 1)..].Split('?')[0]);
+            if (!regex.IsMatch(assetName))
+            {
+                continue;
+            }
+
+            var fullUrl = href.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? href
+                : "https://github.com" + (href.StartsWith('/') ? href : "/" + href);
+            if (!Uri.TryCreate(fullUrl, UriKind.Absolute, out var original))
+            {
+                continue;
+            }
+
+            var candidates = BuildGitHubCandidates(original, policy);
+            await LogAsync(LogLevel.Information, "software.download.resolvedViaHtml", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["repo"] = repo,
+                ["tag"] = tag,
+                ["asset"] = assetName,
+                ["candidates"] = candidates.Count
+            }).ConfigureAwait(false);
+            return new ResolvedDownload(candidates, assetName, null);
+        }
+
+        throw new SoftwareDownloadException(
+            $"GitHub Release 未找到匹配资源（{repo}，assetRegex={download.AssetRegex}）。");
+    }
+
+    private static List<DownloadCandidate> BuildGitHubCandidates(Uri original, RoutePolicySection? policy)
+    {
+        var candidates = new List<DownloadCandidate>
+        {
+            new("github-direct", original, IsMirror: false)
+        };
+        var mirrors = policy?.GithubMirrors ?? [];
+        foreach (var mirror in mirrors)
+        {
+            if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
+            {
+                continue;
+            }
+
+            var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
+            if (Uri.TryCreate(prefix + original.AbsoluteUri, UriKind.Absolute, out var mirrorUri))
+            {
+                candidates.Add(new DownloadCandidate("mirror-" + mirror.Id, mirrorUri, IsMirror: true));
+            }
+        }
+
+        return candidates;
     }
 
     private async Task DownloadCandidateAsync(

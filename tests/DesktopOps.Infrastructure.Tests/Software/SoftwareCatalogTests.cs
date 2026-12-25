@@ -14,13 +14,20 @@ public sealed class SoftwareCatalogTests
         document.Kind.Should().Be("desktopops.software-catalog");
         document.Items.Should().HaveCountGreaterThan(40);
         document.Items.Select(item => item.Id).Should().Contain(
-            ["grlpackage", "windows-app-runtime", "virtualbox", "wireshark", "winpcap", "7zip",
-             "vutron-music", "splayer-next", "piliplus", "mydouyin", "watt-toolkit", "starward",
-             "haiyu", "ww-climanager", "steam", "ensp", "ensp-vbox-shim", "python", "vscode",
+            ["vcredist-2005-x86", "vcredist-2015-x64", "directx-runtime", "xna-framework", "openal-runtime",
+             "physx-runtime", "dotnet-desktop-runtime-8", "windows-app-runtime", "virtualbox", "wireshark",
+             "winpcap", "7zip", "vutron-music", "splayer-next", "piliplus", "mydouyin", "watt-toolkit",
+             "starward", "haiyu", "ww-climanager", "steam", "ensp", "ensp-vbox-shim", "python", "vscode",
              "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt"]);
+        document.Items.Select(item => item.Id).Should().NotContain("grlpackage");
 
         var defaults = document.Items.Where(item => item.DefaultSelected == true).Select(item => item.Id).ToList();
-        defaults.Should().BeEquivalentTo(["grlpackage", "windows-app-runtime", "watt-toolkit"]);
+        defaults.Should().BeEquivalentTo(
+            ["vcredist-2005-x86", "vcredist-2005-x64", "vcredist-2008-x86", "vcredist-2008-x64",
+             "vcredist-2010-x86", "vcredist-2010-x64", "vcredist-2012-x86", "vcredist-2012-x64",
+             "vcredist-2013-x86", "vcredist-2013-x64", "vcredist-2015-x86", "vcredist-2015-x64",
+             "directx-runtime", "xna-framework", "openal-runtime", "physx-runtime",
+             "dotnet-desktop-runtime-8", "dotnet-desktop-runtime-10", "windows-app-runtime", "watt-toolkit"]);
 
         var devTools = document.Items.Where(item => item.IsDeveloperTool == true).ToList();
         devTools.Should().NotBeEmpty();
@@ -38,6 +45,10 @@ public sealed class SoftwareCatalogTests
 
         document.RoutePolicy!.GithubMirrors.Should().Contain(mirror => mirror.Id == "direct" && mirror.Prefix == string.Empty);
         document.RoutePolicy.GithubMirrors.Should().HaveCountGreaterThanOrEqualTo(2);
+        document.RoutePolicy.Mirrors.Should().NotBeEmpty("BGP 选路需要通用镜像候选");
+        document.Items.Single(item => item.Id == "ensp-vbox-shim").Install!.Kind.Should().Be("powershellBundle");
+        document.Items.Single(item => item.Id == "nte-official").PostInstall!.DesktopShortcutRenames
+            .Should().ContainSingle(rename => rename.From == "异环" && rename.To == "異環");
     }
 
     [Fact]

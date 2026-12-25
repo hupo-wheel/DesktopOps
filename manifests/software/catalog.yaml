@@ -21,6 +21,11 @@ routePolicy:
       prefix: 'https://ghfast.top/'
     - id: ghproxy-net
       prefix: 'https://ghproxy.net/'
+  mirrors:
+    - id: proxy-ghproxy
+      prefix: 'https://gh-proxy.com/'
+    - id: proxy-ghfast
+      prefix: 'https://ghfast.top/'
 phases:
   - phase: 0
     name: 'P0 运行库'
@@ -39,33 +44,356 @@ phases:
   - phase: 7
     name: 'P6 依赖收尾'
 items:
-  # ---------- P0 运行库 ----------
-  - id: grlpackage
-    name: GRLPackage 游戏运行库合集
-    publisher: mefcl
+  # ---------- P0 运行库（winget 获取，自动安装；不再使用 GRLPackage） ----------
+  - id: vcredist-2005-x86
+    name: Visual C++ 2005 Redistributable (x86)
+    publisher: Microsoft
     version: latest
     category: 运行库
     group: runtime
-    description: 唯一运行库合集（已含 VC++、.NET、DirectX 等）；默认交互选择组件，/S 完全静默，/P 带进度条自动安装；静默模式不可自选组件。
+    description: Microsoft Visual C++ 2005 运行库（x86），老游戏依赖。
     phase: 0
-    order: 10
+    order: 100
     defaultSelected: true
     requiresAdmin: true
-    note: 运行库合集默认交互选组件；自动安装参数来自清单，需用户确认。
     download:
-      type: manual
-      url: 'https://www.mefcl.com/grlpackage.html'
+      type: winget
+      packageId: Microsoft.VCRedist.2005.x86
     install:
-      kind: manual
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2005-x64
+    name: Visual C++ 2005 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2005 运行库（x64），老游戏依赖。
+    phase: 0
+    order: 110
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2005.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2008-x86
+    name: Visual C++ 2008 Redistributable (x86)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2008 运行库（x86）。
+    phase: 0
+    order: 120
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2008.x86
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2008-x64
+    name: Visual C++ 2008 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2008 运行库（x64）。
+    phase: 0
+    order: 130
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2008.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2010-x86
+    name: Visual C++ 2010 Redistributable (x86)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2010 运行库（x86）。
+    phase: 0
+    order: 140
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2010.x86
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2010-x64
+    name: Visual C++ 2010 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2010 运行库（x64）。
+    phase: 0
+    order: 150
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2010.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2012-x86
+    name: Visual C++ 2012 Redistributable (x86)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2012 运行库（x86）。
+    phase: 0
+    order: 160
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2012.x86
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2012-x64
+    name: Visual C++ 2012 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2012 运行库（x64）。
+    phase: 0
+    order: 170
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2012.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2013-x86
+    name: Visual C++ 2013 Redistributable (x86)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2013 运行库（x86）。
+    phase: 0
+    order: 180
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2013.x86
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2013-x64
+    name: Visual C++ 2013 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ 2013 运行库（x64）。
+    phase: 0
+    order: 190
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2013.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2015-x86
+    name: Visual C++ 2015-2022 Redistributable (x86)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ v14 运行库（x86）。
+    phase: 0
+    order: 200
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2015+.x86
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: vcredist-2015-x64
+    name: Visual C++ 2015-2022 Redistributable (x64)
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft Visual C++ v14 运行库（x64）。
+    phase: 0
+    order: 210
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.VCRedist.2015+.x64
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+  - id: directx-runtime
+    name: DirectX End-User Runtime
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: DirectX 9.0c 运行库（June 2010 版）。
+    phase: 0
+    order: 220
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.DirectX
+    install:
+      kind: winget
+      args: '--silent'
       successExitCodes: [0, 3010]
-      timeoutMinutes: 60
+      timeoutMinutes: 20
+  - id: xna-framework
+    name: XNA Framework Redistributable 4.0
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: Microsoft XNA Framework 4.0 Refresh 运行库。
+    phase: 0
+    order: 230
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.XNARedist
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: openal-runtime
+    name: OpenAL
+    publisher: Creative Technology
+    version: latest
+    category: 运行库
+    group: runtime
+    description: OpenAL 音频运行库。
+    phase: 0
+    order: 240
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: CreativeTechnology.OpenAL
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: physx-runtime
+    name: NVIDIA PhysX System Software
+    publisher: NVIDIA
+    version: latest
+    category: 运行库
+    group: runtime
+    description: NVIDIA PhysX 物理引擎运行库。
+    phase: 0
+    order: 250
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Nvidia.PhysX
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: dotnet-desktop-runtime-8
+    name: .NET Desktop Runtime 8.0
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: .NET 8 Windows Desktop Runtime。
+    phase: 0
+    order: 260
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.DotNet.DesktopRuntime.8
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: dotnet-desktop-runtime-10
+    name: .NET Desktop Runtime 10.0
+    publisher: Microsoft
+    version: latest
+    category: 运行库
+    group: runtime
+    description: .NET 10 Windows Desktop Runtime。
+    phase: 0
+    order: 270
+    defaultSelected: true
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Microsoft.DotNet.DesktopRuntime.10
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
   - id: windows-app-runtime
     name: Windows App Runtime
     publisher: Microsoft
     version: latest
     category: 运行库
     group: runtime
-    description: 独立 WinUI 运行组件，GRLPackage 不包含。
+    description: 独立 WinUI 运行组件。
     phase: 0
     order: 20
     defaultSelected: true
@@ -135,7 +463,7 @@ items:
       fileName: WinPcap_4_1_3.exe
     install:
       kind: exe
-      args: ''
+      args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   # ---------- P2 开源软件与音视频替代 ----------
@@ -188,10 +516,10 @@ items:
     download:
       type: githubRelease
       repo: Nevcairiel/LAVFilters
-      assetRegex: 'LAVFilters-.*-x64\.exe$'
+      assetRegex: 'LAVFilters-.*-Installer\.exe$'
     install:
       kind: exe
-      args: '/S'
+      args: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: vutron-music
@@ -291,7 +619,7 @@ items:
       fileName: PotPlayerSetup64.exe
     install:
       kind: exe
-      args: ''
+      args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: vmware-workstation
@@ -326,27 +654,31 @@ items:
       url: 'https://download.z.weixin.qq.com/app/win/WeTypeSetup_3.0.4.27_26.exe'
       fileName: WeTypeSetup.exe
     install:
-      kind: exe
+      kind: manualDownload
       args: ''
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: huorong
     name: 火绒安全软件
     publisher: 火绒
     version: latest
     category: 商业客户端
     group: 商业客户端
-    description: 安全软件。
+    description: 安全软件；自动从官方下载后启动安装器。
     phase: 3
     order: 40
     requiresAdmin: true
     download:
-      type: manual
-      url: 'https://www.huorong.cn/person5.html'
+      type: direct
+      url: 'https://www.huorong.cn/product/downloadHr60.php?pro=hr60&plat=x64UrlAll'
+      fileName: HuorongSetup.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 30
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: qq-nt
     name: QQ 全新版（QQNT）
     publisher: Tencent
@@ -380,7 +712,7 @@ items:
       fileName: WeChatSetup.exe
     install:
       kind: exe
-      args: ''
+      args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: helium-browser
@@ -389,34 +721,40 @@ items:
     version: latest
     category: 商业客户端
     group: 商业客户端
-    description: 可选浏览器（默认不勾选）；浏览器默认只使用系统自带 Edge。
+    description: 可选浏览器（默认不勾选）；开源项目，从 GitHub Releases 自动下载安装器。
     phase: 3
     order: 70
     requiresAdmin: true
     download:
-      type: manual
-      url: 'https://helium.computer/'
+      type: githubRelease
+      repo: imputnet/helium-windows
+      assetRegex: 'helium_.*_x64-installer\.exe$'
     install:
-      kind: manual
+      kind: manualDownload
+      args: ''
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: tongyi-qianwen
     name: 通义千问
     publisher: Alibaba
     version: latest
     category: 商业客户端
     group: 商业客户端
-    description: 可选 AI 客户端（默认不勾选）。
+    description: 可选 AI 客户端（默认不勾选）；自动从官方 CDN 下载后启动安装器。
     phase: 3
     order: 80
     requiresAdmin: true
     download:
-      type: manual
-      url: 'https://tongyi.aliyun.com/qianwen/'
+      type: direct
+      url: 'https://qianwen-portal-cdn.tongyi.com/native/app/2.3.1/win32/x64/qwenclient_setup_2.3.1.2602272243.exe'
+      fileName: qwenclient_setup.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；版本升级时更新直链。
   - id: xiaomi-interconnect
     name: 小米互联
     publisher: Xiaomi
@@ -496,32 +834,40 @@ items:
     version: latest
     category: 可选项
     group: 游戏加速器
-    description: 可选游戏加速器（默认不勾选）。
+    description: 可选游戏加速器（默认不勾选）；自动从官方更新直链下载后启动安装器。
     phase: 4
     order: 30
     requiresAdmin: true
     download:
-      type: manual
+      type: direct
+      url: 'https://update.leigod.com/soft/channel/LeiGodSetup_guanwang_hd2.exe'
+      fileName: LeiGodSetup.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: xunyou-accelerator
     name: 迅游加速器
     publisher: Xunyou
     version: latest
     category: 可选项
     group: 游戏加速器
-    description: 可选游戏加速器（默认不勾选）。
+    description: 可选游戏加速器（默认不勾选）；自动从官方下载入口下载后启动安装器。
     phase: 4
     order: 40
     requiresAdmin: true
     download:
-      type: manual
+      type: direct
+      url: 'https://partnerdownload.xunyou.com/xunyouclient/install/XunYouinstall.exe'
+      fileName: XunYouinstall.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: qiyou-accelerator
     name: 奇游加速器
     publisher: Qiyou
@@ -640,9 +986,9 @@ items:
     download:
       type: githubRelease
       repo: LiuJiewenTT/Snowbreak_ServerSwitcher
-      assetRegex: '.*\.(zip|bat)$'
+      assetRegex: '.*\.zip$'
     install:
-      kind: manual
+      kind: zip
       successExitCodes: [0]
       timeoutMinutes: 10
   - id: gf2-official
@@ -661,7 +1007,7 @@ items:
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: nte-official
-    name: 异环官方启动器
+    name: 異環官方启动器
     publisher: 完美世界
     version: latest
     category: 可选项
@@ -670,11 +1016,18 @@ items:
     phase: 4
     order: 160
     download:
-      type: manual
+      type: direct
+      url: 'https://yhcdn1.wmupd.com/clientRes/OBInstaller/YH_common_setup_1.0.4.0415_20260416.exe'
+      fileName: YH_common_setup.exe
     install:
-      kind: manual
+      kind: exe
+      args: ''
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    postInstall:
+      desktopShortcutRenames:
+        - from: '异环'
+          to: '異環'
   - id: baijing-official
     name: 白荆回廊官方启动器
     publisher: 腾讯
@@ -706,7 +1059,7 @@ items:
       fileName: SteamSetup.exe
     install:
       kind: exe
-      args: ''
+      args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: wuwa-tappo
@@ -715,15 +1068,19 @@ items:
     version: latest
     category: 可选项
     group: 桌宠软件
-    description: 鸣潮官方桌宠；桌宠软件仅收录此项。
+    description: 鸣潮官方桌宠；官方直链自动下载并启动安装器（实测 /S 无法静默，需用户点击安装向导）。
     phase: 4
     order: 300
     download:
-      type: manual
+      type: direct
+      url: 'https://mc-wuwatappo.kurogames-global.com/app/5d0e6cf8-5e1f-4d91-b03c-6ebc3c14506d/WuwaTappo-cn_1.0.6_x64-setup.exe'
+      fileName: WuwaTappo-setup.exe
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   # ---------- P4 eNSP 本体 ----------
   - id: ensp
     name: eNSP V100R003C00SPC100
@@ -736,36 +1093,41 @@ items:
     order: 10
     requiresAdmin: true
     dependsOn: [virtualbox, wireshark, winpcap]
-    note: 安装包由用户提供：勾选 eNSP 时选择/输入本地安装包路径，或放入 %ProgramData%\DesktopOps\inbox；不内置、不自动下载第三方镜像。
+    note: 安装包由用户提供：勾选 eNSP 时选择/输入本地安装包路径，或放入 %ProgramData%\DesktopOps\inbox；不内置、不自动下载第三方镜像。选定后自动启动安装器，安装向导需手动点击完成。
     download:
       type: local
       fileNameRegex: 'eNSP.*Setup.*\.exe$'
     install:
-      kind: exe
+      kind: manualDownload
       args: ''
       successExitCodes: [0, 3010]
       timeoutMinutes: 60
   - id: ensp-vbox-shim
-    name: ensp-vbox-shim v0.2.0-beta
+    name: ensp-vbox-shim v0.2.1-beta
     publisher: LBXaaa
-    version: 'v0.2.0-beta'
+    version: 'v0.2.1-beta'
     category: eNSP
     group: eNSP 选装包
-    description: 开源补丁；解压后交互运行 安装.bat，不静默自动运行；提供 卸载.bat 回滚。
+    description: 开源补丁；按仓库说明依次执行 install.ps1、register_vms.ps1、diag.ps1 -Fix all -Yes，无人值守部署。
     phase: 5
     order: 20
     requiresAdmin: true
     dependsOn: [ensp, virtualbox]
     autoSelectWith: [ensp]
-    note: 必须由用户交互确认后执行 安装.bat；卸载时运行 卸载.bat。
+    note: 需先安装 eNSP 与 VirtualBox 7.2.x；可用 卸载.bat 或 install.ps1 -Uninstall 回滚。
     download:
       type: githubRelease
       repo: LBXaaa/ensp-vbox-shim
-      assetRegex: '.*\.zip$'
+      assetRegex: 'ensp-vbox-shim-installer-.*\.zip$'
     install:
-      kind: interactive
+      kind: powershellBundle
       successExitCodes: [0]
       timeoutMinutes: 30
+      scripts:
+        - file: install.ps1
+        - file: register_vms.ps1
+        - file: diag.ps1
+          args: ['-Fix', 'all', '-Yes']
   - id: ensp-ce-image
     name: eNSP CE.img 设备镜像
     publisher: Huawei / eNSP
@@ -841,7 +1203,7 @@ items:
       fileName: python-3.15.3-amd64.exe
     install:
       kind: exe
-      args: ''
+      args: '/quiet InstallAllUsers=1 PrependPath=1 Include_test=0'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: vscode
@@ -881,7 +1243,7 @@ items:
       fileName: vs_community.exe
     install:
       kind: exe
-      args: ''
+      args: '/quiet --wait --norestart'
       successExitCodes: [0, 3010]
       timeoutMinutes: 120
   - id: jetbrains
@@ -900,10 +1262,11 @@ items:
       url: 'https://data.services.jetbrains.com/products/download?code=TBA&platform=windows'
       fileName: JetBrainsToolbox.exe
     install:
-      kind: exe
+      kind: manualDownload
       args: ''
       successExitCodes: [0, 3010]
       timeoutMinutes: 30
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: nodejs
     name: Node.js（LTS）
     publisher: OpenJS Foundation
@@ -921,7 +1284,7 @@ items:
       fileName: node-v26.15.1-x64.msi
     install:
       kind: msi
-      args: '/passive /norestart'
+      args: '/qn /norestart'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: coreutils
@@ -976,7 +1339,7 @@ items:
     download:
       type: githubRelease
       repo: chrisant996/clink
-      assetRegex: 'clink.*\.(exe|msi|zip)$'
+      assetRegex: 'clink.*_setup\.exe$'
     install:
       kind: exe
       args: '/S'

@@ -62,6 +62,9 @@ public sealed class RoutePolicySection
     public int? CacheMinutes { get; set; }
 
     public List<GitHubMirrorDefinition> GithubMirrors { get; set; } = [];
+
+    /// <summary>通用镜像前缀（适用于 direct/winget 安装包地址，按“前缀 + 原地址”拼接）。</summary>
+    public List<GitHubMirrorDefinition> Mirrors { get; set; } = [];
 }
 
 /// <summary>GitHub 下载线路定义：空前缀表示直连 GitHub。</summary>
@@ -118,6 +121,23 @@ public sealed class SoftwareItemDefinition
     public DownloadDefinition? Download { get; set; }
 
     public InstallDefinition? Install { get; set; }
+
+    public PostInstallDefinition? PostInstall { get; set; }
+}
+
+/// <summary>安装后处理定义（清单驱动）。</summary>
+public sealed class PostInstallDefinition
+{
+    /// <summary>将桌面快捷方式文件名中的指定文字替换为另一文字。</summary>
+    public List<DesktopShortcutRenameDefinition> DesktopShortcutRenames { get; set; } = [];
+}
+
+/// <summary>桌面快捷方式重命名规则：文件名中出现 From 时替换为 To。</summary>
+public sealed class DesktopShortcutRenameDefinition
+{
+    public string? From { get; set; }
+
+    public string? To { get; set; }
 }
 
 /// <summary>下载来源定义。</summary>
@@ -154,7 +174,7 @@ public sealed class DownloadDefinition
 /// <summary>安装器定义。</summary>
 public sealed class InstallDefinition
 {
-    /// <summary>exe / msi / winget / command / uvTool / zip / manual / interactive。</summary>
+    /// <summary>exe / msi / winget / command / uvTool / zip / manual / interactive / manualDownload / powershellBundle。</summary>
     public string? Kind { get; set; }
 
     public string? Args { get; set; }
@@ -164,6 +184,17 @@ public sealed class InstallDefinition
     public List<int> SuccessExitCodes { get; set; } = [];
 
     public int? TimeoutMinutes { get; set; }
+
+    /// <summary>powershellBundle 依次执行的包内脚本。</summary>
+    public List<BundleScriptDefinition> Scripts { get; set; } = [];
+}
+
+/// <summary>压缩包内 PowerShell 脚本执行定义。</summary>
+public sealed class BundleScriptDefinition
+{
+    public string? File { get; set; }
+
+    public List<string> Args { get; set; } = [];
 }
 
 /// <summary>加载、校验并索引软件目录清单。</summary>
@@ -178,7 +209,7 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "exe", "msi", "winget", "command", "uvTool", "zip", "manual", "interactive"
+        "exe", "msi", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "powershellBundle"
     };
 
     /// <summary>加载并校验清单。</summary>
@@ -246,6 +277,15 @@ public static class SoftwareCatalogManifestLoader
                         "routePolicy.githubMirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
                 }
             }
+
+            foreach (var mirror in policy.Mirrors)
+            {
+                Require(IsId(mirror.Id), "routePolicy.mirrors.id 非法：" + mirror.Id);
+                Require(mirrorIds.Add(mirror.Id!), "routePolicy.mirrors.id 重复：" + mirror.Id);
+                Require(!string.IsNullOrWhiteSpace(mirror.Prefix), "routePolicy.mirrors.prefix 不能为空：" + mirror.Id);
+                Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
+                    "routePolicy.mirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
+            }
         }
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -270,6 +310,7 @@ public static class SoftwareCatalogManifestLoader
             }
 
             ValidateDownload(item);
+            ValidatePostInstall(item);
         }
 
         foreach (var item in document.Items)
@@ -365,6 +406,37 @@ public static class SoftwareCatalogManifestLoader
         Require(install.SuccessExitCodes.All(code => code is >= 0 and <= 2_147_483_647),
             "items.install.successExitCodes 非法：" + item.Id);
         Require(install.TimeoutMinutes is null or (> 0 and <= 24 * 60), "items.install.timeoutMinutes 必须在 1-1440：" + item.Id);
+        if (string.Equals(install.Kind, "powershellBundle", StringComparison.OrdinalIgnoreCase))
+        {
+            Require(install.Scripts.Count > 0, "powershellBundle.scripts 不能为空：" + item.Id);
+            foreach (var script in install.Scripts)
+            {
+                Require(!string.IsNullOrWhiteSpace(script.File)
+                    && !Path.IsPathRooted(script.File!)
+                    && !script.File!.Split('/', '\\').Contains("..")
+                    && script.File.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase),
+                    "powershellBundle.scripts.file 必须为包内相对 .ps1 路径：" + item.Id);
+            }
+        }
+    }
+
+    private static void ValidatePostInstall(SoftwareItemDefinition item)
+    {
+        if (item.PostInstall is not { } postInstall)
+        {
+            return;
+        }
+
+        foreach (var rename in postInstall.DesktopShortcutRenames)
+        {
+            Require(!string.IsNullOrWhiteSpace(rename.From) && !string.IsNullOrWhiteSpace(rename.To),
+                "items.postInstall.desktopShortcutRenames 的 from/to 不能为空：" + item.Id);
+            Require(!string.Equals(rename.From, rename.To, StringComparison.Ordinal),
+                "items.postInstall.desktopShortcutRenames 的 from 与 to 不能相同：" + item.Id);
+            Require(!rename.From!.Contains('\\') && !rename.From.Contains('/') && !rename.From.Contains(':')
+                && !rename.To!.Contains('\\') && !rename.To.Contains('/') && !rename.To.Contains(':'),
+                "items.postInstall.desktopShortcutRenames 不能包含路径分隔符：" + item.Id);
+        }
     }
 
     private static void RequireRelationsPhaseOrder(

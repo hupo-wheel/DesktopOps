@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -170,6 +171,67 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task Downloader_Falls_Back_To_Html_When_GitHub_Api_Is_Rate_Limited()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("fallback-bytes");
+        var handler = new StubHttpHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri.StartsWith("https://api.github.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            if (uri.EndsWith("/releases/latest", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://github.com/acme/app/releases/tag/v1.2.3")
+                };
+            }
+
+            if (uri.Contains("/releases/expanded_assets/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "<a href=\"/acme/app/releases/download/v1.2.3/App-1.2.3-win-x64.exe\">App</a>")
+                };
+            }
+
+            if (uri == "https://github.com/acme/app/releases/download/v1.2.3/App-1.2.3-win-x64.exe")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(payload)
+                };
+            }
+
+            throw new InvalidOperationException("unexpected url " + uri);
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "App-.*win.*\\.exe$"
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        outcome.FilePath.Should().EndWith("App-1.2.3-win-x64.exe");
+    }
+
+    [Fact]
     public async Task InstallService_DryRun_Never_Downloads_Or_Runs()
     {
         using var workspace = new TestWorkspace();
@@ -220,7 +282,7 @@ public sealed class SoftwareDownloadAndInstallTests
         result.RebootRequired.Should().BeTrue();
         result.Message.Should().Contain("不会自动重启");
         downloader.Requests.Should().BeEmpty();
-        var call = runner.Requests.Should().ContainSingle().Subject;
+        var call = runner.Requests.Last();
         call.FileName.Should().Be("winget");
         call.Arguments.Should().ContainInOrder("install", "--id", "7zip.7zip", "-e");
     }
@@ -285,7 +347,7 @@ public sealed class SoftwareDownloadAndInstallTests
         var install = await service.InstallPackageAsync("7zip");
 
         install.Succeeded.Should().BeTrue();
-        runner.Requests.Should().ContainSingle(request => request.FileName == "winget");
+        runner.Requests.Should().ContainSingle(request => request.FileName == "winget" && request.Arguments.Contains("install"));
     }
 
     [Fact]
@@ -400,6 +462,133 @@ public sealed class SoftwareDownloadAndInstallTests
         result.Message.Should().Contain("退出码 1");
     }
 
+    [Fact]
+    public void DesktopShortcutRenamer_Renames_Matching_Shortcuts_And_Keeps_Others()
+    {
+        using var workspace = new TestWorkspace();
+        var desktop = workspace.CreateDirectory("desktop");
+        var simplified = workspace.CreateFile(Path.Combine("desktop", "异环.lnk"), "shortcut-1");
+        var prefixed = workspace.CreateFile(Path.Combine("desktop", "异环官方启动器.lnk"), "shortcut-2");
+        var other = workspace.CreateFile(Path.Combine("desktop", "其他软件.lnk"), "shortcut-3");
+
+        var outcomes = DesktopShortcutRenamer.Apply(
+            [new DesktopShortcutRenameDefinition { From = "异环", To = "異環" }],
+            [desktop]);
+
+        outcomes.Should().HaveCount(2).And.OnlyContain(outcome => outcome.Renamed);
+        File.Exists(simplified).Should().BeFalse();
+        File.Exists(prefixed).Should().BeFalse();
+        File.ReadAllText(Path.Combine(desktop, "異環.lnk")).Should().Be("shortcut-1");
+        File.ReadAllText(Path.Combine(desktop, "異環官方启动器.lnk")).Should().Be("shortcut-2");
+        File.ReadAllText(other).Should().Be("shortcut-3");
+    }
+
+    [Fact]
+    public async Task InstallService_Renames_Nte_Desktop_Shortcut_After_Install()
+    {
+        using var workspace = new TestWorkspace();
+        var desktop = workspace.CreateDirectory("desktop");
+        var simplified = workspace.CreateFile(Path.Combine("desktop", "异环.lnk"), "shortcut");
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            desktopDirectories: [desktop]);
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["nte-official"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        File.Exists(simplified).Should().BeFalse();
+        File.Exists(Path.Combine(desktop, "異環.lnk")).Should().BeTrue();
+        result.Steps.Should().ContainSingle().Which.Message.Should().Contain("異環.lnk");
+    }
+
+    [Fact]
+    public async Task InstallService_Uses_Winget_Metadata_And_Routed_Download_For_Winget_Item()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request => request.FileName == "winget"
+            ? new ProcessResult(0, """
+                Found 7-Zip [7zip.7zip]
+                Installer Url: https://example.test/7zip-setup.exe
+                Installer Type: nullsoft
+                Installer SHA256: abc
+                """, string.Empty, TimeSpan.FromSeconds(1))
+            : new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["7zip"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        result.Steps.Should().ContainSingle().Which.Message.Should().Contain("BGP 选路下载");
+        downloader.Requests.Should().ContainSingle(request => request.Id == "7zip"
+            && request.Download!.Url == "https://example.test/7zip-setup.exe");
+        var installerCall = runner.Requests.Last();
+        installerCall.FileName.Should().EndWith("7zip.exe");
+        installerCall.Arguments.Should().Contain("/S");
+    }
+
+    [Fact]
+    public async Task InstallService_ManualDownload_Downloads_And_Launches_Installer()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["huorong"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        downloader.Requests.Should().ContainSingle(request => request.Id == "huorong");
+        result.Steps.Should().ContainSingle().Which.Message.Should().Contain("等待手动完成安装");
+        runner.Requests.Should().ContainSingle(request => request.FileName.EndsWith("huorong.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task InstallService_PowerShellBundle_Runs_Scripts_In_Order()
+    {
+        using var workspace = new TestWorkspace();
+        var desktop = workspace.CreateDirectory("desktop");
+        var inbox = workspace.CreateDirectory("inbox");
+        var enspInstaller = workspace.CreateFile(Path.Combine("inbox", "eNSP Setup.exe"), "installer");
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            inboxDirectory: inbox,
+            desktopDirectories: [desktop]);
+        var request = new SoftwareSelectionRequest(["ensp"], DryRun: false)
+        {
+            UserProvidedFiles = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["ensp"] = enspInstaller
+            }
+        };
+
+        var result = await service.InstallSelectionAsync(request);
+
+        result.Succeeded.Should().BeTrue();
+        var scriptCalls = runner.Requests
+            .Where(call => call.FileName == "powershell.exe" && call.Arguments.Contains("-File"))
+            .Select(call => call.Arguments.ToList()[call.Arguments.ToList().IndexOf("-File") + 1])
+            .ToList();
+        scriptCalls.Should().HaveCount(3);
+        scriptCalls[0].EndsWith("install.ps1", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
+        scriptCalls[1].EndsWith("register_vms.ps1", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
+        scriptCalls[2].EndsWith("diag.ps1", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
+        var diagCall = runner.Requests.Last(call => call.FileName == "powershell.exe" && call.Arguments.Any(arg => arg.EndsWith("diag.ps1", StringComparison.OrdinalIgnoreCase)));
+        diagCall.Arguments.Should().ContainInOrder("-Fix", "all", "-Yes");
+    }
+
     private sealed class FakeProbe : IDownloadRouteProbe
     {
         private readonly Func<DownloadCandidate, DownloadRouteProbeResult> _func;
@@ -472,6 +661,22 @@ public sealed class SoftwareDownloadAndInstallTests
             Requests.Add(item);
             var directory = Path.Combine(_root, "downloads");
             Directory.CreateDirectory(directory);
+            if (string.Equals(item.Install?.Kind, "powershellBundle", StringComparison.OrdinalIgnoreCase))
+            {
+                var zipPath = Path.Combine(directory, item.Id + ".zip");
+                using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                {
+                    foreach (var name in new[] { "install.ps1", "register_vms.ps1", "diag.ps1" })
+                    {
+                        var entry = archive.CreateEntry(name);
+                        using var writer = new StreamWriter(entry.Open());
+                        writer.Write("Write-Output 'ok'");
+                    }
+                }
+
+                return Task.FromResult(new SoftwareDownloadOutcome(item.Id!, zipPath, "fake", "test", false));
+            }
+
             var path = Path.Combine(directory, item.Id + ".exe");
             File.WriteAllText(path, "fake");
             return Task.FromResult(new SoftwareDownloadOutcome(item.Id!, path, "fake", "test", false));
