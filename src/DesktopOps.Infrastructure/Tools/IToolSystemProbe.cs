@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace DesktopOps.Infrastructure.Tools;
 
@@ -144,7 +145,12 @@ public sealed class WindowsToolSystemProbe : IToolSystemProbe
         return false;
     }
 
+    private static readonly Guid WinTrustAction = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+
     private static bool IsFileTrusted(string path)
+        => VerifyEmbeddedSignature(path) || VerifyCatalogSignature(path);
+
+    private static bool VerifyEmbeddedSignature(string path)
     {
         var fileInfo = new WinTrustFileInfo
         {
@@ -162,11 +168,10 @@ public sealed class WindowsToolSystemProbe : IToolSystemProbe
                 UnionChoice = 1,
                 File = fileInfoPointer,
                 StateAction = 0,
-                ProvFlags = 0x00001000
+                ProvFlags = 0x00000010
             };
-            var action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
-            var result = WinVerifyTrust(new IntPtr(-1), ref action, ref data);
-            return result == 0;
+            var action = WinTrustAction;
+            return WinVerifyTrust(new IntPtr(-1), ref action, ref data) == 0;
         }
         finally
         {
@@ -174,16 +179,177 @@ public sealed class WindowsToolSystemProbe : IToolSystemProbe
         }
     }
 
-    [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true)]
+    private static bool VerifyCatalogSignature(string path)
+    {
+        if (!CryptCATAdminAcquireContext2(out var admin, IntPtr.Zero, null, IntPtr.Zero, 0))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var hashSize = 0;
+            if (!CryptCATAdminCalcHashFromFileHandle2(admin, stream.SafeFileHandle, ref hashSize, IntPtr.Zero, 0)
+                || hashSize <= 0)
+            {
+                return false;
+            }
+
+            var hashPointer = Marshal.AllocHGlobal(hashSize);
+            try
+            {
+                if (!CryptCATAdminCalcHashFromFileHandle2(admin, stream.SafeFileHandle, ref hashSize, hashPointer, 0))
+                {
+                    return false;
+                }
+
+                var previous = IntPtr.Zero;
+                var catalog = CryptCATAdminEnumCatalogFromHash(admin, hashPointer, hashSize, 0, ref previous);
+                if (catalog == IntPtr.Zero)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    var catalogInfo = new CatalogInfo
+                    {
+                        StructSize = Marshal.SizeOf<CatalogInfo>(),
+                        CatalogFile = string.Empty
+                    };
+                    if (!CryptCATCatalogInfoFromContext(catalog, ref catalogInfo, 0))
+                    {
+                        return false;
+                    }
+
+                    var trustCatalogInfo = new WinTrustCatalogInfo
+                    {
+                        StructSize = Marshal.SizeOf<WinTrustCatalogInfo>(),
+                        CatalogFilePath = catalogInfo.CatalogFile,
+                        MemberFilePath = path,
+                        CalculatedFileHash = hashPointer,
+                        CalculatedFileHashSize = hashSize,
+                        CatAdmin = admin
+                    };
+                    var catalogInfoPointer = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustCatalogInfo>());
+                    try
+                    {
+                        Marshal.StructureToPtr(trustCatalogInfo, catalogInfoPointer, false);
+                        var data = new WinTrustData
+                        {
+                            StructSize = Marshal.SizeOf<WinTrustData>(),
+                            UiChoice = 2,
+                            UnionChoice = 2,
+                            File = catalogInfoPointer,
+                            StateAction = 1,
+                            ProvFlags = 0x00000010
+                        };
+                        var action = WinTrustAction;
+                        var result = WinVerifyTrust(new IntPtr(-1), ref action, ref data);
+                        data.StateAction = 2;
+                        _ = WinVerifyTrust(new IntPtr(-1), ref action, ref data);
+                        return result == 0;
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(catalogInfoPointer);
+                    }
+                }
+                finally
+                {
+                    CryptCATAdminReleaseCatalogContext(admin, catalog, 0);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(hashPointer);
+            }
+        }
+        finally
+        {
+            CryptCATAdminReleaseContext(admin, 0);
+        }
+    }
+
+    [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true, SetLastError = true)]
     private static extern int WinVerifyTrust(IntPtr hwnd, ref Guid pgActionID, ref WinTrustData pWVTData);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminAcquireContext2(
+        out IntPtr phCatAdmin,
+        IntPtr pgSubsystem,
+        [MarshalAs(UnmanagedType.LPWStr)] string? pwszHashAlgorithm,
+        IntPtr pStrongHashPolicy,
+        int dwFlags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminCalcHashFromFileHandle2(
+        IntPtr hCatAdmin,
+        SafeFileHandle hFile,
+        ref int pcbHash,
+        IntPtr pbHash,
+        int dwFlags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr CryptCATAdminEnumCatalogFromHash(
+        IntPtr hCatAdmin,
+        IntPtr pbHash,
+        int cbHash,
+        int dwFlags,
+        ref IntPtr phPrevCatInfo);
+
+    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATCatalogInfoFromContext(
+        IntPtr hCatInfo,
+        ref CatalogInfo psCatInfo,
+        int dwFlags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminReleaseCatalogContext(IntPtr hCatAdmin, IntPtr hCatInfo, int dwFlags);
+
+    [DllImport("wintrust.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CryptCATAdminReleaseContext(IntPtr hCatAdmin, int dwFlags);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct WinTrustFileInfo
     {
         public int StructSize;
+        [MarshalAs(UnmanagedType.LPWStr)]
         public string FilePath;
         public IntPtr File;
         public IntPtr KnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustCatalogInfo
+    {
+        public int StructSize;
+        public int CatalogVersion;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string CatalogFilePath;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? MemberTag;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string MemberFilePath;
+        public IntPtr MemberFile;
+        public IntPtr CalculatedFileHash;
+        public int CalculatedFileHashSize;
+        public IntPtr CatalogContext;
+        public IntPtr CatAdmin;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct CatalogInfo
+    {
+        public int StructSize;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string CatalogFile;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -198,6 +364,7 @@ public sealed class WindowsToolSystemProbe : IToolSystemProbe
         public IntPtr File;
         public int StateAction;
         public IntPtr StateData;
+        [MarshalAs(UnmanagedType.LPWStr)]
         public string? UrlReference;
         public int ProvFlags;
         public int UiContext;

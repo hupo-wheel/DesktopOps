@@ -278,3 +278,21 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 - 完整条款见 [LICENSE](LICENSE)。
 
 祝你重装顺利，漂泊者，愿你的终端常亮、没有无音区。有问题欢迎来提 Issue。
+
+## 附章：沿途同行的灯火（引用的项目）
+
+这趟潮汐任务能走完，并非漂泊者一人之力。以下项目与工具在文中被提及，或作为能力来源，在此记下名字与来处；它们各自归原作者与贡献者所有，许可与授权以各自仓库或官网为准。
+
+| 项目 | 文中何处相遇 | 来处与说明 |
+|---|---|---|
+| FirPE | 第二、六、十章：PE 引导与 hook 环境 | [FirPE-Team](https://github.com/FirPE-Team) · <https://firpe.cn/>；本工具与其无官方关联，不分发其组件 |
+| Dism++ | 第二、七章：优化目录导入与空间回收清理项 | [Chuyu-Team/Dism-Multi-language](https://github.com/Chuyu-Team/Dism-Multi-language) |
+| Windows11轻松设置 | 第七章：系统优化清单中的设置项移植（`manifests/optimize/win11-easy-catalog.yaml`，参考 V1.14） | 作者快乐无极（远景论坛 `coolcool2013`）；闭源免费工具，未查到公开源码仓库或开源许可证，授权以原作者发布为准；本项目仅移植设置项，不内置或分发原程序 |
+| 小鱼儿yr系统封装优化设置辅助工具 | 第七章：系统清理清单来源 | 第三方系统优化工具，具体授权以原作者发布为准 |
+| No!! MeiryoUI | 第七章及“小工具二创说明”：字体修改模块的二创来源 | [Tatsu-syo/noMeiryoUI](https://github.com/Tatsu-syo/noMeiryoUI)；MIT，参考版本 TAG-3.5.2.1 |
+| MacType | 第七章：字体渲染工具，按清单下载官方发布包 | [snowie2000/mactype](https://github.com/snowie2000/mactype)；GPL-3.0，不随本项目分发 |
+| UltraUXThemePatcher | 第七章：主题解锁工具，从作者官网下载固定版本 4.6.1 | 不随本项目分发，授权与风险以作者官网为准 |
+| OldNewExplorer | 第七章：资源管理器增强工具，仅跳转官方下载页 | 不随本项目分发，授权以原作者发布为准 |
+| 致美化 | 第七章：成品美化主题下载入口 | <https://zhutix.com> |
+
+也谢谢 Windows App SDK、WinUI 3、.NET、CommunityToolkit.Mvvm、YamlDotNet、xUnit、FluentAssertions、Moq 等官方与开源组件，以及每一位把坑填平、把文档写亮的同行者。

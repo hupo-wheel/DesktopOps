@@ -14,7 +14,7 @@ public sealed class SystemFontApi : ISystemFontApi
     private const uint SpiGetIconTitleLogFont = 0x001F;
     private const uint SpiSetIconTitleLogFont = 0x0022;
     private const uint SpiGetNonClientMetrics = 0x0029;
-    private const uint SpiSetNonClientMetrics = 0x002B;
+    private const uint SpiSetNonClientMetrics = 0x002A;
     private const uint SpifUpdateIniFile = 0x01;
     private const uint SpifSendChange = 0x02;
     private const int DefaultCharset = 1;
