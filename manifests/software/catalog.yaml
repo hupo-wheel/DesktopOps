@@ -56,6 +56,8 @@ items:
     order: 100
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2005 Redistributable(\s*\(x86\))?$']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2005.x86
@@ -75,6 +77,8 @@ items:
     order: 110
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2005 Redistributable\s*\(x64\)$']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2005.x64
@@ -94,6 +98,8 @@ items:
     order: 120
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2008 Redistributable\b.*(?:-\s*x86\b|\(x86\))']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2008.x86
@@ -113,6 +119,8 @@ items:
     order: 130
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2008 Redistributable\b.*(?:-\s*x64\b|\(x64\))']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2008.x64
@@ -132,6 +140,8 @@ items:
     order: 140
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2010\s+(?:x86\s+Redistributable|Redistributable\s*\(x86\))']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2010.x86
@@ -151,6 +161,8 @@ items:
     order: 150
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2010\s+(?:x64\s+Redistributable|Redistributable\s*\(x64\))']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2010.x64
@@ -170,6 +182,8 @@ items:
     order: 160
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2012 Redistributable\s*\(x86\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2012.x86
@@ -189,6 +203,8 @@ items:
     order: 170
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2012 Redistributable\s*\(x64\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2012.x64
@@ -208,6 +224,8 @@ items:
     order: 180
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2013 Redistributable\s*\(x86\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2013.x86
@@ -227,6 +245,8 @@ items:
     order: 190
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ 2013 Redistributable\s*\(x64\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2013.x64
@@ -246,6 +266,8 @@ items:
     order: 200
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ (?:2015(?:-(?:2019|2022))?|v14) Redistributable\s*\(x86\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2015+.x86
@@ -265,6 +287,8 @@ items:
     order: 210
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft Visual C\+\+ (?:2015(?:-(?:2019|2022))?|v14) Redistributable\s*\(x64\)']
     download:
       type: winget
       packageId: Microsoft.VCRedist.2015+.x64
@@ -284,6 +308,8 @@ items:
     order: 220
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft DirectX\b', '^DirectX End-User Runtime']
     download:
       type: winget
       packageId: Microsoft.DirectX
@@ -303,6 +329,8 @@ items:
     order: 230
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Microsoft XNA Framework Redistributable 4\.0\b']
     download:
       type: winget
       packageId: Microsoft.XNARedist
@@ -322,6 +350,8 @@ items:
     order: 240
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^OpenAL$']
     download:
       type: winget
       packageId: CreativeTechnology.OpenAL
@@ -341,6 +371,8 @@ items:
     order: 250
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^NVIDIA PhysX\b']
     download:
       type: winget
       packageId: Nvidia.PhysX
@@ -360,6 +392,8 @@ items:
     order: 260
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^(?:Microsoft Windows Desktop Runtime|\.NET Desktop Runtime)\s*-?\s*8\.0\b']
     download:
       type: winget
       packageId: Microsoft.DotNet.DesktopRuntime.8
@@ -379,6 +413,8 @@ items:
     order: 270
     defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^(?:Microsoft Windows Desktop Runtime|\.NET Desktop Runtime)\s*-?\s*10\.0\b']
     download:
       type: winget
       packageId: Microsoft.DotNet.DesktopRuntime.10
@@ -399,7 +435,7 @@ items:
     defaultSelected: true
     requiresAdmin: true
     detect:
-      displayNamePatterns: ['Windows App Runtime', 'WindowsAppRuntime']
+      displayNamePatterns: ['Windows App Runtime', '^Microsoft\.WindowsAppRuntime']
     download:
       type: githubRelease
       repo: microsoft/WindowsAppSDK

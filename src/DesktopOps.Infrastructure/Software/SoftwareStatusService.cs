@@ -23,7 +23,8 @@ public sealed record InstalledSoftwareEntry(
     string? Publisher,
     string? UninstallString,
     string? PackageFullName,
-    string Source);
+    string Source,
+    bool IsSystemComponent = false);
 
 /// <summary>读取本机已安装软件条目。</summary>
 public interface IInstalledSoftwareSource
@@ -84,9 +85,16 @@ public sealed class WindowsInstalledSoftwareSource : IInstalledSoftwareSource
                         continue;
                     }
 
-                    if (Convert.ToInt32(sub.GetValue("SystemComponent") ?? 0, CultureInfo.InvariantCulture) == 1)
+                    var isSystemComponent = false;
+                    if (sub.GetValue("SystemComponent") is { } systemComponentValue)
                     {
-                        continue;
+                        try
+                        {
+                            isSystemComponent = Convert.ToInt32(systemComponentValue, CultureInfo.InvariantCulture) == 1;
+                        }
+                        catch (Exception exception) when (exception is FormatException or InvalidCastException)
+                        {
+                        }
                     }
 
                     var displayName = (sub.GetValue("DisplayName") as string)?.Trim();
@@ -107,7 +115,8 @@ public sealed class WindowsInstalledSoftwareSource : IInstalledSoftwareSource
                         (sub.GetValue("Publisher") as string)?.Trim(),
                         string.IsNullOrWhiteSpace(uninstall) ? null : uninstall,
                         null,
-                        "registry"));
+                        "registry",
+                        isSystemComponent));
                 }
                 catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or FormatException or InvalidCastException)
                 {
@@ -189,7 +198,8 @@ public static class SoftwareInstallationMatcher
     /// <summary>在已安装条目中查找与清单条目匹配的项。</summary>
     public static InstalledSoftwareEntry? FindMatch(SoftwareCatalogItem item, IReadOnlyList<InstalledSoftwareEntry> entries)
     {
-        InstalledSoftwareEntry? fallback = null;
+        InstalledSoftwareEntry? best = null;
+        var bestRank = -1;
         foreach (var entry in entries)
         {
             if (!IsMatch(item, entry))
@@ -197,15 +207,21 @@ public static class SoftwareInstallationMatcher
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(entry.Version))
+            var hasVersion = !string.IsNullOrWhiteSpace(entry.Version);
+            var rank = (hasVersion ? 2 : 0) + (entry.IsSystemComponent ? 0 : 1);
+            if (rank > bestRank)
             {
-                return entry;
+                best = entry;
+                bestRank = rank;
             }
 
-            fallback ??= entry;
+            if (bestRank == 3)
+            {
+                break;
+            }
         }
 
-        return fallback;
+        return best;
     }
 
     /// <summary>判断单个已安装条目是否匹配清单条目。</summary>
@@ -213,14 +229,28 @@ public static class SoftwareInstallationMatcher
     {
         if (string.Equals(entry.Source, "appx", StringComparison.OrdinalIgnoreCase))
         {
-            return !string.IsNullOrWhiteSpace(item.DetectionAppxName)
-                && string.Equals(entry.DisplayName, item.DetectionAppxName, StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(item.DetectionAppxName)
+                && string.Equals(entry.DisplayName, item.DetectionAppxName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return item.DetectionDisplayNamePatterns.Count > 0
+                && item.DetectionDisplayNamePatterns.Any(pattern => Regex.IsMatch(
+                    entry.DisplayName,
+                    pattern,
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
         }
 
         if (string.Equals(entry.Source, "registry", StringComparison.OrdinalIgnoreCase))
         {
             if (!string.IsNullOrWhiteSpace(item.DetectionAppxName)
                 && item.DetectionDisplayNamePatterns.Count == 0)
+            {
+                return false;
+            }
+
+            if (entry.IsSystemComponent && item.DetectionDisplayNamePatterns.Count == 0)
             {
                 return false;
             }

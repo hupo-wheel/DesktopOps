@@ -51,6 +51,75 @@ public sealed class SoftwareStatusServiceTests
     }
 
     [Fact]
+    public async Task InspectAsync_Detects_Runtimes_Installed_Outside_Winget()
+    {
+        var source = new FakeInstalledSource(
+        [
+            new InstalledSoftwareEntry("Microsoft Visual C++ 2005 Redistributable", "8.0.61001", "Microsoft Corporation", "MsiExec.exe /X{1}", null, "registry"),
+            new InstalledSoftwareEntry("Microsoft Visual C++ 2005 Redistributable (x64)", "8.0.61000", "Microsoft Corporation", "MsiExec.exe /X{2}", null, "registry"),
+            new InstalledSoftwareEntry("Microsoft Visual C++ 2010  x86 Redistributable - 10.0.40219", "10.0.40219", "Microsoft Corporation", "MsiExec.exe /X{3}", null, "registry"),
+            new InstalledSoftwareEntry("Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37029", "14.52.37029.0", "Microsoft Corporation", "MsiExec.exe /X{4}", null, "registry"),
+            new InstalledSoftwareEntry("Microsoft Windows Desktop Runtime - 10.0.16 (x64)", "80.64.63230", "Microsoft Corporation", null, null, "registry", IsSystemComponent: true),
+            new InstalledSoftwareEntry("Microsoft Windows Desktop Runtime 10.0.16 (x64)", "10.0.16.50000", "Microsoft Corporation", "MsiExec.exe /X{5}", null, "registry"),
+            new InstalledSoftwareEntry("Microsoft.WindowsAppRuntime.1.8", "8000.994.2142.0", null, null, "Microsoft.WindowsAppRuntime.1.8_8000.994.2142.0_x64__8wekyb3d8bbwe", "appx"),
+            new InstalledSoftwareEntry("Microsoft XNA Framework Redistributable 4.0 Refresh", "4.0.30901.0", "Microsoft Corporation", "MsiExec.exe /X{6}", null, "registry"),
+            new InstalledSoftwareEntry("OpenAL", null, "Creative Technology", null, null, "registry"),
+            new InstalledSoftwareEntry("NVIDIA PhysX 系统软件 9.23.1019", "9.23.1019", "NVIDIA Corporation", null, null, "registry", IsSystemComponent: false),
+            new InstalledSoftwareEntry("Microsoft DirectX 2010 Redistributable", "9.29.1974", "Microsoft Corporation", null, null, "registry")
+        ]);
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            source,
+            new FakeLatestResolver(_ => null),
+            new FakeProcessRunner());
+
+        var result = await service.InspectAsync();
+
+        result.Succeeded.Should().BeTrue();
+        foreach (var id in new[]
+        {
+            "vcredist-2005-x86",
+            "vcredist-2005-x64",
+            "vcredist-2010-x86",
+            "vcredist-2015-x64",
+            "dotnet-desktop-runtime-10",
+            "windows-app-runtime",
+            "xna-framework",
+            "openal-runtime",
+            "physx-runtime",
+            "directx-runtime"
+        })
+        {
+            result.Packages.Single(package => package.PackageId == id).IsInstalled
+                .Should().BeTrue($"{id} 应被识别为已安装");
+        }
+
+        var dotnet = result.Packages.Single(package => package.PackageId == "dotnet-desktop-runtime-10");
+        dotnet.InstalledVersion.Should().Be("10.0.16.50000");
+        var openal = result.Packages.Single(package => package.PackageId == "openal-runtime");
+        openal.InstalledVersion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InspectAsync_Ignores_SystemComponent_Runtime_Fragments_Without_Explicit_Pattern()
+    {
+        var source = new FakeInstalledSource(
+        [
+            new InstalledSoftwareEntry("Microsoft Visual C++ 2022 X64 Additional Runtime - 14.52.37029", "14.52.37029", "Microsoft Corporation", null, null, "registry", IsSystemComponent: true)
+        ]);
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            source,
+            new FakeLatestResolver(_ => null),
+            new FakeProcessRunner());
+
+        var result = await service.InspectAsync();
+
+        result.Succeeded.Should().BeTrue();
+        result.Packages.Single(package => package.PackageId == "vcredist-2015-x64").IsInstalled.Should().BeFalse();
+    }
+
+    [Fact]
     public void Matcher_Handles_Explicit_Appx_And_Registry_Detection()
     {
         var item = new SoftwareCatalogItem(
