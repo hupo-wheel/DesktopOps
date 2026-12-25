@@ -58,3 +58,15 @@ groups:
           - kind: 'shellNewOrphans'
             hive: 'HKCU'
             rootKey: 'Software\Classes'
+  - id: 'xy-g-thispc'
+    name: '此电脑净化'
+    items:
+      - id: 'xy-thispc-namespace-links'
+        name: '清除此电脑中的第三方快捷方式'
+        description: '清理百度网盘、123 云盘、WPS 云盘等软件注入“此电脑”的命名空间快捷方式（MyComputer\NameSpace 下的非系统 CLSID 子键），只保留系统自带文件夹与 C/D/E/F/G 等磁盘分区；不删除任何文件、不卸载软件。'
+        riskLevel: 'medium'
+        requiresConfirmation: true
+        defaultSelected: true
+        recovery: '仅删除第三方注册的“此电脑”命名空间入口，软件本体与文件不受影响；重新运行对应软件可能重新注册，可再次执行本项清理。'
+        operations:
+          - kind: 'thisPcNamespaceLinks'

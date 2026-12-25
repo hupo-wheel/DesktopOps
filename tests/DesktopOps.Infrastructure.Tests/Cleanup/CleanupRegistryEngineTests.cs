@@ -67,6 +67,15 @@ public sealed class CleanupRegistryEngineTests : IDisposable
     }
 
     [Fact]
+    public void ThisPcNamespace_Classification_Keeps_Builtin_And_Flags_ThirdParty()
+    {
+        CleanupRegistryEngine.IsThirdPartyThisPcNamespaceEntry("{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}").Should().BeFalse();
+        CleanupRegistryEngine.IsThirdPartyThisPcNamespaceEntry("{374DE290-123F-4565-9164-39C4925E467B}").Should().BeFalse();
+        CleanupRegistryEngine.IsThirdPartyThisPcNamespaceEntry("DelegateFolders").Should().BeFalse();
+        CleanupRegistryEngine.IsThirdPartyThisPcNamespaceEntry("{11111111-2222-3333-4444-555555555555}").Should().BeTrue();
+    }
+
+    [Fact]
     public void Missing_RootKey_Is_Treated_As_Empty_Success()
     {
         var missing = _rootKey + "\\missing";

@@ -116,7 +116,7 @@ public sealed class CleanupCondition
 /// <summary>单条清理操作。</summary>
 public sealed class CleanupOperation
 {
-    /// <summary>操作类型：folderContents / file / recycleBin / command / shellNewOrphans / restorePointsKeepLatest。</summary>
+    /// <summary>操作类型：folderContents / file / recycleBin / command / shellNewOrphans / restorePointsKeepLatest / thisPcNamespaceLinks。</summary>
     public string? Kind { get; set; }
 
     /// <summary>folderContents / file 的目标路径（支持 %变量%；file 的末段可含通配符）。</summary>

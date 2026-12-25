@@ -343,6 +343,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     break;
                 case "shellNewOrphans":
                 case "restorePointsKeepLatest":
+                case "thisPcNamespaceLinks":
                 case "command":
                     break;
             }
@@ -460,6 +461,28 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     }
 
                     messages.Add(outcome.Message);
+                    break;
+                }
+
+                case "thisPcNamespaceLinks":
+                {
+                    var outcome = CleanupRegistryEngine.DeleteThirdPartyThisPcNamespaceLinks();
+                    if (!outcome.Succeeded)
+                    {
+                        failed = true;
+                        messages.Add("此电脑第三方快捷方式：" + (string.IsNullOrEmpty(outcome.Error) ? "清理失败" : outcome.Error));
+                    }
+                    else if (outcome.DeletedCount == 0)
+                    {
+                        messages.Add("此电脑：未发现第三方注入的快捷方式入口。");
+                    }
+                    else
+                    {
+                        var shown = string.Join("、", outcome.DeletedEntries.Take(5));
+                        var suffix = outcome.DeletedCount > 5 ? $" 等 {outcome.DeletedCount} 项" : string.Empty;
+                        messages.Add($"此电脑：已删除 {outcome.DeletedCount} 个第三方快捷方式入口（{shown}{suffix}）；重新打开此电脑或重启资源管理器后生效");
+                    }
+
                     break;
                 }
 

@@ -153,7 +153,8 @@ metadata:
   - `command`：`fileName` 必须在白名单（`dism`、`wevtutil`、`vssadmin`，固定解析到 System32）、`args[]`、`okExitCodes[]`、`timeoutMinutes`（1..240），经 `IProcessRunner` 执行。
   - `shellNewOrphans`：`hive`（`HKLM` / `HKCU`）、`rootKey`（默认 `Software\Classes`）；仅删除缺少默认 ProgID 且无 `OpenWithProgids` 的扩展名键下的 `ShellNew` 子键。
   - `restorePointsKeepLatest`：通过 `vssadmin list shadows` 计数，用 `/oldest` 逐个删除系统盘较旧还原点，保留最新 1 个。
-- 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留）。
+  - `thisPcNamespaceLinks`：删除 `Explorer\MyComputer\NameSpace`（HKLM 64/32 位与 HKCU）下非系统自带的 GUID 子键，清除百度网盘、123 云盘、WPS 云盘等注入“此电脑”的快捷方式，保留系统文件夹与磁盘。
+- 现有清单：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录/右键新建残留/此电脑净化）。
 
 ### 5.5 `tools/`（小工具目录，kind: `tool.catalog`）
 

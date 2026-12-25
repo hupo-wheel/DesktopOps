@@ -27,7 +27,7 @@ public static partial class CleanupCatalogLoader
 
     private static readonly HashSet<string> OperationKinds = new(StringComparer.Ordinal)
     {
-        "folderContents", "file", "recycleBin", "command", "shellNewOrphans", "restorePointsKeepLatest"
+        "folderContents", "file", "recycleBin", "command", "shellNewOrphans", "restorePointsKeepLatest", "thisPcNamespaceLinks"
     };
 
     private static readonly HashSet<string> Hives = new(StringComparer.Ordinal) { "HKLM", "HKCU" };
@@ -265,6 +265,8 @@ public static partial class CleanupCatalogLoader
                     && !rootKey.Contains("..", StringComparison.Ordinal),
                     file,
                     label + " 的 rootKey 非法。");
+                break;
+            case "thisPcNamespaceLinks":
                 break;
         }
     }
