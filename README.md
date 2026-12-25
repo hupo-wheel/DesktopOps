@@ -1,8 +1,54 @@
+<div align="center">
+
 # DesktopOps Assistant
+
+**Windows 本地重装全流程运维工具**  
+WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
+
+[![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![WinUI 3](https://img.shields.io/badge/WinUI-3-0078D4)](https://learn.microsoft.com/windows/apps/winui/winui3/)
+[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2022H2%2B%20%7C%2011%20x64-0078D4?logo=windows&logoColor=white)](docs/support-matrix.md)
+[![Release](https://img.shields.io/github/v/release/hupo-wheel/DesktopOps?display_name=tag&label=Release&color=success)](https://github.com/hupo-wheel/DesktopOps/releases)
+
+[下载安装版 / 便携版](https://github.com/hupo-wheel/DesktopOps/releases) · [快速上手](docs/quickstart.md) · [命令行参考](docs/cli-reference.md) · [架构说明](docs/architecture.md) · [失败恢复](docs/failure-recovery.md)
+
+</div>
 
 > **定位**：一款底层 WinUI 3 + GNOME 软件设计规范 + MD3 视觉风格的 Windows 本地重装工具。
 
 > **先对个暗号**：这篇文档里凡是出现“管理员”，说的都是 **Windows 系统管理员权限（Administrator）**，**不是终末地的那位管理员**。漂泊者别认错人。
+
+<a id="toc"></a>
+
+## 目录
+
+<details open>
+<summary>展开 / 收起章节目录</summary>
+
+- [序章：回到今州城的漂泊者](#prologue)
+- [第一章：出发前的体检](#ch1)
+- [第二章：这趟潮汐任务要走哪几步](#ch2)
+- [第三章：启程前的行囊](#ch3)
+- [第四章：数据坞里的镜像](#ch4)
+- [第五章：写给未来系统的一封调谐单](#ch5)
+- [第六章：先画一张潮汐地图，再走进 PE](#ch6)
+- [第七章：潮水退去之后的调谐](#ch7)
+  - [小工具二创说明（字体修改模块）](#tools-credit)
+- [第八章：鸣潮守则——默认拒绝，不会乱来](#ch8)
+- [第九章：同行者的笔记（开发者看这里）](#ch9)
+  - [技术栈](#tech-stack)
+  - [仓库结构](#repo-structure)
+  - [文档地图](#doc-map)
+- [第十章：关于 FirPE 与第三方合规（这条请漂泊者认真看！）](#ch10)
+- [尾声：愿你的终端常亮](#epilogue)
+- [附章：沿途同行的灯火（引用的项目）](#credits)
+
+</details>
+
+---
+
+<a id="prologue"></a>
 
 ## 序章：回到今州城的漂泊者
 
@@ -14,7 +60,14 @@
 
 于是，终端里多了一个新的模块——**DesktopOps Assistant**。它会把重装系统这件事拆成一步一步：先检查电脑环境，再准备系统镜像和安装配置，然后重启进入 PE 自动装好系统，最后顺手把常用设置一并配好。就像跟着一条潮汐任务指引走一遍，不用死记命令，也不用到处翻教程。
 
+> [!IMPORTANT]
 > **底线先写在前面**：它只服务**本地这台电脑**（仓库里另有一套面向测试与编排的远程能力，必须显式指定目标才会启用，详见 [docs/architecture.md](docs/architecture.md)），**不是远程控制工具**。所有会改动系统的操作，都会先把计划摆在漂泊者面前、等漂泊者点确认，默认只演练不动手。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch1"></a>
 
 ## 第一章：出发前的体检
 
@@ -36,8 +89,15 @@
 
 体检只是提醒，不是审判——前六项真过不去，后面就别勉强了；网络那条不过，离线装也照样能走。
 
-> **终端记录**
+> [!NOTE]
+> **终端记录**  
 > 体检结果会实时写进日志：`C:\ProgramData\DesktopOps\logs\desktopops-yyyyMMdd.jsonl`。界面「日志」页同步显示（最多保留 2000 条，自动滚动可关）。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch2"></a>
 
 ## 第二章：这趟潮汐任务要走哪几步
 
@@ -53,6 +113,12 @@
 8. **重装后执行与优化目录工具**：软件安装（本机检测、版本对比、单个更新/一键更新、卸载）、系统清理（Dism++ / 小鱼儿yr / DesktopOps 自研 Python 清理项）、小工具（家目录迁移、主题解锁、MacType、OldNewExplorer、字体修改、成品主题），以及优化目录工具的导入/校验/审计。
 
 （有些词看不懂没关系，接着往下看；想了解细节，文末有整套文档的入口。）
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch3"></a>
 
 ## 第三章：启程前的行囊
 
@@ -73,6 +139,12 @@
 
 更细的上手步骤见 [docs/quickstart.md](docs/quickstart.md)，支持范围见 [docs/support-matrix.md](docs/support-matrix.md)。
 
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch4"></a>
+
 ## 第四章：数据坞里的镜像
 
 漂泊者打开“获取镜像”，终端给了四条路：
@@ -89,8 +161,15 @@
 - **去重**：同一个 SHA256 只存一份，存放在 `C:\ProgramData\DesktopOps\cache\images\objects\<sha256>\<文件名>`，再获取就复用缓存。
 - **索引**：镜像向导里只读缓存里的 WIM/ESD 索引，ISO 与 `.swm` 拆分镜像会明确提示暂不支持；命令行 `image inspect --iso <文件>` 则会只读挂载 ISO 探测，结束后一定卸载并复查无残留。
 
-> **终端记录**
+> [!TIP]
+> **终端记录**  
 > 缓存查看与清理：`DesktopOps.Cli image cache list`、`DesktopOps.Cli image cache clean --iso-sha256 <64位哈希>`（或 `--all --yes`）。详见 [docs/cli-reference.md](docs/cli-reference.md)。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch5"></a>
 
 ## 第五章：写给未来系统的一封调谐单
 
@@ -104,8 +183,15 @@
 
 导出的东西在 `C:\ProgramData\DesktopOps\unattend\<yyyyMMdd-HHmmss>\`：`unattend.xml`、`preview.diff.txt`、`generation-report.json`（`secretsRedacted=true`，不含任何密码）、以及超长首登命令自动外置出来的 `scripts\`；导出后目录权限会收紧到仅 Administrators 和 SYSTEM（这两个都是 Windows 系统里的账户，和终末地无关）。
 
-> **终端记录**
+> [!WARNING]
+> **终端记录**  
 > Windows 的应答文件规范本身要求密码以明文节点出现在 `unattend.xml` 中，所以这个文件要收好；预览、差异、报告和日志都会脱敏。离线注册表注入走 `manifests/registry/*.json`，默认只干跑，真实写入前会先备份 hive 到 `<盘根>\DesktopOpsBackup\<时间戳>`。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch6"></a>
 
 ## 第六章：先画一张潮汐地图，再走进 PE
 
@@ -132,8 +218,15 @@
 4. 进入 PE 后，FirPE 的 `pecmd.ini` 钩子会在收尾阶段调用 `DesktopOps.Cli.exe pe-guided --auto`，按计划装系统：分区、应用镜像、`bcdboot` 写引导、应用 `unattend.xml`。三种模式任选：`manual`（PE 里手动敲确认串，最多 3 次）、`auto`（确认串已固化进计划，PE 侧还要 `--auto` 双保险）、`probe`（只演练，零变更不重启）。只有 `auto` 且计划里 `rebootOnSuccess=true` 才会自动重启。
 5. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好。**
 
-> **终端记录**
+> [!TIP]
+> **终端记录**  
 > 主机端准备计划：`DesktopOps.Cli pe-guided prepare --staging <暂存目录> --disk <磁盘号> --windows-partition <分区号> --capacity-gb <容量> --index <索引> --mode manual|auto|probe`。更多参数、v2 计划与授权哈希见 [docs/cli-reference.md](docs/cli-reference.md) 与 [docs/pe-firpe.md](docs/pe-firpe.md)。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch7"></a>
 
 ## 第七章：潮水退去之后的调谐
 
@@ -156,8 +249,11 @@
 - **发行体积治理**：最终发行包控制在 150 MB 以内：仅引用 WinUI 实际需要的 Windows App SDK 组件（排除未使用的 AI/ML/Search/Widgets，去掉 `onnxruntime.dll`、`DirectML.dll` 等），PE 单文件载荷启用压缩；字体只保留界面实际引用的 `JetBrainsMonoNerdFont-Regular/SemiBold/Bold` 与 `ARFangXinShuH7GBK-HV`、`Blueaka`，**界面已用字体全部保留**，不靠阉割功能或破坏 UI 设计压缩体积。
 - **外观**：GNOME 外壳 × Material 3 调色。默认从当前壁纸取色（纯灰等取不到合格颜色时回退到系统强调色，再回退默认蓝 `#00639B`）；「设置」页可切 9 种调色方案、4 档对比度，也能改用系统强调色或自定义种子色。
 
-> **终端记录**
+> [!WARNING]
+> **终端记录**  
 > 所有带 `--allow-mutations` 的命令都要先跑一遍 `--dry-run`；红线步骤（B11/B71/B72/B80/B85/B86/B89）真实执行前要逐条 `--approve`。诊断和恢复见 [docs/failure-recovery.md](docs/failure-recovery.md)。
+
+<a id="tools-credit"></a>
 
 ### 小工具二创说明（字体修改模块）
 
@@ -168,6 +264,12 @@
 - 本项目改动：以 C# + WinUI 3 重新实现（不再分发原 MFC/Win32 可执行文件）；新增执行前一次性原始字体备份（`C:\ProgramData\DesktopOps\tools\font-changer-backup.json`）与“恢复备份”；新增 MacType 冲突检测（检测到 MacType 时禁止执行）；接入小工具清单、dry-run、二次确认与日志。
 - 依据 MIT 许可，上游版权与许可声明随本说明保留；上游的商标、名称仅用于说明来源与致谢。
 
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch8"></a>
+
 ## 第八章：鸣潮守则——默认拒绝，不会乱来
 
 - 所有系统命令（DISM、pnputil、reg、secedit、bcdedit 等）以及内置 Python 运行时都走统一子进程出口 `IProcessRunner`：有日志、有退出码（CLI 约定 `0` 成功、`1` 执行失败、`2` 参数或环境错误），能测试也能追溯；清理脚本内部的 `pnputil`/PowerShell 也通过捕获输出与退出码并汇总为 JSON 结果。
@@ -176,6 +278,12 @@
 - 每个步骤都能重复执行、能重入，并配有回滚说明。断点续跑靠 journal：强杀进程后重跑会自动跳过已完成的步骤，加 `--force` 才清掉重来。
 - 密码、域凭据用 Windows DPAPI（CurrentUser 作用域）加密存在 `C:\ProgramData\DesktopOps\credentials\<名字>.bin`，用 `scripts\vm-credential.ps1 -Name vm` 登记；明文只在本地子进程里解密，不进仓库、不进日志和报告。日志与报告自动脱敏。
 - 主程序启动就要求管理员权限（写死在程序清单里）——再次强调，这是 **Windows 管理员（不是终末地的那位管理员）**。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch9"></a>
 
 ## 第九章：同行者的笔记（开发者看这里）
 
@@ -197,6 +305,8 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 - 引导脚本全部参数、退出码与离线包准备：见 [docs/contributing.md](docs/contributing.md) 和 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
 - 测试报告生成：`powershell -File scripts\test-report.ps1`，报告写到 `docs\testing\`。
 
+<a id="tech-stack"></a>
+
 ### 技术栈
 
 | 项 | 版本 |
@@ -208,6 +318,8 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 | 测试 | xUnit 2.9.3 + FluentAssertions 7.2.0 + Moq 4.18.4 |
 
 界面风格为 **GNOME 骨架 × Material 3（MD3）配色**：外壳、导航分组、设置结构与快捷键按 GNOME 规范组织，按钮、卡片、颜色与调色保留 MD3 视觉层（壁纸取色 + 系统强调色回退，默认蓝 `#00639B`），全部用 WinUI 3 原生资源字典与模板实现；设计裁决、资源体系、动效规范与守卫测试见 [docs/design-system.md](docs/design-system.md)。
+
+<a id="repo-structure"></a>
 
 ### 仓库结构
 
@@ -227,6 +339,8 @@ docs/design-system.md       界面设计系统（GNOME × MD3）
 docs/                       使用与维护文档（见下方文档地图）
 ```
 
+<a id="doc-map"></a>
+
 ### 文档地图
 
 | 文档 | 讲什么 |
@@ -244,6 +358,12 @@ docs/                       使用与维护文档（见下方文档地图）
 | [docs/testing/README.md](docs/testing/README.md) | VM 集成测试分级、证据与报告说明 |
 | [README-ENVIRONMENT.md](README-ENVIRONMENT.md) | 开发环境分阶段说明、离线载荷与 NuGet 配置细节 |
 
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="ch10"></a>
+
 ## 第十章：关于 FirPE 与第三方合规（这条请漂泊者认真看！）
 
 FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://firpe.cn/>）。
@@ -257,7 +377,7 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 3. 用定制好的 WIM 启动进入 PE 后，DesktopOps 才接着按部署计划执行真正的安装步骤。
 4. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好**。FirPE 不是本项目的组件，本工具和 FirPE 项目也没有任何官方关联。
 
-合规四条：
+合规说明：
 
 1. **PE 镜像、Windows 镜像要漂泊者自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
 2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
@@ -266,6 +386,12 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 5. **美化小工具第三方说明**：UltraUXThemePatcher、MacType、OldNewExplorer 均不随本仓库或 Release 分发，仅在用户点击后从官方渠道下载或跳转官方页面；MacType 为 GPL-3.0 项目 `snowie2000/mactype`，仅按清单下载其官方发布包；成品主题由第三方站点致美化提供。字体修改模块基于 `Tatsu-syo/noMeiryoUI`（MIT）二创移植，详见上方“小工具二创说明”。安装或应用第三方主题、字体的风险由使用者自行承担，操作前请创建系统还原点。
 
 **免责声明**：本软件按 MPL 2.0 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="epilogue"></a>
 
 ## 尾声：愿你的终端常亮
 
@@ -281,6 +407,12 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 - 完整条款见 [LICENSE](LICENSE)。
 
 祝你重装顺利，漂泊者，愿你的终端常亮、没有无音区。有问题欢迎来提 Issue。
+
+<p align="right"><a href="#toc">↑ 返回目录</a></p>
+
+---
+
+<a id="credits"></a>
 
 ## 附章：沿途同行的灯火（引用的项目）
 
@@ -299,3 +431,11 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 | 致美化 | 第七章：成品美化主题下载入口 | <https://zhutix.com> |
 
 也谢谢 Windows App SDK、WinUI 3、.NET、CommunityToolkit.Mvvm、YamlDotNet、xUnit、FluentAssertions、Moq 等官方与开源组件，以及每一位把坑填平、把文档写亮的同行者。
+
+---
+
+<div align="center">
+
+[↑ 返回目录](#toc) · [下载最新版本](https://github.com/hupo-wheel/DesktopOps/releases) · [提交 Issue](https://github.com/hupo-wheel/DesktopOps/issues) · [查看源码](https://github.com/hupo-wheel/DesktopOps)
+
+</div>
