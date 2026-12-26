@@ -92,7 +92,7 @@ public sealed class ProcessRunner : IProcessRunner
             throw new InvalidOperationException($"进程未能启动：{(commandLine)}");
         }
 
-        var standardOutputTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var standardOutputTask = ReadStandardOutputAsync(process.StandardOutput, request.StandardOutputReceived);
         var standardErrorTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using var timeoutCts = request.Timeout is { } value ? new CancellationTokenSource(value) : null;
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
@@ -147,6 +147,36 @@ public sealed class ProcessRunner : IProcessRunner
             completedProperties).ConfigureAwait(false);
 
         return result;
+    }
+
+    private static async Task<string> ReadStandardOutputAsync(StreamReader reader, Action<string>? observer)
+    {
+        var builder = new StringBuilder();
+        var buffer = new char[2048];
+        while (true)
+        {
+            var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length)).ConfigureAwait(false);
+            if (read == 0)
+            {
+                return builder.ToString();
+            }
+
+            var chunk = new string(buffer, 0, read);
+            builder.Append(chunk);
+            if (observer is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                observer(chunk);
+            }
+            catch (Exception)
+            {
+                // 进度观察不得影响进程输出捕获或退出码。
+            }
+        }
     }
 
     private static string ClipEcho(string text, int maxChars)

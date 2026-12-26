@@ -176,6 +176,23 @@ public sealed class DeployStageExecutor
             }
         }
 
+        void ReportDetail(string stepId, double percent)
+        {
+            if (options.StepProgress is null)
+            {
+                return;
+            }
+
+            try
+            {
+                options.StepProgress(new StageStepProgress(stepId, percent, "复制镜像"));
+            }
+            catch (Exception)
+            {
+                // 进度显示失败不得中断部署。
+            }
+        }
+
         var expectedToken = DeployConfirmTokens.BuildRToken(
             request.DiskNumber,
             request.WindowsPartitionNumber,
@@ -518,7 +535,11 @@ public sealed class DeployStageExecutor
                 try
                 {
                     BeginStep("D08a.copy-image", "复制镜像到非系统分区（避免格式化删除）");
-                    CopyDirectoryRecursive(mediaRoot, tempImageDir);
+                    await CopyDirectoryWithProgressAsync(
+                        mediaRoot,
+                        tempImageDir,
+                        percent => ReportDetail("D08a.copy-image", percent),
+                        cancellationToken).ConfigureAwait(false);
                     copyStep = copyStep with { Outcome = StageStepOutcome.Executed, Message = "介质已递归复制到非系统分区：" + tempImagePath };
                     
                     // 更新介质路径为非系统分区中的路径
@@ -779,17 +800,51 @@ public sealed class DeployStageExecutor
         return WimOsVersionReader.TryRead(ApplyImageExecutor.CombineMedia(mediaRoot, relative));
     }
 
-    private static void CopyDirectoryRecursive(string source, string destination)
+    private static async Task CopyDirectoryWithProgressAsync(
+        string source,
+        string destination,
+        Action<double>? reportPercent,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(destination);
-        foreach (var file in Directory.GetFiles(source))
+        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
         {
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
         }
 
-        foreach (var dir in Directory.GetDirectories(source))
+        var files = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .Select(path => (Path: path, Size: new FileInfo(path).Length))
+            .ToList();
+        var totalBytes = files.Sum(item => item.Size);
+        long copiedBytes = 0;
+        var lastPercent = -1;
+
+        foreach (var (path, _) in files)
         {
-            CopyDirectoryRecursive(dir, Path.Combine(destination, Path.GetFileName(dir)));
+            var target = Path.Combine(destination, Path.GetRelativePath(source, path));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            await using var input = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+            await using var output = new FileStream(
+                target, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                copiedBytes += read;
+                var percent = totalBytes <= 0 ? 100 : copiedBytes * 100.0 / totalBytes;
+                if (reportPercent is not null && (percent >= lastPercent + 1 || copiedBytes == totalBytes))
+                {
+                    lastPercent = (int)percent;
+                    reportPercent(Math.Min(100, percent));
+                }
+            }
+        }
+
+        if (totalBytes == 0)
+        {
+            reportPercent?.Invoke(100);
         }
     }
 

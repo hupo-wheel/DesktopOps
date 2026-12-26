@@ -324,6 +324,7 @@ public sealed class PeGuidedOrchestrator
             DryRun = dryRun,
             AllowMutatingOperations = !dryRun,
             StepStarted = presenter is null ? null : presenter.StepStarted,
+            StepProgress = presenter is null ? null : presenter.StepDetail,
             StepCompleted = stepProgress
         };
 

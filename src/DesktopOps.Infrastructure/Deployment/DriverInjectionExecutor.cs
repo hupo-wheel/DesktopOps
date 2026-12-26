@@ -214,14 +214,20 @@ public static class DriverInjectionExecutor
         }
 
         var executed = 0;
-        foreach (var item in items)
+        for (var index = 0; index < items.Count; index++)
         {
+            var item = items[index];
             var result = await runner.RunAsync(
                 new ProcessRequest
                 {
                     FileName = "dism.exe",
                     Arguments = buildArguments(item),
-                    Timeout = TimeSpan.FromMinutes(30)
+                    Timeout = TimeSpan.FromMinutes(30),
+                    StandardOutputReceived = ApplyImageExecutor.CreateDismObserver(
+                        options,
+                        stepId,
+                        index * 100.0 / items.Count,
+                        100.0 / items.Count)
                 },
                 cancellationToken).ConfigureAwait(false);
             if (!result.Succeeded)

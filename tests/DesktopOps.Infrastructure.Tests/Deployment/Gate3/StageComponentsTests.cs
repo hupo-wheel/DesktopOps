@@ -30,6 +30,43 @@ public sealed class StageComponentsTests
     }
 
     [Fact]
+    public void DismProgressParser_Extracts_Monotonic_Percentages_Across_Chunks()
+    {
+        var parser = new DismProgressParser();
+
+        parser.Feed("Applying image\r[==== 10.0% ====").Should().Equal(10.0);
+        parser.Feed("====]").Should().BeEmpty();
+        parser.Feed("[= 10.6% =][= 12.4% =][= 11.0% =][=== 100.0% ===]")
+            .Should().Equal(12.4, 100.0);
+    }
+
+    [Fact]
+    public async Task ApplyImage_Streams_Dism_Percentages_To_StepProgress()
+    {
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                request.StandardOutputReceived?.Invoke("[==== 25.0% ====]");
+                request.StandardOutputReceived?.Invoke("[==== 56.5% ====][==== 100.0% ====]");
+                return new ProcessResult(0, "done", string.Empty, TimeSpan.Zero);
+            });
+        var observed = new List<double>();
+        var options = new StageExecutionOptions
+        {
+            AllowMutatingOperations = true,
+            DryRun = false,
+            StepProgress = progress => observed.Add(progress.Percent)
+        };
+
+        var step = await ApplyImageExecutor.RunAsync(
+            runner.Object, new ApplyImageRequest(@"D:", 2, @"W:\"), options);
+
+        step.Outcome.Should().Be(StageStepOutcome.Executed);
+        observed.Should().Equal(25.0, 56.5, 100.0);
+    }
+
+    [Fact]
     public async Task ApplyImage_DryRun_Renders_Without_Process()
     {
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);

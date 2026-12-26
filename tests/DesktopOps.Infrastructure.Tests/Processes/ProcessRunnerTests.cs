@@ -80,6 +80,25 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task Streams_Standard_Output_To_Observer_And_Still_Captures_Result()
+    {
+        var runner = new ProcessRunner();
+        var received = new List<string>();
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "echo first & echo second"],
+            Timeout = TimeSpan.FromSeconds(10),
+            StandardOutputReceived = received.Add
+        };
+
+        var result = await runner.RunAsync(request);
+
+        result.StandardOutput.Should().Contain("first").And.Contain("second");
+        string.Concat(received).Should().Contain("first").And.Contain("second");
+    }
+
+    [Fact]
     public void CommandLine_Preview_Quotes_Arguments_With_Spaces()
     {
         var request = new ProcessRequest

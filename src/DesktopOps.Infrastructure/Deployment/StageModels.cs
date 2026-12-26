@@ -27,6 +27,9 @@ public sealed record StageExecutionOptions
     /// <summary>步骤开始回调（可选；在耗时动作前触发，界面异常不得影响部署）。</summary>
     public Action<string, string>? StepStarted { get; init; }
 
+    /// <summary>步骤内细粒度进度回调（可选，如 DISM 应用映像百分比）。</summary>
+    public Action<StageStepProgress>? StepProgress { get; init; }
+
     /// <summary>步骤完成回调（可选；PE 侧用于进度心跳与可见控制台输出，不参与计划与校验）。</summary>
     public Action<StageStepResult>? StepCompleted { get; init; }
 
@@ -45,6 +48,12 @@ public sealed record StageExecutionOptions
         }
     }
 }
+
+/// <summary>步骤内细粒度进度（0-100）。</summary>
+/// <param name="StepId">步骤编号。</param>
+/// <param name="Percent">当前步骤完成百分比。</param>
+/// <param name="Message">进度明细（可选）。</param>
+public sealed record StageStepProgress(string StepId, double Percent, string? Message = null);
 
 /// <summary>执行链单步状态。</summary>
 public enum StageStepOutcome
@@ -157,7 +166,8 @@ internal static class StageRunner
         IReadOnlyList<string> arguments,
         TimeSpan? timeout,
         string? detail,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string>? standardOutputReceived = null)
     {
         var commandLine = CommandLine(fileName, arguments);
         if (options.DryRun)
@@ -166,7 +176,13 @@ internal static class StageRunner
         }
 
         var result = await runner.RunAsync(
-            new ProcessRequest { FileName = fileName, Arguments = arguments, Timeout = timeout },
+            new ProcessRequest
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                Timeout = timeout,
+                StandardOutputReceived = standardOutputReceived
+            },
             cancellationToken).ConfigureAwait(false);
         return new StageStepResult(
             stepId,

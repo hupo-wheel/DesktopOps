@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Processes;
 
@@ -68,7 +70,8 @@ public static class ApplyImageExecutor
         ApplyImageRequest request,
         StageExecutionOptions options,
         CancellationToken cancellationToken = default)
-        => StageRunner.RunAsync(
+    {
+        return StageRunner.RunAsync(
             runner,
             options,
             StepId,
@@ -77,5 +80,91 @@ public static class ApplyImageExecutor
             BuildArguments(request),
             TimeSpan.FromMinutes(120),
             null,
-            cancellationToken);
+            cancellationToken,
+            CreateDismObserver(options, StepId));
+    }
+
+    /// <summary>构造 DISM 标准输出进度观察器；可将单项 DISM 百分比映射到多项步骤的区间。</summary>
+    internal static Action<string> CreateDismObserver(
+        StageExecutionOptions options,
+        string stepId,
+        double rangeStart = 0,
+        double rangeSpan = 100)
+    {
+        var parser = new DismProgressParser();
+        return chunk =>
+        {
+            var reporter = options.StepProgress;
+            if (reporter is null)
+            {
+                return;
+            }
+
+            foreach (var percent in parser.Feed(chunk))
+            {
+                var mapped = rangeStart + rangeSpan * percent / 100;
+                try
+                {
+                    reporter(new StageStepProgress(stepId, mapped, "DISM"));
+                }
+                catch (Exception)
+                {
+                    return;
+                }
+            }
+        };
+    }
+}
+
+/// <summary>从 DISM 标准输出增量提取 0-100 百分比（跨文本块、单调递增）。</summary>
+internal sealed class DismProgressParser
+{
+    private static readonly Regex PercentPattern = new(
+        @"(?<!\d)(?<value>\d{1,3}(?:[.,]\d{1,2})?)\s*%",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private readonly StringBuilder _buffer = new();
+    private double _lastEmitted = -1;
+
+    public IReadOnlyList<double> Feed(string chunk)
+    {
+        var values = new List<double>();
+        if (string.IsNullOrEmpty(chunk))
+        {
+            return values;
+        }
+
+        _buffer.Append(chunk);
+        if (_buffer.Length > 8192)
+        {
+            _buffer.Remove(0, _buffer.Length - 2048);
+        }
+
+        foreach (Match match in PercentPattern.Matches(_buffer.ToString()))
+        {
+            var text = match.Groups["value"].Value.Replace(',', '.');
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent)
+                || double.IsNaN(percent)
+                || percent < 0
+                || percent > 100)
+            {
+                continue;
+            }
+
+            if (_lastEmitted >= 0 && percent <= _lastEmitted + 0.0001)
+            {
+                continue;
+            }
+
+            if (_lastEmitted >= 0 && percent < 100 && percent - _lastEmitted < 1)
+            {
+                continue;
+            }
+
+            _lastEmitted = percent;
+            values.Add(percent);
+        }
+
+        return values;
+    }
 }

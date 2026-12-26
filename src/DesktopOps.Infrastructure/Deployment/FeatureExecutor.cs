@@ -105,6 +105,7 @@ public static class FeatureExecutor
             BuildArguments(request),
             TimeSpan.FromMinutes(30),
             null,
-            cancellationToken);
+            cancellationToken,
+            ApplyImageExecutor.CreateDismObserver(options, StepId));
     }
 }
