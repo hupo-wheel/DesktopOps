@@ -1,6 +1,3 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Text;
 using DesktopOps.Infrastructure.Deployment;
 
 namespace DesktopOps.Infrastructure.Pe.Guided;
@@ -17,221 +14,102 @@ public interface IPeGuidedProgress
     /// <summary>步骤结束（含跳过/阻断/失败）。</summary>
     void StepCompleted(StageStepResult result);
 
-    /// <summary>整次部署结束；只有成功才把进度补到 100%。</summary>
+    /// <summary>整次部署结束。</summary>
     void Finish(bool succeeded, bool blocked);
 
     /// <summary>终止当前未换行的临时进度行（异常/取消时调用）。</summary>
     void Abort();
 }
 
-/// <summary>部署阶段进度快照。</summary>
-public sealed record DeploymentStageSnapshot(
-    int StageNumber,
-    int StageCount,
-    int CompletedStages,
-    int Percent,
-    string StageKey,
-    bool Succeeded);
-
-/// <summary>按既有部署阶段顺序推进的纯进度模型。</summary>
-public sealed class DeploymentStageProgress
+/// <summary>步骤号到“阶段序号 + 动作词 + 目标”的映射。</summary>
+internal static class PeGuidedStepCatalog
 {
-    private static readonly string[] WorkStages = DeploymentProgressDefaults.Stages
-        .Where(stage => !string.Equals(stage, "done", StringComparison.Ordinal))
-        .ToArray();
+    /// <summary>固定阶段总数（preflight/format/apply-image/drivers/packages/bcdboot/feature/unattend）。</summary>
+    public const int StageCount = 8;
 
-    // 与 DeploymentProgressDefaults.Stages（不含 done）一一对应；应用映像为主要耗时阶段。
-    private static readonly int[] StageWeights = [5, 5, 75, 3, 2, 3, 3, 4];
-
-    private static readonly Dictionary<string, int> StepStages = BuildStepStages();
-
-    private int _currentStage = -1;
-    private int _completedStages;
-    private double _activeStageFraction;
-    private bool _succeeded;
-
-    /// <summary>实际工作阶段数（不含 done）。</summary>
-    public static int StageCount => WorkStages.Length;
-
-    /// <summary>标记步骤开始：推进到所属阶段，并结算此前阶段。</summary>
-    public void Begin(string stepId)
-    {
-        if (!StepStages.TryGetValue(stepId, out var stage))
+    /// <summary>解析步骤显示信息；未知步骤回退到标题。</summary>
+    /// <param name="stepId">步骤号。</param>
+    /// <param name="title">步骤标题（未知步骤的回退文案）。</param>
+    /// <returns>阶段序号（1-8）、动作词、目标名称。</returns>
+    public static (int Stage, string Action, string Target) Resolve(string stepId, string title)
+        => stepId switch
         {
-            return;
-        }
-
-        AdvanceTo(stage);
-        _completedStages = Math.Max(_completedStages, Math.Min(stage, StageCount));
-    }
-
-    /// <summary>步骤内进度：记录当前阶段的完成比例，只会递增。</summary>
-    public void Detail(string stepId, double percent)
-    {
-        if (!StepStages.TryGetValue(stepId, out var stage)
-            || stage != _currentStage
-            || double.IsNaN(percent)
-            || double.IsInfinity(percent))
-        {
-            return;
-        }
-
-        _activeStageFraction = Math.Max(_activeStageFraction, Math.Clamp(percent / 100, 0, 1));
-    }
-
-    /// <summary>标记步骤结束；成功或跳过才把所属阶段计入完成。</summary>
-    public void Complete(string stepId, bool countsAsDone)
-    {
-        if (!StepStages.TryGetValue(stepId, out var stage))
-        {
-            return;
-        }
-
-        AdvanceTo(stage);
-        if (countsAsDone)
-        {
-            var completed = Math.Min(stage + 1, StageCount);
-            if (completed > _completedStages)
-            {
-                _completedStages = completed;
-                _activeStageFraction = 0;
-            }
-        }
-    }
-
-    /// <summary>整次部署成功：补满进度。</summary>
-    public void Succeed()
-    {
-        _succeeded = true;
-        _currentStage = StageCount - 1;
-        _completedStages = StageCount;
-    }
-
-    /// <summary>取当前只读快照。</summary>
-    public DeploymentStageSnapshot Snapshot()
-    {
-        var stage = Math.Clamp(_currentStage, 0, StageCount - 1);
-        var completed = Math.Clamp(_completedStages, 0, StageCount);
-        var percent = _succeeded ? 100 : ComputePercent(stage, completed);
-        return new DeploymentStageSnapshot(
-            _succeeded ? StageCount : stage + 1,
-            StageCount,
-            completed,
-            percent,
-            WorkStages[stage],
-            _succeeded);
-    }
-
-    private int ComputePercent(int currentStage, int completedStages)
-    {
-        double percent = 0;
-        for (var index = 0; index < completedStages && index < StageWeights.Length; index++)
-        {
-            percent += StageWeights[index];
-        }
-
-        if (currentStage >= completedStages && currentStage < StageWeights.Length)
-        {
-            percent += StageWeights[currentStage] * _activeStageFraction;
-        }
-
-        return Math.Min(99, (int)Math.Round(percent, MidpointRounding.AwayFromZero));
-    }
-
-    private void AdvanceTo(int stage)
-    {
-        if (stage > _currentStage)
-        {
-            _currentStage = stage;
-            _activeStageFraction = 0;
-        }
-    }
-
-    private static Dictionary<string, int> BuildStepStages()
-    {
-        if (StageWeights.Length != WorkStages.Length || StageWeights.Sum() != 100)
-        {
-            throw new InvalidOperationException("部署阶段权重数量或总和错误。");
-        }
-
-        var stepToStageKey = new (string StepId, string StageKey)[]
-        {
-            ("G01.preflight-pe", "preflight"),
-            ("G02.preflight-elevation", "preflight"),
-            ("G03.preflight-tokens", "preflight"),
-            ("G04.preflight-media", "preflight"),
-            ("D00.firmware", "preflight"),
-            ("D01.wpeinit", "preflight"),
-            ("D02.share", "preflight"),
-            ("D03.assign-letters", "preflight"),
-            ("D04.env-check", "preflight"),
-            ("D05.elevation-check", "preflight"),
-            ("D06.confirm-tokens", "preflight"),
-            ("D07.verify-layout", "preflight"),
-            ("D08a.copy-image", "format"),
-            ("D08.format", "format"),
-            ("D09.apply-image", "apply-image"),
-            ("D09b.drivers", "drivers"),
-            ("D09c.packages", "packages"),
-            ("D09e.clear-esp-bcd", "bcdboot"),
-            ("D10.bcdboot", "bcdboot"),
-            ("D11.feature", "feature"),
-            ("D12.unattend", "unattend")
+            "G01.preflight-pe" => (1, "正在校验", "WinPE 环境"),
+            "G02.preflight-elevation" => (1, "正在校验", "管理员权限"),
+            "G03.preflight-tokens" => (1, "正在校验", "确认串"),
+            "D00.firmware" => (1, "正在探测", "引导固件"),
+            "D01.wpeinit" => (1, "正在初始化", "WinPE 网络"),
+            "D02.share" => (1, "正在挂载", "部署共享"),
+            "G04.preflight-media" => (1, "正在检测", "安装介质"),
+            "D03.assign-letters" => (1, "正在分配", "盘符"),
+            "D04.env-check" => (1, "正在校验", "WinPE 环境"),
+            "D05.elevation-check" => (1, "正在校验", "管理员权限"),
+            "D06.confirm-tokens" => (1, "正在校验", "确认串"),
+            "D07.verify-layout" => (2, "正在复测", "磁盘布局"),
+            "D08a.copy-image" => (2, "正在复制", "install 映像"),
+            "D08.format" => (2, "正在格式化", "Windows 分区"),
+            "D09.apply-image" => (3, "正在应用", "install 映像"),
+            "D09b.drivers" => (4, "正在注入", "离线驱动"),
+            "D09c.packages" => (5, "正在安装", "离线补丁"),
+            "D09e.clear-esp-bcd" => (6, "正在清理", "ESP 旧 BCD"),
+            "D10.bcdboot" => (6, "正在写入", "引导"),
+            "D11.feature" => (7, "正在启用", "NetFx3"),
+            "D12.unattend" => (8, "正在配置", "unattend.xml"),
+            _ => (1, "正在执行", string.IsNullOrWhiteSpace(title) ? stepId : title.Trim())
         };
-
-        var result = new Dictionary<string, int>(stepToStageKey.Length, StringComparer.Ordinal);
-        foreach (var (stepId, stageKey) in stepToStageKey)
-        {
-            var index = Array.IndexOf(WorkStages, stageKey);
-            if (index < 0)
-            {
-                throw new InvalidOperationException("进度阶段不存在：" + stageKey);
-            }
-
-            result.Add(stepId, index);
-        }
-
-        return result;
-    }
 }
 
-/// <summary>Pacman 风格的终端进度渲染器。</summary>
+/// <summary>pacman ILoveCandy 风格的 PE 部署进度呈现器（Kitty 配色，200ms 原位刷新）。</summary>
 public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
 {
-    private const int MaxBarWidth = 24;
-    private const int MinBarWidth = 10;
-    private const int FallbackWidth = 79;
+    /// <summary>默认刷新间隔（与 pacman UPDATE_SPEED_MS 一致）。</summary>
+    public static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromMilliseconds(200);
+
+    private const int FallbackWidth = 80;
 
     private readonly Action<string> _write;
     private readonly Func<int>? _getWindowWidth;
     private readonly bool _interactive;
     private readonly TimeSpan _refreshInterval;
-    private readonly DeploymentStageProgress _progress = new();
+    private readonly TimeProvider _time;
+    private readonly TerminalStyler _styler;
     private readonly object _sync = new();
-    private int _lineWidth;
-    private bool _lineOpen;
+
     private string? _runningStepId;
     private string? _runningTitle;
-    private double _stepPercent;
-    private bool _detailMeasured;
-    private Stopwatch? _stepWatch;
+    private int _stage = 1;
+    private string _action = string.Empty;
+    private string _target = string.Empty;
+    private double _percent;
+    private bool _measured;
+    private long _stepStartedTimestamp;
+    private bool _stepFinalized;
     private Timer? _timer;
+    private bool _lineOpen;
+    private int _lineWidth;
+    private int _lastWidth;
 
-    /// <summary>创建渲染器。</summary>
+    /// <summary>创建呈现器。</summary>
     /// <param name="write">原始文本写入（不自动换行）。</param>
-    /// <param name="getWindowWidth">窗口列数读取（可空；失败时按 79 列）。</param>
-    /// <param name="interactive">是否允许用 CR 原地刷新。</param>
-    /// <param name="refreshInterval">实时刷新间隔；零或无限表示禁用定时刷新。</param>
+    /// <param name="getWindowWidth">窗口列数读取（可空；每次重绘前重新读取，失败时按 80 列）。</param>
+    /// <param name="interactive">是否允许用 \r 原地刷新。</param>
+    /// <param name="refreshInterval">定时刷新间隔；零或负数表示禁用定时刷新（测试用）。</param>
+    /// <param name="colorSupport">颜色能力（None 时输出纯文本图案）。</param>
+    /// <param name="timeProvider">时间源（测试注入；缺省系统时钟）。</param>
     public PeGuidedProgressPresenter(
         Action<string> write,
         Func<int>? getWindowWidth = null,
         bool interactive = true,
-        TimeSpan? refreshInterval = null)
+        TimeSpan? refreshInterval = null,
+        TerminalColorSupport colorSupport = TerminalColorSupport.None,
+        TimeProvider? timeProvider = null)
     {
         _write = write ?? throw new ArgumentNullException(nameof(write));
         _getWindowWidth = getWindowWidth;
         _interactive = interactive;
-        _refreshInterval = refreshInterval ?? TimeSpan.FromMilliseconds(500);
+        _refreshInterval = refreshInterval ?? DefaultRefreshInterval;
+        _styler = new TerminalStyler(colorSupport);
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc />
@@ -239,12 +117,17 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            _progress.Begin(stepId);
+            StopTimerLocked();
             _runningStepId = stepId;
             _runningTitle = title;
-            _stepPercent = 0;
-            _detailMeasured = false;
-            _stepWatch = Stopwatch.StartNew();
+            var display = PeGuidedStepCatalog.Resolve(stepId, title);
+            _stage = display.Stage;
+            _action = display.Action;
+            _target = display.Target;
+            _percent = 0;
+            _measured = false;
+            _stepFinalized = false;
+            _stepStartedTimestamp = _time.GetTimestamp();
             if (!_interactive)
             {
                 return;
@@ -252,11 +135,10 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
 
             if (_refreshInterval > TimeSpan.Zero)
             {
-                _timer?.Dispose();
                 _timer = new Timer(_ => RefreshElapsed(), null, _refreshInterval, _refreshInterval);
             }
 
-            UpdateRunningLine();
+            WriteFrameLocked(newline: false);
         }
     }
 
@@ -265,17 +147,33 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            if (!string.Equals(progress.StepId, _runningStepId, StringComparison.Ordinal))
+            if (_stepFinalized
+                || !string.Equals(progress.StepId, _runningStepId, StringComparison.Ordinal))
             {
                 return;
             }
 
-            _detailMeasured = true;
-            _stepPercent = Math.Max(_stepPercent, Math.Clamp(progress.Percent, 0, 100));
-            _progress.Detail(progress.StepId, _stepPercent);
-            if (_interactive)
+            _measured = true;
+            var value = double.IsFinite(progress.Percent)
+                ? Math.Clamp(progress.Percent, 0, 100)
+                : _percent;
+            if (value > _percent)
             {
-                UpdateRunningLine();
+                _percent = value;
+            }
+
+            if (!_interactive)
+            {
+                return;
+            }
+
+            if (_percent >= 100)
+            {
+                FinalizeRunningLocked();
+            }
+            else
+            {
+                WriteFrameLocked(newline: false);
             }
         }
     }
@@ -285,39 +183,79 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            var counts = result.Outcome is StageStepOutcome.Executed or StageStepOutcome.Skipped;
-            _progress.Complete(result.StepId, counts);
-            _stepWatch?.Stop();
-            _stepWatch = null;
-            _timer?.Dispose();
-            _timer = null;
-            _runningStepId = null;
-            _runningTitle = null;
-            _stepPercent = 0;
-            _detailMeasured = false;
-            var outcome = result.Outcome switch
-            {
-                StageStepOutcome.Executed => "完成",
-                StageStepOutcome.Skipped => "跳过",
-                StageStepOutcome.Planned => "计划",
-                StageStepOutcome.NotEvaluated => "待复核",
-                StageStepOutcome.Blocked => "阻断",
-                _ => "失败"
-            };
-            var line = FormatLine(
-                "[" + outcome + "] ",
-                result.Title,
-                "（" + result.StepId + "）",
-                _progress.Snapshot());
+            StopTimerLocked();
+            var isRunning = string.Equals(result.StepId, _runningStepId, StringComparison.Ordinal);
+            var display = PeGuidedStepCatalog.Resolve(result.StepId, result.Title);
 
-            if (_interactive)
+            if (!_interactive)
             {
-                WriteInPlace(line, newline: true);
+                var outcomeText = result.Outcome switch
+                {
+                    StageStepOutcome.Executed => "完成",
+                    StageStepOutcome.Skipped => "跳过",
+                    StageStepOutcome.Planned => "计划",
+                    StageStepOutcome.NotEvaluated => "待复核",
+                    StageStepOutcome.Blocked => "阻断",
+                    _ => "失败"
+                };
+                _write("  [" + outcomeText + "] " + result.Title + "（" + result.StepId + "）" + Environment.NewLine);
+                if (isRunning)
+                {
+                    ClearRunningLocked();
+                }
+
+                return;
             }
-            else
+
+            if (result.Outcome is StageStepOutcome.Blocked or StageStepOutcome.Failed)
             {
-                _write(line + Environment.NewLine);
+                if (isRunning)
+                {
+                    if (!_stepFinalized)
+                    {
+                        // 冻结吃豆人与百分比，换行后输出红色错误摘要，不补到 100%。
+                        WriteFrameLocked(newline: true);
+                    }
+                }
+                else
+                {
+                    _stage = display.Stage;
+                    _action = display.Action;
+                    _target = display.Target;
+                    _percent = 0;
+                    _measured = true;
+                    WriteFrameLocked(newline: true);
+                }
+
+                WriteFailureSummaryLocked(result);
+                if (isRunning)
+                {
+                    ClearRunningLocked();
+                }
+
+                return;
             }
+
+            if (isRunning)
+            {
+                if (!_stepFinalized)
+                {
+                    _percent = 100;
+                    WriteFrameLocked(newline: true);
+                    _stepFinalized = true;
+                }
+
+                ClearRunningLocked();
+                return;
+            }
+
+            // 未触发 StepStarted 的步骤（如幂等跳过）：补一条 100% 完成行，作为该步骤的完成日志。
+            _stage = display.Stage;
+            _action = display.Action;
+            _target = display.Target;
+            _percent = 100;
+            _measured = true;
+            WriteFrameLocked(newline: true);
         }
     }
 
@@ -326,27 +264,31 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            if (succeeded)
-            {
-                _progress.Succeed();
-            }
-
-            _stepWatch?.Stop();
-            _stepWatch = null;
-            _timer?.Dispose();
-            _timer = null;
-            _runningStepId = null;
-            var label = succeeded ? "[完成] " : blocked ? "[阻断] " : "[失败] ";
-            var text = succeeded ? "部署链执行完成" : blocked ? "部署链存在阻断" : "部署链执行失败";
-            var line = FormatLine(label, text, string.Empty, _progress.Snapshot());
+            StopTimerLocked();
             if (_interactive)
             {
-                WriteInPlace(line, newline: true);
+                if (_lineOpen)
+                {
+                    _write(_styler.Reset + Environment.NewLine);
+                    _lineOpen = false;
+                    _lineWidth = 0;
+                }
+
+                var text = succeeded ? "部署链执行完成" : blocked ? "部署链存在阻断" : "部署链执行失败";
+                var color = succeeded ? TerminalColor.BrightGreen : TerminalColor.BrightRed;
+                var line = _styler.Style(":: ", TerminalColor.Cyan, bold: true)
+                    + _styler.Style(text, color, bold: true)
+                    + _styler.Reset;
+                _write(line + Environment.NewLine);
             }
             else
             {
-                _write(line + Environment.NewLine);
+                var label = succeeded ? "[完成] " : blocked ? "[阻断] " : "[失败] ";
+                var text = succeeded ? "部署链执行完成" : blocked ? "部署链存在阻断" : "部署链执行失败";
+                _write(label + text + Environment.NewLine);
             }
+
+            ClearRunningLocked();
         }
     }
 
@@ -355,19 +297,15 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            _stepWatch?.Stop();
-            _stepWatch = null;
-            _timer?.Dispose();
-            _timer = null;
-            _runningStepId = null;
-            if (!_interactive || !_lineOpen)
+            StopTimerLocked();
+            if (_interactive && _lineOpen)
             {
-                return;
+                _write(_styler.Reset + Environment.NewLine);
+                _lineOpen = false;
+                _lineWidth = 0;
             }
 
-            _write(Environment.NewLine);
-            _lineOpen = false;
-            _lineWidth = 0;
+            ClearRunningLocked();
         }
     }
 
@@ -376,55 +314,15 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
     {
         lock (_sync)
         {
-            _timer?.Dispose();
-            _timer = null;
+            StopTimerLocked();
         }
     }
 
     internal void RefreshForTest() => RefreshElapsed();
 
-    private void RefreshElapsed()
+    internal static double EstimatePercent(string stepId, double seconds)
     {
-        lock (_sync)
-        {
-            if (!_interactive || _runningStepId is null)
-            {
-                return;
-            }
-
-            if (!_detailMeasured)
-            {
-                _stepPercent = EstimateStepPercent();
-                _progress.Detail(_runningStepId, _stepPercent);
-            }
-
-            UpdateRunningLine();
-        }
-    }
-
-    private void UpdateRunningLine()
-    {
-        if (_runningStepId is null)
-        {
-            return;
-        }
-
-        var elapsed = _stepWatch?.Elapsed ?? TimeSpan.Zero;
-        var elapsedText = string.Create(
-            CultureInfo.InvariantCulture,
-            $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}");
-        var suffix = _detailMeasured
-            ? string.Create(CultureInfo.InvariantCulture, $"  {_stepPercent:0.0}% | {elapsedText}")
-            : string.Create(CultureInfo.InvariantCulture, $"  实时约 {Math.Round(_stepPercent):0}% | {elapsedText}");
-        WriteInPlace(
-            FormatLine("正在执行：", _runningTitle ?? string.Empty, suffix, _progress.Snapshot()),
-            newline: false);
-    }
-
-    private double EstimateStepPercent()
-    {
-        var seconds = _stepWatch?.Elapsed.TotalSeconds ?? 0;
-        var tau = _runningStepId switch
+        var tau = stepId switch
         {
             "D09.apply-image" => 120,
             "D08.format" => 12,
@@ -435,71 +333,94 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
             "D12.unattend" => 6,
             _ => 10
         };
-        return Math.Min(92, 92 * (1 - Math.Exp(-seconds / tau)));
+        return Math.Min(92, 92 * (1 - Math.Exp(-Math.Max(0, seconds) / tau)));
     }
 
-    private void WriteInPlace(string text, bool newline)
+    private void RefreshElapsed()
     {
-        var width = DisplayWidth(text);
-        var padded = text + new string(' ', Math.Max(0, _lineWidth - width));
-        _write("\r" + padded + (newline ? Environment.NewLine : string.Empty));
+        lock (_sync)
+        {
+            if (!_interactive || _runningStepId is null || _stepFinalized)
+            {
+                return;
+            }
+
+            if (!_measured)
+            {
+                var seconds = _time.GetElapsedTime(_stepStartedTimestamp).TotalSeconds;
+                var estimate = EstimatePercent(_runningStepId, seconds);
+                if (estimate > _percent)
+                {
+                    _percent = Math.Min(99, estimate);
+                }
+
+                WriteFrameLocked(newline: false);
+            }
+            else if (ResolveWidth() != _lastWidth)
+            {
+                // 窗口缩放：保持当前百分比重新排版。
+                WriteFrameLocked(newline: false);
+            }
+        }
+    }
+
+    private void FinalizeRunningLocked()
+    {
+        StopTimerLocked();
+        _percent = 100;
+        WriteFrameLocked(newline: true);
+        _stepFinalized = true;
+    }
+
+    private void WriteFrameLocked(bool newline)
+    {
+        var width = ResolveWidth();
+        _lastWidth = width;
+        var line = PacmanCandyFormatter.Format(
+            new PacmanCandyLineRequest(width, _stage, PeGuidedStepCatalog.StageCount, _action, _target, _percent),
+            _styler);
+        var visibleWidth = TerminalText.DisplayWidth(line);
+        var pad = Math.Max(0, _lineWidth - visibleWidth);
+        var frame = "\r" + line + new string(' ', pad);
+        _write(frame);
         if (newline)
         {
+            _write(_styler.Reset + Environment.NewLine);
             _lineOpen = false;
             _lineWidth = 0;
         }
         else
         {
             _lineOpen = true;
-            _lineWidth = Math.Max(_lineWidth, width);
+            _lineWidth = Math.Max(_lineWidth, visibleWidth);
         }
     }
 
-    private string FormatLine(string label, string body, string suffix, DeploymentStageSnapshot snapshot)
+    private void WriteFailureSummaryLocked(StageStepResult result)
     {
-        var maxWidth = ResolveLineWidth();
-        var prefix = string.Create(
-            CultureInfo.InvariantCulture,
-            $"({snapshot.StageNumber}/{snapshot.StageCount}) ");
-        var percent = snapshot.Percent.ToString(CultureInfo.InvariantCulture).PadLeft(3) + "%";
-        var prefixWidth = DisplayWidth(prefix);
-        var percentWidth = DisplayWidth(percent);
-        var labelWidth = DisplayWidth(label);
-        var suffixWidth = DisplayWidth(suffix);
-        var bodyWidth = DisplayWidth(body);
-
-        var statusWidth = prefixWidth + 3 + percentWidth + 2 + labelWidth + suffixWidth;
-        var barWidth = MaxBarWidth;
-        while (barWidth > MinBarWidth
-            && statusWidth + barWidth + bodyWidth > maxWidth)
-        {
-            barWidth--;
-        }
-
-        while (barWidth > 0
-            && statusWidth + barWidth + 4 > maxWidth)
-        {
-            barWidth--;
-        }
-
-        var fixedWidth = prefixWidth + barWidth + 3 + percentWidth + 2;
-        var bodyCells = Math.Max(0, maxWidth - fixedWidth - labelWidth - suffixWidth);
-        var fittedBody = TruncateToWidth(body, bodyCells);
-        var filled = barWidth == 0 ? 0 : Math.Clamp(snapshot.CompletedStages * barWidth / snapshot.StageCount, 0, barWidth);
-        var bar = "[" + new string('#', filled) + new string('-', barWidth - filled) + "] ";
-        return prefix + bar + percent + "  " + label + fittedBody + suffix;
+        var label = result.Outcome == StageStepOutcome.Blocked ? "[阻断] " : "[失败] ";
+        var body = string.IsNullOrWhiteSpace(result.Message)
+            ? result.Title
+            : result.Title + "：" + result.Message;
+        var line = _styler.Style(label, TerminalColor.BrightRed, bold: true)
+            + _styler.Style(body, TerminalColor.BrightRed)
+            + _styler.Style("（" + result.StepId + "）", TerminalColor.BrightBlack)
+            + _styler.Reset;
+        _write(line + Environment.NewLine);
+        _lineOpen = false;
+        _lineWidth = 0;
     }
 
-    private int ResolveLineWidth()
+    private int ResolveWidth()
     {
         if (_getWindowWidth is not null)
         {
             try
             {
                 var windowWidth = _getWindowWidth();
-                if (windowWidth > 1)
+                if (windowWidth > 0)
                 {
-                    return Math.Max(20, windowWidth - 1);
+                    return windowWidth;
                 }
             }
             catch (IOException)
@@ -513,88 +434,18 @@ public sealed class PeGuidedProgressPresenter : IPeGuidedProgress, IDisposable
         return FallbackWidth;
     }
 
-    private static string TruncateToWidth(string text, int maxWidth)
+    private void StopTimerLocked()
     {
-        if (maxWidth <= 0 || string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
-
-        if (DisplayWidth(text) <= maxWidth)
-        {
-            return text;
-        }
-
-        const string Suffix = "...";
-        var budget = maxWidth - Suffix.Length;
-        if (budget <= 0)
-        {
-            return Suffix[..maxWidth];
-        }
-
-        var builder = new StringBuilder();
-        var used = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            var cells = RuneWidth(rune.Value);
-            if (used + cells > budget)
-            {
-                break;
-            }
-
-            builder.Append(rune.ToString());
-            used += cells;
-        }
-
-        return builder.Append(Suffix).ToString();
+        _timer?.Dispose();
+        _timer = null;
     }
 
-    private static int DisplayWidth(string text)
+    private void ClearRunningLocked()
     {
-        var width = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            width += RuneWidth(rune.Value);
-        }
-
-        return width;
-    }
-
-    private static int RuneWidth(int codePoint)
-    {
-        if (codePoint == 0)
-        {
-            return 0;
-        }
-
-        if (codePoint < 32 || (codePoint >= 0x7F && codePoint < 0xA0))
-        {
-            return 0;
-        }
-
-        if ((codePoint >= 0x0300 && codePoint <= 0x036F)
-            || (codePoint >= 0x1AB0 && codePoint <= 0x1AFF)
-            || (codePoint >= 0x1DC0 && codePoint <= 0x1DFF)
-            || (codePoint >= 0x20D0 && codePoint <= 0x20FF)
-            || (codePoint >= 0xFE20 && codePoint <= 0xFE2F))
-        {
-            return 0;
-        }
-
-        return codePoint >= 0x1100 && (
-            codePoint <= 0x115F
-            || codePoint == 0x2329
-            || codePoint == 0x232A
-            || (codePoint >= 0x2E80 && codePoint <= 0xA4CF && codePoint != 0x303F)
-            || (codePoint >= 0xAC00 && codePoint <= 0xD7A3)
-            || (codePoint >= 0xF900 && codePoint <= 0xFAFF)
-            || (codePoint >= 0xFE10 && codePoint <= 0xFE19)
-            || (codePoint >= 0xFE30 && codePoint <= 0xFE6F)
-            || (codePoint >= 0xFF00 && codePoint <= 0xFF60)
-            || (codePoint >= 0xFFE0 && codePoint <= 0xFFE6)
-            || (codePoint >= 0x1F300 && codePoint <= 0x1FAFF)
-            || (codePoint >= 0x20000 && codePoint <= 0x3FFFD))
-            ? 2
-            : 1;
+        _runningStepId = null;
+        _runningTitle = null;
+        _percent = 0;
+        _measured = false;
+        _stepFinalized = false;
     }
 }

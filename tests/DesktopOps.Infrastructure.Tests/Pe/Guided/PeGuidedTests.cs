@@ -247,9 +247,9 @@ public sealed class PeGuidedOrchestratorTests
                 Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
 
             outcome.Succeeded.Should().BeTrue();
-            lines.Should().Contain(line => line.Contains("(1/8)") && line.Contains("[完成]"));
-            lines.Should().Contain(line => line.Contains("(3/8)") && line.Contains("85%"));
-            lines.Should().Contain(line => line.Contains("100%") && line.Contains("部署链执行完成"));
+            lines.Should().Contain(line => line.Contains("[完成]") && line.Contains("G01.preflight-pe"));
+            lines.Should().Contain(line => line.Contains("[完成]") && line.Contains("D09.apply-image"));
+            lines.Should().Contain(line => line.Contains("部署链执行完成"));
         }
         finally
         {

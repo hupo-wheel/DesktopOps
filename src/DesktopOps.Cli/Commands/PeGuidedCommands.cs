@@ -38,10 +38,21 @@ internal static class PeGuidedCommands
     {
         using var sink = CliRuntime.CreateLogger(out var logger);
         var runner = new ProcessRunner(logger);
-        IPeGuidedProgress? progress = Console.IsOutputRedirected
-            ? null
-            : new PeGuidedProgressPresenter(Console.Out.Write, () => Console.WindowWidth);
+        var interactive = !Console.IsOutputRedirected;
+        var vtEnabled = interactive && TerminalCapabilities.TryEnableVirtualTerminal();
+        var colorSupport = TerminalCapabilities.DetectColorSupport(interactive, vtEnabled);
+        IPeGuidedProgress? progress = interactive
+            ? new PeGuidedProgressPresenter(
+                Console.Out.Write,
+                () => Console.WindowWidth,
+                interactive: true,
+                colorSupport: colorSupport)
+            : null;
         var orchestrator = new PeGuidedOrchestrator(runner, new ProcessEnvironmentProbe(runner), null, logger, progress);
+        var styler = new TerminalStyler(colorSupport);
+        var interaction = new PeGuidedInteraction(
+            Console.ReadLine,
+            line => Console.Out.WriteLine(styler.Highlight(line)));
 
         var request = new PeGuidedRunRequest
         {
@@ -55,7 +66,7 @@ internal static class PeGuidedCommands
             FirstBootEvidenceShareUnc = options.Get("first-boot-evidence-share")
         };
 
-        var outcome = await orchestrator.RunAsync(request, PeGuidedInteraction.ConsoleInteraction)
+        var outcome = await orchestrator.RunAsync(request, interaction)
             .ConfigureAwait(false);
         PrintOutcome(outcome);
         return outcome.ExitCode;
