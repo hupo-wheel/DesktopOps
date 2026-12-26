@@ -310,7 +310,7 @@ dotnet test DesktopOps.sln
 src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.exe
 ```
 
-- 打安装包 / 便携包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需要 7-Zip 和 Inno Setup 6 或 7，产物输出到 `artifacts\dist\`：`DesktopOps-Portable-win-x64.zip` 与 `DesktopOps-Setup-win-x64.exe`）。
+- 打安装包 / 便携包：`powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1`（需要 7-Zip 和 Inno Setup 6 或 7，产物输出到 `artifacts\dist\`：`DesktopOps-Portable-win-x64.zip` 与 `DesktopOps-Setup-win-x64.exe`）。App 以自包含方式发布，纯净系统无需预装 .NET 运行时；发布流程与 Tag 命名见 [docs/contributing.md](docs/contributing.md)。
 - 引导脚本全部参数、退出码与离线包准备：见 [docs/contributing.md](docs/contributing.md) 和 [README-ENVIRONMENT.md](README-ENVIRONMENT.md)。
 - 测试报告生成：`powershell -File scripts\test-report.ps1`，报告写到 `docs\testing\`。
 

@@ -89,6 +89,9 @@ DesktopOps 就像一个分工明确的小队：
 | `software-tools\` | 软件安装 | 便携工具解压目录 |
 | `python\3.15.3\` | App/Cli | 首次使用时从随包 `assets\python\python_embed_3153.zip`（官方 `python-3.15.3-embed-amd64`）解压的内置 Python 运行时（持久目录，不随缓存清理删除；系统清理 Python 清理项与小工具共用） |
 | `settings.json` | App | 界面设置 |
+| `post-deploy.json` | PE 部署 / App | 部署后首登自动安装快照（已勾选的软件 ID）；首登安装流程结束或取消后由 App 自删 |
+| `debloat\`、`optimize\`、`immunity\`、`oem\` | 首登系统任务 | AppX 删除/系统优化等首登结果、脚本与汇总（`*-summary.json`、`first-logon.log`） |
+| `cleanup-report.json` | 首登清理 | `DesktopOpsFirstLogon` 自清理报告（含已移除的 unattend.xml 与 jobId） |
 | `deploy-plans\` | `deploy --plan` | 部署计划 JSON |
 | `deploy\` | 部署 | 配置包 staging（按 planId） |
 | `pe-builds\` | `pe build` | 构建计划与报告 |
@@ -133,6 +136,26 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 | `DesktopOps.Agent` | 骨架：只输出版本与阶段提示，尚未承担 WinPE/首登执行 |
 | `DesktopOps.Plugins` | 占位工程，无实际源码/加载逻辑 |
 | MSIX 打包 | 当前仓库无 MSIX 工程；发布为解包自包含 |
+
+## 6.1 新系统首登与部署后自动安装
+
+```text
+PE 部署末期（D09/D12）
+  ├─ 把自包含 App 复制到新系统 C:\Program Files\DesktopOps\
+  ├─ 写 C:\ProgramData\DesktopOps\post-deploy.json（已选软件 ID 快照）
+  ├─ 写 C:\Windows\Setup\Scripts\DesktopOps\desktopops-postdeploy.xml（UTF-16 一次性登录任务）
+  └─ unattend specialize 执行 schtasks /create /xml 注册任务 DesktopOpsPostDeploy
+        ↓ 新系统首次交互登录（延迟约 12 秒）
+DesktopOps.App.exe --route software --post-deploy
+  ├─ 启动即删除自身任务 DesktopOpsPostDeploy（自删，避免重复触发）
+  ├─ 创建公共桌面 + 公共开始菜单快捷方式「DesktopOps Assistant」
+  ├─ 打开「软件安装」页，读取 post-deploy.json 并弹出确认框
+  └─ 用户确认 → 按快照安装软件 → 删除 post-deploy.json → 记录 software.postdeploy.* 日志
+```
+
+- 任务 XML 必须用 UTF-16（带 BOM）写入，`schtasks /create /xml` 在 Win11 26H1 才会正常解析；相关内容在 `DesktopOps.Infrastructure/Deployment/PostDeployMarker.cs`、`PostDeployPayloadInstaller.cs`、`UnattendGenerator.cs`。
+- 首登系统任务 `DesktopOpsFirstLogon` 在同一阶段执行 AppX 删除、系统优化默认组与自清理，结束后写 `debloat\appx-summary.json`、`optimize\summary.json`、`cleanup-report.json`。
+- App 必须自包含发布（不含运行时依赖），否则纯净系统会因缺少 .NET Desktop Runtime 无法启动，任务与 `post-deploy.json` 也不会被清理。
 
 ## 7. 测试布局
 

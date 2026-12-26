@@ -173,3 +173,18 @@ pe-guided 三种模式：
 - 完整测试报告：`docs/testing/P5-C-test-report.md`
 - 探针 E2E 证据：`artifacts/vm-evidence-p5c-probe/`；全量 E2E 证据：`artifacts/vm-evidence-p5c-full2/`
 - 全量 E2E 脚本：`artifacts/pe-guided-full2-e2e.ps1`（快照 `P5C-pre-full2`，结束后还原并校验环境）
+
+## 10. Win11 26H1 端到端回归清单（PE 进度条 + 首登 + 部署后自动安装）
+
+在一次性可重装虚拟机（Win11 26H1，勿用 26H2 镜像）中验证时，按以下清单逐项核对并保存截图/JSON 证据：
+
+1. **准备**：VM 内构建 PE WIM（`pe build`，载荷包含当前 App 与 `payload\DesktopOps.Cli.exe`）→ 在 VM 内生成自动计划（`pe-guided prepare`，含 AppX 删除、优化默认组、首登脚本、部署后软件快照如 winpcap、install.wim）→ `pe boot register`。
+2. **PE 进度条**：软重启进 WinPE 后钩子拉起 `pe-guided --auto --force`，录屏/截屏核对：
+   - 行格式 `(n/8) [####----] NN% 动作 目标 (步号)`，8 个阶段依次推进，中文无乱码/截断；
+   - 成功结束前不出现 `100%`，成功后输出完成结论并 10 秒重启；
+   - 失败/阻断时进度冻结在当前值且没有 `100%`（可用单测 `PeGuidedProgressTests` 与真实 CLI 守门合验）；
+   - 重定向输出（`> log.txt` 或钩子日志）只有干净整行、无 `\r` 覆盖残影。
+3. **PE 证据回读**：`deploy-result.json`（succeeded/exitCode/blocked）、`hook-result.log`、暂存目录与 `X:\DesktopOps\progress.json` 心跳。
+4. **新系统首登**：核对 `C:\ProgramData\DesktopOps\debloat\appx-summary.json`（via=system-task、remaining=[]、verified=true）、`debloat\optimize-summary.json`、`optimize\summary.json` 与 `optimize\first-logon.log`（all done、0 failed）。
+5. **部署后自动安装**：`schtasks /query /tn DesktopOpsPostDeploy /xml` 可被 Win11 正常解析；首登自动打开 `DesktopOps.App.exe --route software --post-deploy` 并进入「软件安装」页 → 确认框 → 安装结果（成功数/失败数）→ 公共桌面与公共开始菜单快捷方式存在 → 任务与 `post-deploy.json` 均已自删。
+6. **常见坑**：App 必须是自包含发布（否则纯净系统缺 .NET Desktop Runtime 会弹框失败）；首登清理文件多时 OOBE 可能停留 10 分钟以上，耐心等待后再判定失败。

@@ -160,6 +160,39 @@ powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1
 
 依赖：7-Zip、Inno Setup 6 或 7。安装器的安装目录 `{autopf}\DesktopOps`、强制管理员（Windows 系统权限，非终末地）、允许 x64、创建开始菜单图标与可选桌面图标。
 
+注意：
+
+- `DesktopOps.App` 必须以**自包含**方式发布（`DesktopOps.App.csproj` 的 `<SelfContained>true</SelfContained>` + `WindowsAppSDKSelfContained=true`）。纯净 Windows 没有 .NET Desktop Runtime 10，框架依赖包会让部署后首登任务弹出「You must install .NET Desktop Runtime」而无法打开软件安装页。
+- 发布目录同时包含 PE 注入用的单文件 CLI：`payload\DesktopOps.Cli.exe`（目标 `PublishPePayload` 自动发布）；打包 PE WIM 与部署后自动安装都依赖它和 App 载荷，改打包流程时别漏掉。
+- 生成的便携包解压即可运行；安装包会写入开始菜单/桌面快捷方式与卸载项，两者都无需预先安装 .NET 运行时。
+
+### 5.1 发布到 GitHub Release
+
+仓库版本命名沿用时间戳：`yyyyMMddHHmm beta`，Tag 为 `yyyyMMddHHmm-beta`（例如 `202612252347-beta`），Release 以 `main` 分支为基础并上传两个产物：
+
+```powershell
+# 1) 确认 main 已包含要发布的提交（dev 领先时先合并/快进）
+git switch main
+git merge --ff-only dev
+
+# 2) 构建测试 + 打包（版本号取当前时间，示例）
+$v = (Get-Date).ToString('yyyyMMddHHmm')
+powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1 -Version "$v beta"
+# 产物：artifacts\dist\DesktopOps-Portable-win-x64.zip、artifacts\dist\DesktopOps-Setup-win-x64.exe
+
+# 3) 打 Tag 并推送 main、dev 与 Tag
+git tag "$v-beta" main
+git push origin main dev "$v-beta"
+
+# 4) 创建 Release 并上传两个资产（gh CLI 或 GitHub REST API 均可）
+gh release create "$v-beta" `
+  artifacts\dist\DesktopOps-Setup-win-x64.exe `
+  artifacts\dist\DesktopOps-Portable-win-x64.zip `
+  --target main --title "$v beta" --notes "变更说明"
+```
+
+Release 附件只放自己构建的便携包与安装包，**不要**附带 FirPE、Windows 镜像或任何厂商版权软件（见 [pe-firpe.md](pe-firpe.md) 的合规提醒）。
+
 ## 6. 代码与文档约定
 
 - 分层：`App`（UI）/ `Core`（领域与编排）/ `Infrastructure`（系统调用）/ `Plugins` / `Agent` / `Cli`。UI 只用 WinUI 3。

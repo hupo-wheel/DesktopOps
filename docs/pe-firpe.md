@@ -116,6 +116,22 @@ PE 里的 `pe-guided`（无子命令）会：
 | D08a | 格式化前若镜像位于将被格式化的目标分区，先把整个介质目录复制到非目标固定分区（要求剩余空间 > 镜像 + 1 GB） | 否则格式化时把 `install.wim` 一起删了 |
 | D09e | UEFI 下 `bcdboot` 前删除 ESP 旧 `BCD` 及 `.LOG/.LOG1/.LOG2` | 否则旧 BCD 指向已格式化系统，部署后报 `0xc000000f` |
 
+### 7.1 控制台进度条（pacman / ILoveCandy 风格）
+
+交互式控制台（输出未重定向）下，`pe-guided` 会用单行原位刷新展示部署进度，约 200 ms 刷新一次，不设背景、不清屏、不改字体：
+
+```text
+(3/8) [####--------]  25%  正在应用 install 映像 (D09.apply-image)
+```
+
+- **阶段拆分**：固定 8 个阶段——校验/准备（环境、提权、确认串、固件、网络、共享、盘符）、复测与格式化（布局复测、复制/格式化）、应用映像（DISM `Apply-Image`）、驱动注入、离线补丁、引导（清理 ESP 旧 BCD + `bcdboot`）、NetFx3、`unattend.xml`。步骤号到阶段的映射在 `PeGuidedStepCatalog`。
+- **百分比**：DISM 应用映像按其百分比实时推进；其余阶段按步骤完成度估算推进并单调递增。只有整次部署成功（`succeeded=true` 且未阻断）才会输出 `100%` 与完成结论；失败或阻断时进度停留在当前值，绝不显示 `100%`。
+- **颜色**：使用 Kitty 默认 16 色调色板；`TerminalCapabilities.DetectColorSupport` 自动判定 TrueColor / 256 / 16 / 纯文本。可用环境变量覆盖：`NO_COLOR=1` 关闭颜色；`DESKTOPOPS_COLOR=truecolor|24bit|256|16|none` 强制级别；未指定时依次读 `COLORTERM`、`TERM`、`WT_SESSION`，Windows 控制台默认真彩色。
+- **重定向/日志模式**：`Console.IsOutputRedirected` 为真时（管道、`> log.txt`、计划任务）不启用原地刷新与颜色，只逐行输出干净的阶段完成行与最终结论，不含 `\r` 覆盖残影，适合钩子与日志采集。
+- **进度心跳与钩子结果**：真实执行期间会在暂存目录与 `X:\DesktopOps\progress.json` 写心跳（当前步骤、百分比、状态 running/succeeded/failed）；`hook-result.log` 追加 `guided mode=... blocked=... exit=... result=ok|fail`；最终结果仍写 `deploy-result.json`。
+
+> 修改进度显示时保持这两条不变量：① 失败/阻断冻结且不出现 `100%`；② 重定向输出只包含干净整行。对应单测在 `tests/DesktopOps.Infrastructure.Tests/Pe/Guided/PeGuidedProgressTests.cs`。
+
 ## 8. 合规与分发（再念一遍）
 
 1. FirPE ISO、Windows 镜像都要用户自己合法获取；本仓库和 Release 不内置、不下载。
