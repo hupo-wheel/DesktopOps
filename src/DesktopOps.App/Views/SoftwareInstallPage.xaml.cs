@@ -1,5 +1,7 @@
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
+using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Deployment;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -41,8 +43,100 @@ public sealed partial class SoftwareInstallPage : Page
         }
 
         _loaded = true;
-        await ViewModel.LoadAsync();
+        var services = ((App)Application.Current).Services;
+        var postDeploy = services.ConsumePostDeploySoftwarePage();
+        PostDeployMarker? marker = null;
+        string? markerError = null;
+        if (postDeploy)
+        {
+            marker = PostDeployMarkerStore.CreateDefault().TryRead(out markerError);
+        }
+
+        await ViewModel.LoadAsync(selectedIdsOverride: marker?.SelectedIds);
+        if (!postDeploy)
+        {
+            return;
+        }
+
+        var store = PostDeployMarkerStore.CreateDefault();
+        if (marker is null)
+        {
+            await LogAsync(services, LogLevel.Warning, "software.postdeploy.marker_invalid", new Dictionary<string, object?>
+            {
+                ["markerPath"] = store.MarkerPath,
+                ["error"] = markerError
+            });
+            return;
+        }
+
+        await ViewModel.EnsureStatusesRefreshedAsync();
+        var selectedIds = marker.SelectedIds;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "部署后软件安装",
+            Content = new ScrollViewer
+            {
+                MaxHeight = 420,
+                Content = new TextBlock
+                {
+                    Text = ViewModel.BuildPostDeployConfirmationSummary(selectedIds),
+                    TextWrapping = TextWrapping.Wrap
+                }
+            },
+            PrimaryButtonText = "确认并开始安装",
+            CloseButtonText = "暂不安装",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        ContentDialogResult choice;
+        try
+        {
+            choice = await dialog.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            await LogAsync(services, LogLevel.Warning, "software.postdeploy.dialog_failed", new Dictionary<string, object?>
+            {
+                ["error"] = exception.Message
+            });
+            return;
+        }
+
+        if (choice != ContentDialogResult.Primary)
+        {
+            store.TryDelete(out var deleteError);
+            await LogAsync(services, LogLevel.Information, "software.postdeploy.cancelled", new Dictionary<string, object?>
+            {
+                ["selectedCount"] = selectedIds.Count,
+                ["markerDeleted"] = deleteError is null,
+                ["error"] = deleteError
+            });
+            return;
+        }
+
+        await LogAsync(services, LogLevel.Information, "software.postdeploy.confirmed", new Dictionary<string, object?>
+        {
+            ["selectedCount"] = selectedIds.Count
+        });
+
+        var summary = await ViewModel.InstallPostDeploySelectionAsync(selectedIds);
+        store.TryDelete(out var cleanupError);
+        await LogAsync(services, summary.Failed == 0 ? LogLevel.Information : LogLevel.Warning, "software.postdeploy.finished", new Dictionary<string, object?>
+        {
+            ["installed"] = summary.Installed,
+            ["skipped"] = summary.Skipped,
+            ["failed"] = summary.Failed,
+            ["manual"] = summary.Manual,
+            ["rebootRequired"] = summary.RebootRequired,
+            ["markerDeleted"] = cleanupError is null,
+            ["error"] = cleanupError,
+            ["message"] = summary.Message
+        });
     }
+
+    private static Task LogAsync(AppServices services, LogLevel level, string eventName, IReadOnlyDictionary<string, object?> properties)
+        => services.Logger.LogAsync(LogEntry.Create(level, eventName, properties: properties), CancellationToken.None);
 
     private async void OnLocalFileRequested(SoftwareItemViewModel item)
     {

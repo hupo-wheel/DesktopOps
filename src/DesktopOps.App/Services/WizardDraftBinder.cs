@@ -68,9 +68,12 @@ public static class WizardDraftBinder
         draft.Network.CustomDnsServers = configuration.Network.CustomDnsServers;
         draft.Optimization.Debloat = session.Optimization.Selection;
         draft.Optimization.Catalog = session.Optimization.CatalogSelection;
+        draft.Optimization.DebloatConfigured = session.Optimization.DebloatConfigured;
+        draft.Optimization.CatalogConfigured = session.Optimization.CatalogConfigured;
         draft.Optimization.AppxPolicyVersion = session.Optimization.AppxPolicyVersion;
         draft.Optimization.OemEnabled = session.Optimization.OemEnabled;
         draft.Optimization.ImmunityEnabled = session.Optimization.ImmunityEnabled;
+        draft.SoftwareSelection = session.SoftwareSelection?.ToList();
         return draft;
     }
 
@@ -178,18 +181,35 @@ public static class WizardDraftBinder
         }
 
         var optimization = session.Optimization;
-        if (optimization.Selection is null
+        if (!optimization.DebloatConfigured
+            && !optimization.CatalogConfigured
+            && optimization.Selection is null
             && optimization.CatalogSelection is null
             && (draft.Optimization.Debloat is not null
                 || draft.Optimization.Catalog is not null
+                || draft.Optimization.DebloatConfigured
+                || draft.Optimization.CatalogConfigured
                 || !draft.Optimization.OemEnabled
                 || !draft.Optimization.ImmunityEnabled))
         {
             optimization.Selection = draft.Optimization.Debloat;
             optimization.CatalogSelection = draft.Optimization.Catalog;
+            optimization.DebloatConfigured = draft.Optimization.DebloatConfigured || draft.Optimization.Debloat is not null;
+            optimization.CatalogConfigured = draft.Optimization.CatalogConfigured || draft.Optimization.Catalog is not null;
             optimization.AppxPolicyVersion = draft.Optimization.AppxPolicyVersion;
             optimization.OemEnabled = draft.Optimization.OemEnabled;
             optimization.ImmunityEnabled = draft.Optimization.ImmunityEnabled;
+            applied = true;
+        }
+
+        // 重装后软件清单：空列表也是有效选择（明确不选），因此只以会话侧 null 判定未配置。
+        if (session.SoftwareSelection is null && draft.SoftwareSelection is not null)
+        {
+            session.SoftwareSelection = draft.SoftwareSelection
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
             applied = true;
         }
 

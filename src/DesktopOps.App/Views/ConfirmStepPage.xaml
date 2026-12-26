@@ -91,6 +91,36 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 重装后自动软件 -->
+                <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                    <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="重装后软件" />
+                            <TextBlock
+                                x:Name="PostInstallSummaryText"
+                                Style="{StaticResource BodyTextBlockStyle}"
+                                Text="正在读取软件选择…"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="DesktopOps 将把自包含应用与软件清单复制到新系统；首次登录后自动打开软件安装页，仍需你确认后才会开始下载安装。"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Click="OnEditPostInstallSoftwareClick"
+                            Content="修改"
+                            Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                    </Grid>
+                </Border>
+
                 <!-- 准备工作检查 -->
                 <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
                     <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">

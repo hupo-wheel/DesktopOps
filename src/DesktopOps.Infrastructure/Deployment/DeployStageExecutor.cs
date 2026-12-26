@@ -159,6 +159,23 @@ public sealed class DeployStageExecutor
             options.StepCompleted?.Invoke(step);
         }
 
+        void BeginStep(string stepId, string title)
+        {
+            if (options.StepStarted is null)
+            {
+                return;
+            }
+
+            try
+            {
+                options.StepStarted(stepId, title);
+            }
+            catch (Exception)
+            {
+                // 进度显示失败不得中断部署。
+            }
+        }
+
         var expectedToken = DeployConfirmTokens.BuildRToken(
             request.DiskNumber,
             request.WindowsPartitionNumber,
@@ -177,6 +194,7 @@ public sealed class DeployStageExecutor
         // 真实执行：先预检环境/提权/确认串；任何一项失败即停，不启动任何进程、不写任何盘。
         if (!options.DryRun)
         {
+            BeginStep("G01.preflight-pe", "环境校验（MiniNT 注册表）");
             var isPe = await _probe.IsWinPeAsync(cancellationToken).ConfigureAwait(false);
             var peStep = BuildPeStep("G01.preflight-pe", "预检：", isPe);
             Record(peStep, StageExitCodes.NotPe);
@@ -185,6 +203,7 @@ public sealed class DeployStageExecutor
                 return Finish();
             }
 
+            BeginStep("G02.preflight-elevation", "提权校验（高完整性令牌）");
             var elevated = await _probe.IsElevatedAsync(cancellationToken).ConfigureAwait(false);
             var elevationStep = BuildElevationStep("G02.preflight-elevation", "预检：", elevated);
             Record(elevationStep, StageExitCodes.Guard);
@@ -193,6 +212,7 @@ public sealed class DeployStageExecutor
                 return Finish();
             }
 
+            BeginStep("G03.preflight-tokens", "确认串校验（四要素 + BCD 独立串）");
             var tokenStep = BuildTokenStep("G03.preflight-tokens", "预检：", expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: false);
             Record(tokenStep, StageExitCodes.Guard);
             if (tokenStep.IsBlocking)
@@ -202,6 +222,7 @@ public sealed class DeployStageExecutor
         }
 
         // D00 引导固件探测（UEFI → GPT+ESP；Legacy → MBR+活动分区；未知固件真实执行 fail-closed）
+        BeginStep("D00.firmware", "引导固件探测（PEFirmwareType）");
         var (firmwareStep, bootMode) = await ResolveFirmwareAsync(request, options, cancellationToken)
             .ConfigureAwait(false);
         Record(firmwareStep, StageExitCodes.Guard);
@@ -226,6 +247,7 @@ public sealed class DeployStageExecutor
         }
         else
         {
+            BeginStep("D01.wpeinit", "初始化 WinPE（wpeinit）");
             var ipconfig = await _runner.RunAsync(new ProcessRequest
             {
                 FileName = "ipconfig.exe",
@@ -268,6 +290,7 @@ public sealed class DeployStageExecutor
         }
         else
         {
+            BeginStep("D02.share", "挂载共享（net use）");
             var existing = await _runner.RunAsync(new ProcessRequest
             {
                 FileName = "net.exe",
@@ -337,14 +360,21 @@ public sealed class DeployStageExecutor
         var lettersReady = legacy
             ? _rootExists(applyDir)
             : _rootExists(applyDir) && _rootExists(espDrive + "\\");
-        var assignStep = !options.DryRun && lettersReady
-            ? new StageStepResult(
+        StageStepResult assignStep;
+        if (!options.DryRun && lettersReady)
+        {
+            assignStep = new StageStepResult(
                 "D03.assign-letters", assignTitle, "（跳过：盘符已存在）", StageStepOutcome.Skipped, null,
                 "盘符已存在（" + windowsDrive + (legacy ? string.Empty : " / " + espDrive)
                     + "）：跳过分配（幂等）；磁盘/分区身份仍由 D07 复测把关。",
-                assignScript)
-            : await RunDiskpartScriptAsync(
+                assignScript);
+        }
+        else
+        {
+            BeginStep("D03.assign-letters", assignTitle);
+            assignStep = await RunDiskpartScriptAsync(
                 options, "D03.assign-letters", assignTitle, assignScript, cancellationToken).ConfigureAwait(false);
+        }
         Record(assignStep, StageExitCodes.Failure);
         if (!options.DryRun && assignStep.IsBlocking)
         {
@@ -396,6 +426,7 @@ public sealed class DeployStageExecutor
         }
         else
         {
+            BeginStep("D07.verify-layout", "布局复测（diskpart select/detail，只读）");
             var scriptPath = WriteTempScript("D07.verify-layout", verifyScript);
             var result = await _runner.RunAsync(new ProcessRequest
             {
@@ -486,6 +517,7 @@ public sealed class DeployStageExecutor
                 
                 try
                 {
+                    BeginStep("D08a.copy-image", "复制镜像到非系统分区（避免格式化删除）");
                     CopyDirectoryRecursive(mediaRoot, tempImageDir);
                     copyStep = copyStep with { Outcome = StageStepOutcome.Executed, Message = "介质已递归复制到非系统分区：" + tempImagePath };
                     
@@ -509,6 +541,7 @@ public sealed class DeployStageExecutor
             }
         }
         
+        BeginStep("D08.format", formatTitle);
         var formatStep = await RunDiskpartScriptAsync(
             options, "D08.format", formatTitle, formatScript, cancellationToken)
             .ConfigureAwait(false);
@@ -528,6 +561,7 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
+        BeginStep(ApplyImageExecutor.StepId, "应用 install 映像（DISM /Apply-Image）");
         var applyStep = await ApplyImageExecutor.RunAsync(
             _runner,
             new ApplyImageRequest(mediaDisplay, request.InstallIndex, applyDir, mediaFormat),
@@ -554,6 +588,7 @@ public sealed class DeployStageExecutor
             request.DriverDirs,
             request.DriverPackages,
             win7Detected);
+        BeginStep(DriverInjectionExecutor.DriversStepId, "离线注入驱动（USB 3.0 / NVMe / AHCI）");
         var driversStep = await DriverInjectionExecutor
             .RunDriversAsync(_runner, injectionRequest, options, cancellationToken)
             .ConfigureAwait(false);
@@ -563,6 +598,7 @@ public sealed class DeployStageExecutor
             return Finish();
         }
 
+        BeginStep(DriverInjectionExecutor.PackagesStepId, "离线安装补丁包（NVMe：KB2990941/KB3087873）");
         var packagesStep = await DriverInjectionExecutor
             .RunPackagesAsync(_runner, injectionRequest, options, cancellationToken)
             .ConfigureAwait(false);
@@ -586,6 +622,7 @@ public sealed class DeployStageExecutor
             }
             else
             {
+                BeginStep("D09e.clear-esp-bcd", "清除 ESP 旧 BCD（避免 default 指向已格式化原系统）");
                 var bcdFile = espDrive + "\\EFI\\Microsoft\\Boot\\BCD";
                 try
                 {
@@ -624,6 +661,9 @@ public sealed class DeployStageExecutor
         }
 
         // D10 bcdboot（UEFI → /s ESP /f UEFI；Legacy → /s 活动分区 /f BIOS）
+        BeginStep(BcdBootExecutor.StepId, legacy
+            ? "写入 BIOS/MBR 引导（bcdboot，/s 指向活动分区）"
+            : "写入 UEFI 引导（bcdboot，/s 指向 ESP）");
         var bcdStep = await BcdBootExecutor.RunAsync(
             _runner,
             new BcdBootRequest(windowsDrive, espDrive, bootMode),
@@ -639,6 +679,7 @@ public sealed class DeployStageExecutor
         var sxsAvailable = mediaResolved
             && Directory.Exists(ApplyImageExecutor.CombineMedia(mediaRoot, "sources\\sxs"));
         var imageBuild = mediaResolved ? TryReadMediaOsInfo(mediaRoot, mediaFormat)?.Build : null;
+        BeginStep(FeatureExecutor.StepId, "离线启用 NetFx3（/LimitAccess）");
         var featureStep = await FeatureExecutor.RunAsync(
             _runner,
             new FeatureRequest("NetFx3", mediaDisplay, applyDir, mediaFormat, mediaResolved ? sxsAvailable : true, imageBuild),
@@ -654,10 +695,36 @@ public sealed class DeployStageExecutor
 
         Record(featureStep, StageExitCodes.Failure);
 
-        // D12 unattend（可选注入首登系统任务：证据标记 + 自清理）
+        // D12 unattend（可选注入首登系统任务：证据标记 + 自清理；介质含 DesktopOps 载荷时复制到目标盘并注册首登一次性任务）
         var unattendPath = request.UnattendPathOverride
             ?? windowsDrive + "\\Windows\\Panther\\unattend.xml";
         var firstLogonScriptPath = windowsDrive + "\\Windows\\Temp\\" + FirstLogonScriptBuilder.ScriptFileName;
+        string BuildUnattendCommandLine()
+        {
+            var line = request.UnattendContent is not null
+                ? "写入 " + unattendPath + "（使用预读的 unattend 内容）"
+                : request.UnattendSourcePath is null ? "写入 " + unattendPath : "复制 " + request.UnattendSourcePath + " → " + unattendPath;
+            return line;
+        }
+
+        BeginStep(UnattendGenerator.StepId, "写入 unattend.xml");
+        var postDeployInstall = PostDeployPayloadInstaller.TryInstall(
+            mediaResolved ? mediaRoot : string.Empty,
+            windowsDrive,
+            options.DryRun);
+        if (postDeployInstall.Enabled && !postDeployInstall.Succeeded)
+        {
+            var installFailedStep = new StageStepResult(
+                UnattendGenerator.StepId,
+                "写入 unattend.xml",
+                BuildUnattendCommandLine() + "；复制部署后载荷到 Program Files\\DesktopOps 并注册首登交互任务",
+                StageStepOutcome.Failed,
+                null,
+                postDeployInstall.Message);
+            Record(installFailedStep, StageExitCodes.Failure);
+            return Finish();
+        }
+
         var unattendStep = await UnattendGenerator.RunAsync(
                 new UnattendWriteRequest
                 {
@@ -671,11 +738,31 @@ public sealed class DeployStageExecutor
                     Cleanup = request.FirstLogonCleanup,
                     FirstLogonDrivers = request.FirstLogonDrivers,
                     FirstLogonScriptPath = firstLogonScriptPath,
-                    JobId = request.JobId
+                    JobId = request.JobId,
+                    PostDeployEnabled = postDeployInstall.Enabled,
+                    PostDeployTaskXmlPath = postDeployInstall.Enabled
+                        ? Path.Combine(
+                            windowsDrive,
+                            "Windows",
+                            "Setup",
+                            "Scripts",
+                            "DesktopOps",
+                            PostDeployConstants.LaunchTaskXmlFileName)
+                        : null
                 },
                 options,
                 cancellationToken)
             .ConfigureAwait(false);
+        if (postDeployInstall.Enabled)
+        {
+            unattendStep = unattendStep with
+            {
+                Message = string.IsNullOrEmpty(unattendStep.Message)
+                    ? postDeployInstall.Message
+                    : unattendStep.Message + "；" + postDeployInstall.Message
+            };
+        }
+
         Record(unattendStep, StageExitCodes.Failure);
 
         return Finish();

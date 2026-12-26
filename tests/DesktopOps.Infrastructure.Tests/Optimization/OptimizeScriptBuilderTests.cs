@@ -184,6 +184,40 @@ public sealed class OptimizeScriptBuilderTests
     }
 
     [Fact]
+    public void FirstLogonCommands_Wait_For_Helper_And_Log_Missing_Library()
+    {
+        var catalog = OptimizeCatalogLoader.Parse(Fixture, "fixture.yaml");
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        commands.Should().NotBeEmpty();
+        var chunk = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[1].CommandLine[EncodedPrefix.Length..]));
+        chunk.Should().Contain("optlib.ps1 missing after wait");
+        chunk.Should().Contain("optlib load failed");
+        chunk.Should().Contain("Start-Sleep -Milliseconds 500");
+    }
+
+    [Fact]
+    public void FirstLogonCommands_Write_Catalog_Summary_In_Final_Chunk()
+    {
+        var catalog = OptimizeCatalogLoader.Parse(Fixture, "fixture.yaml");
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
+            catalog,
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        commands.Should().NotBeEmpty();
+        var last = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[^1].CommandLine[EncodedPrefix.Length..]));
+        last.Should().Contain("summary.json");
+        last.Should().Contain("optimize-catalog");
+        last.Should().Contain("WriteAllText");
+    }
+
+    [Fact]
     public void FirstLogonCommands_Chunk_And_Encode_Within_Length_Limit()
     {
         var builder = new StringBuilder();

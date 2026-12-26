@@ -345,6 +345,8 @@ public sealed class AppServices : IDisposable
 
     private int _pendingExecutionStart;
     private int _pendingImageSourceStep;
+    private int _pendingPostDeploySoftwarePage;
+    private string? _initialRoute;
 
     /// <summary>由确认页在用户确认“开始执行”后置位：进入执行中心时自动开始执行。</summary>
     public void RequestExecutionStart() => Interlocked.Exchange(ref _pendingExecutionStart, 1);
@@ -358,10 +360,24 @@ public sealed class AppServices : IDisposable
     /// <summary>消费一次性的“打开镜像来源步骤”请求。</summary>
     public bool ConsumeImageSourceStep() => Interlocked.Exchange(ref _pendingImageSourceStep, 0) == 1;
 
+    /// <summary>部署后首登启动时置位：软件安装页加载后应用快照勾选并弹出一次确认对话框。</summary>
+    public void RequestPostDeploySoftwarePage() => Interlocked.Exchange(ref _pendingPostDeploySoftwarePage, 1);
+
+    /// <summary>消费一次性的“部署后软件安装”请求；返回是否处于部署后模式。</summary>
+    public bool ConsumePostDeploySoftwarePage() => Interlocked.Exchange(ref _pendingPostDeploySoftwarePage, 0) == 1;
+
+    /// <summary>设置主窗口启动时的初始页面标识（如 software）；空白值视为未指定。</summary>
+    public void SetInitialRoute(string? route)
+        => Interlocked.Exchange(ref _initialRoute, string.IsNullOrWhiteSpace(route) ? null : route.Trim());
+
+    /// <summary>消费一次性的初始页面标识；未指定时返回 null。</summary>
+    public string? ConsumeInitialRoute() => Interlocked.Exchange(ref _initialRoute, null);
+
     /// <summary>按当前向导会话重新生成 unattend.xml 并写入会话（供一键闭环在 prepare 前调用）。</summary>
     /// <returns>是否成功与失败说明。</returns>
     public (bool Succeeded, string? Error) GenerateUnattendForSession()
     {
+        OptimizationSelectionMaterializer.EnsureMaterialized(Wizard, AppContext.BaseDirectory);
         var review = new ReviewExportViewModel(
             Wizard,
             Strings,

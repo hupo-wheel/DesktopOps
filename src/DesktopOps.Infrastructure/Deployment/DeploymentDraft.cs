@@ -80,11 +80,17 @@ public sealed class DeploymentDraftNetwork
 /// <summary>草稿中的系统优化选择（去膨胀清单 + Dism++ 式优化清单 + OEM/免疫开关）。</summary>
 public sealed class DeploymentDraftOptimization
 {
-    /// <summary>去膨胀选择；null 表示尚未配置（等价于清单全量）。</summary>
+    /// <summary>去膨胀选择；null 且未配置时按清单默认值解析。</summary>
     public DebloatSelection? Debloat { get; set; }
 
-    /// <summary>系统优化清单选择；null 表示未做任何选择。</summary>
+    /// <summary>系统优化清单选择；null 且未配置时按默认勾选解析，已配置时 null 表示明确全不选。</summary>
     public OptimizeCatalogSelection? Catalog { get; set; }
+
+    /// <summary>是否已在优化页配置过去膨胀选择（兼容旧草稿：false 视为未配置）。</summary>
+    public bool DebloatConfigured { get; set; }
+
+    /// <summary>是否已在优化页配置过目录优化选择（兼容旧草稿：false 视为未配置）。</summary>
+    public bool CatalogConfigured { get; set; }
 
     /// <summary>AppX 选择对应的保留策略版本；旧草稿缺省时按新保留名单重新默认全选删除。</summary>
     public string? AppxPolicyVersion { get; set; }
@@ -212,6 +218,12 @@ public sealed class DeploymentDraft
 
     /// <summary>系统优化选择。</summary>
     public DeploymentDraftOptimization Optimization { get; set; } = new();
+
+    /// <summary>
+    /// 重装后软件安装清单（软件 ID）。null 表示尚未配置（使用软件目录的 DefaultSelected）；
+    /// 空列表表示用户明确不选任何软件。
+    /// </summary>
+    public List<string>? SoftwareSelection { get; set; }
 
     /// <summary>创建默认草稿（新手不可见的默认值全部在此预填）。</summary>
     /// <param name="jobId">可选作业标识；缺省为 draft。</param>

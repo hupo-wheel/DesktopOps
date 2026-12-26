@@ -166,7 +166,8 @@ public sealed partial class ExecutionCenterViewModel : ObservableObject
             new(strings, 4, strings.Get("DeployCenter.Step4")),
             new(strings, 5, strings.Get("DeployCenter.Step5")),
             new(strings, 6, strings.Get("DeployCenter.Step6")),
-            new(strings, 7, strings.Get("DeployCenter.Step7"))
+            new(strings, 7, strings.Get("DeployCenter.Step7")),
+            new(strings, 8, strings.Get("DeployCenter.Step8"))
         ];
         ProgressText = strings.Format("DeployCenter.RunPercent", 0);
         RunStatusText = strings.Get("DeployCenter.RunStatusIdle");
@@ -178,7 +179,7 @@ public sealed partial class ExecutionCenterViewModel : ObservableObject
         Refresh();
     }
 
-    /// <summary>执行步骤清单（1-7）。</summary>
+    /// <summary>执行步骤清单（1-8）。</summary>
     public ObservableCollection<ExecutionStepViewModel> Steps { get; }
 
     /// <summary>终端日志行（kitty 样式渲染）。</summary>
@@ -251,7 +252,7 @@ public sealed partial class ExecutionCenterViewModel : ObservableObject
                 switch (center)
                 {
                     case DeploymentCenterState.Prepared:
-                        currentIndex = 5;
+                        currentIndex = 6;
                         progress = 75;
                         break;
                     case DeploymentCenterState.BootRegistered:

@@ -31,6 +31,29 @@ internal static class ShellNavigation
         return true;
     }
 
+    /// <summary>把主窗口内容区切换到软件安装页。</summary>
+    /// <returns>是否成功找到根框架并完成导航（已在该页时返回 true）。</returns>
+    public static bool NavigateToSoftwareInstall()
+    {
+        if (Application.Current is not App app || app.MainWindow?.Content is not FrameworkElement root)
+        {
+            return false;
+        }
+
+        var frame = root.FindName("ContentFrame") as Frame ?? FindFrame(root);
+        if (frame is null)
+        {
+            return false;
+        }
+
+        if (frame.CurrentSourcePageType != typeof(SoftwareInstallPage))
+        {
+            frame.Navigate(typeof(SoftwareInstallPage));
+        }
+
+        return true;
+    }
+
     /// <summary>把主窗口内容区切换到向导，并直接打开“系统镜像（来源）”步骤以便更换镜像。</summary>
     /// <returns>是否成功找到根框架并完成导航。</returns>
     public static bool NavigateToWizardImageSource()

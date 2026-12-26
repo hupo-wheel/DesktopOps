@@ -46,7 +46,7 @@ Strings/*.xaml                      用户可见中文文案（CS 代码中不�
 - **反馈**：InfoBar 语义色（Primary / Success / Warning / Error 容器）；进度条为 `GnomeProgressBar`（8px 胶囊，不确定态滑动胶囊）；加载指示器 `GnomeSpinner` 采用 libadwaita `AdwSpinner` 风格（淡色圆环轨道 + 圆头活动圆弧旋转伸缩），替代全部 Fluent `ProgressRing`。
 - **页面转场**：主框架与向导子框架均为内容淡入（主框架 180ms，向导 160ms，CubicEase EaseOut），不使用 Fluent 的 `NavigationThemeTransition`。
 - **外壳**：自绘 48px HeaderBar + 窗口拖拽区；右侧最小化 / 最大化（还原）/ 关闭为 36×32 胶囊状态层按钮，关闭按钮悬浮/按下为 Error 底 + OnError 图标。窗口最小 760×560；宽度小于 900 时侧栏以抽屉覆盖。侧栏分「系统重装」「重装后执行」两组，底部为「日志 / 设置」，快捷键 `Ctrl+1..8`（执行 / 部署向导 / 执行中心 / 软件安装 / 系统清理 / 小工具 / 日志 / 设置）。
-- **字体**：全局 `Gnome.DisplayFont`（JetBrains Mono NF + 文鼎方新书 + Segoe UI 回退）；终端 `Gnome.TerminalFont`；图标使用系统 `SymbolThemeFontFamily`。
+- **字体**：全局 `Gnome.DisplayFont`（JetBrains Mono NF + BlueakaBetaGBK DemiBold + Segoe UI 回退）；终端 `Gnome.TerminalFont`（JetBrains Mono NF + 文鼎方新书）；图标使用系统 `SymbolThemeFontFamily`。随包字体在 WinUI 初始化前按当前用户注册。
 - **焦点环**：`FocusVisualPrimaryBrush` = 主色，`FocusVisualSecondaryBrush` = Surface。
 
 ## 5. 可访问性

@@ -666,8 +666,8 @@ public sealed partial class PeDeployViewModel : ObservableObject
             RunStepIndex = 4;
             RunProgress = 55;
             LoopStage = ClosedLoopStage.PreparePlan;
-            LoopStatusText = _strings.Get("PeDeploy.LoopPreparePlan");
-            Emit(ExecutionLogLevel.Info, LoopStatusText);
+            LoopStatusText = _strings.Get("DeployCenter.Step4");
+            Emit(ExecutionLogLevel.Info, "开始准备安装介质并备份原系统驱动…");
             var prepare = await _service.PrepareDeploymentAsync(
                 new PeDeployPlanOptions
                 {
@@ -690,6 +690,12 @@ public sealed partial class PeDeployViewModel : ObservableObject
                         return;
                     }
 
+                    if (text.StartsWith("正在生成 v2 部署计划", StringComparison.Ordinal))
+                    {
+                        RunStepIndex = 5;
+                        RunProgress = Math.Max(RunProgress, 64);
+                    }
+
                     LoopStatusText = text;
                     Emit(ExecutionLogLevel.Info, text);
                 }),
@@ -702,7 +708,7 @@ public sealed partial class PeDeployViewModel : ObservableObject
             }
 
             RunProgress = 72;
-            RunStepIndex = 5;
+            RunStepIndex = 6;
             CenterState = DeploymentCenterState.Prepared;
             LoopStage = ClosedLoopStage.AwaitingConfirm;
             LoopStatusSeverity = InfoBarSeverity.Warning;
@@ -870,28 +876,34 @@ public sealed partial class PeDeployViewModel : ObservableObject
         }
 
         LoopStage = ClosedLoopStage.RegisterBoot;
-        RunStepIndex = 6;
+        RunStepIndex = 7;
         RunProgress = Math.Max(RunProgress, 78);
         LoopStatusSeverity = InfoBarSeverity.Informational;
         LoopStatusText = _strings.Get("PeDeploy.LoopRegisterBoot");
         Emit(ExecutionLogLevel.Info, LoopStatusText);
         try
         {
-            var outcome = await _service.RegisterBootAsync(new PeBootRegisterRequest(
+            var request = new PeBootRegisterRequest(
                 _injectedWimPath,
                 _injectedSdiPath,
                 StagingDirectory.Trim(),
                 _service.ArtifactDirectory,
                 Description,
                 Apply: true,
-                Force)).ConfigureAwait(true);
+                Force);
+            var outcome = await _service.RegisterBootAsync(request).ConfigureAwait(true);
+            if (!outcome.Succeeded && !Force && IsRecoverableBootConflict(outcome.Errors))
+            {
+                Emit(ExecutionLogLevel.Warning, "检测到上次中断留下的 PE 暂存或引导残留，正在自动覆盖修复并继续执行…");
+                outcome = await _service.RegisterBootAsync(request with { Force = true }).ConfigureAwait(true);
+            }
             if (!outcome.Succeeded)
             {
                 FailLoop(string.Join("；", outcome.Errors));
                 return;
             }
 
-            RunStepIndex = 7;
+            RunStepIndex = 8;
             RunProgress = 92;
             Emit(ExecutionLogLevel.Success, _strings.Format("DeployCenter.TraceBootRegistered", outcome.PlanFile ?? string.Empty));
             LoopStage = ClosedLoopStage.WaitReboot;
@@ -1272,6 +1284,12 @@ public sealed partial class PeDeployViewModel : ObservableObject
             LogEmitted?.Invoke(level, text);
         }
     }
+
+    private static bool IsRecoverableBootConflict(IEnumerable<string> errors)
+        => errors.Any(error =>
+            error.Contains("暂存文件已存在且内容与源不一致", StringComparison.Ordinal)
+            || error.Contains("已有待执行的一次性引导", StringComparison.Ordinal)
+            || error.Contains("ramdisksdipath 指向", StringComparison.Ordinal));
 
     private void FailLoop(string message)
     {

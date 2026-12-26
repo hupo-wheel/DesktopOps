@@ -37,17 +37,20 @@ public sealed class PeGuidedOrchestrator
     private readonly IEnvironmentProbe _probe;
     private readonly IStructuredLogger? _logger;
     private readonly StageDeployRunner _runDeploy;
+    private readonly IPeGuidedProgress? _progress;
 
     /// <summary>创建编排器。</summary>
     /// <param name="runner">进程执行器。</param>
     /// <param name="probe">环境探针。</param>
     /// <param name="runDeploy">部署链委托（测试注入；缺省 DeployStageExecutor）。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
+    /// <param name="progress">控制台进度呈现器（可选；仅真实执行启用）。</param>
     public PeGuidedOrchestrator(
         IProcessRunner runner,
         IEnvironmentProbe probe,
         StageDeployRunner? runDeploy = null,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        IPeGuidedProgress? progress = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -55,6 +58,7 @@ public sealed class PeGuidedOrchestrator
             ?? ((request, options, cancellationToken) =>
                 new DeployStageExecutor(_runner, _probe).RunAsync(request, options, cancellationToken));
         _logger = logger;
+        _progress = progress;
     }
 
     /// <summary>主机端 prepare：校验计划、复制 diskpart 模板、写入 deploy-plan.json。</summary>
@@ -311,13 +315,15 @@ public sealed class PeGuidedOrchestrator
             progressDirectories.Add(RamLogDirectory);
         }
 
-        Action<StageStepResult>? stepProgress = progressDirectories.Count == 0
+        var presenter = dryRun ? null : _progress;
+        Action<StageStepResult>? stepProgress = progressDirectories.Count == 0 && presenter is null
             ? null
-            : step => ReportStepProgress(step, progressDirectories, jobId, write);
+            : step => ReportStepProgress(step, progressDirectories, jobId, write, presenter);
         var execution = new StageExecutionOptions
         {
             DryRun = dryRun,
             AllowMutatingOperations = !dryRun,
+            StepStarted = presenter is null ? null : presenter.StepStarted,
             StepCompleted = stepProgress
         };
 
@@ -413,6 +419,7 @@ public sealed class PeGuidedOrchestrator
         }
         catch (OperationCanceledException)
         {
+            AbortProgress(presenter);
             throw;
         }
         catch (Exception exception) when (exception is IOException
@@ -420,10 +427,22 @@ public sealed class PeGuidedOrchestrator
             or InvalidOperationException
             or ArgumentException)
         {
+            AbortProgress(presenter);
             return Fail(StageExitCodes.Environment, "部署链执行异常：" + exception.Message, plan, planFile, [exception.Message]);
         }
 
         var succeeded = !report.Blocked && report.ExitCode == StageExitCodes.Ok;
+        if (presenter is not null)
+        {
+            try
+            {
+                presenter.Finish(succeeded, report.Blocked);
+            }
+            catch (Exception exception) when (exception is IOException or InvalidOperationException)
+            {
+            }
+        }
+
         var summary = report.Blocked
             ? "部署链存在阻断：" + string.Join("；", report.BlockedReasons)
             : succeeded
@@ -915,9 +934,23 @@ public sealed class PeGuidedOrchestrator
         StageStepResult step,
         IReadOnlyList<string> directories,
         string? jobId,
-        Action<string> write)
+        Action<string> write,
+        IPeGuidedProgress? progress = null)
     {
         WriteHeartbeat(directories, jobId, step.StepId, step.Title, step.Outcome.ToString());
+        if (progress is not null)
+        {
+            try
+            {
+                progress.StepCompleted(step);
+            }
+            catch (Exception exception) when (exception is IOException or InvalidOperationException)
+            {
+            }
+
+            return;
+        }
+
         var outcomeText = step.Outcome switch
         {
             StageStepOutcome.Executed => "完成",
@@ -928,6 +961,22 @@ public sealed class PeGuidedOrchestrator
             _ => "失败"
         };
         write("  [" + outcomeText + "] " + step.Title + "（" + step.StepId + "）");
+    }
+
+    private static void AbortProgress(IPeGuidedProgress? progress)
+    {
+        if (progress is null)
+        {
+            return;
+        }
+
+        try
+        {
+            progress.Abort();
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        {
+        }
     }
 
     private async Task<string?> TryFindExistingResultAsync(string? planDirectory, CancellationToken cancellationToken)

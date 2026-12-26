@@ -18,6 +18,8 @@
 | `artifacts\logs\bootstrap-<时间>.log` | 开发环境引导脚本日志 |
 | `docs\testing\artifacts\<时间戳>\` | 集成测试证据：`env.json`、`cases.jsonl`、`commands.jsonl`、`calls\` |
 | 目标机 `C:\ProgramData\DesktopOps\state\p4b\backup` | 在线后配置的 B01 备份（回滚原点） |
+| 新系统首登 `C:\ProgramData\DesktopOps\debloat\first-logon.log`、`appx-summary.json`、`optimize-summary.json` | 首登 AppX 删除与去臃肿优化的结果（`via=system-task` 表示已走 SYSTEM 计划任务；`remaining` 非空说明仍有残留） |
+| 新系统首登 `C:\ProgramData\DesktopOps\optimize\first-logon.log`、`summary.json` | 优化目录分块执行日志与最终完成标记（`chunk done` / `all done` / `failed`） |
 | 暂存目录（默认 `C:\DesktopOpsPE`）与 `X:\DesktopOps` | PE 部署结果 `deploy-result.json` 等 |
 
 命令行退出码先记住：`0` 成功；`1` 执行失败；`2` 参数/环境错误（含“必须以管理员（Windows 系统权限，非终末地）运行”的 C09 硬阻断）。

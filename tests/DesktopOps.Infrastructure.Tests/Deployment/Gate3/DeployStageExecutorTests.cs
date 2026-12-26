@@ -300,6 +300,53 @@ public sealed class DeployStageExecutorTests
     }
 
     [Fact]
+    public async Task DryRun_Invokes_StepStarted_Before_StepCompleted()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var events = new List<string>();
+        var options = new StageExecutionOptions
+        {
+            StepStarted = (stepId, _) => events.Add("start:" + stepId),
+            StepCompleted = step => events.Add("done:" + step.StepId)
+        };
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), options);
+
+        var started = events.Where(item => item.StartsWith("start:", StringComparison.Ordinal))
+            .Select(item => item["start:".Length..]).ToList();
+        started.Should().Contain("D00.firmware");
+        started.Should().Contain("D08.format");
+        started.Should().Contain("D09.apply-image");
+        started.Should().Contain("D10.bcdboot");
+        started.Should().Contain("D12.unattend");
+        started.Should().OnlyContain(stepId => report.Steps.Any(step => step.StepId == stepId));
+        foreach (var stepId in started)
+        {
+            events.IndexOf("start:" + stepId).Should().BeLessThan(events.IndexOf("done:" + stepId));
+        }
+
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Throwing_StepStarted_Callback_Does_Not_Break_Deployment()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var options = new StageExecutionOptions
+        {
+            StepStarted = (_, _) => throw new InvalidOperationException("console unavailable")
+        };
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), NoMediaRoot()), options);
+
+        report.Blocked.Should().BeFalse();
+        report.ExitCode.Should().Be(StageExitCodes.Ok);
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Real_Preflight_NonPe_Blocks_Before_Any_Process()
     {
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);

@@ -61,15 +61,13 @@ public static class DebloatScriptBuilder
         ArgumentNullException.ThrowIfNull(set);
         var commands = new List<FirstLogonCommandSpec>();
 
-        foreach (var phase in BuildAppxPhases(set.AppxSelection, dryRun: false, viaSystemTask: false))
-        {
-            AddCommand(commands, phase.StepId, phase.Script);
-        }
-
+        // 首登命令同样走已实测的 SYSTEM 计划任务路径（Remove-AppxPackage -AllUsers /
+        // 受限 HKLM 策略键在普通用户会话可能失败）；工作脚本先分块落盘再以 SYSTEM 任务执行，
+        // 避免单条 EncodedCommand 超过 Windows 命令行上限。
+        AddFirstLogonAppxCommands(commands, set.AppxSelection);
         if (HasOptimizations(set.Optimizations))
         {
-            var optimize = BuildOptimizePhase(set.Optimizations, dryRun: false, viaSystemTask: false);
-            AddCommand(commands, optimize.StepId, optimize.Script);
+            AddFirstLogonOptimizeCommands(commands, set.Optimizations);
         }
 
         if (set.Optimizations.DefenderPolicy?.Enabled == true)
@@ -223,6 +221,196 @@ public static class DebloatScriptBuilder
             "$details = [pscustomobject]@{ via = $via; remaining = @($innerResult.details.remaining); remainingProvisioned = @($innerResult.details.remainingProvisioned); remainingDependencies = @($innerResult.details.remainingDependencies) }",
             480);
     }
+
+    private const int FirstLogonChunkSize = 6000;
+    private const string FirstLogonAppxTaskTag = "debloat-appx-01";
+    private const string FirstLogonOptimizeTaskTag = "debloat-optimize";
+
+    private static void AddFirstLogonAppxCommands(
+        List<FirstLogonCommandSpec> commands,
+        AppxSelectionManifest selection)
+    {
+        var targets = selection.Packages
+            .Where(static package => package.Remove == true)
+            .Select(static package => package.Name!)
+            .ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var allTargets = targets.ToArray();
+        var innerPayload = new
+        {
+            dryRun = false,
+            targets = allTargets,
+            allTargets,
+            protectedNames = selection.Protected.ToArray(),
+            resultPath = LogDirectory + @"\" + FirstLogonAppxTaskTag + "-result.json"
+        };
+        var innerScript = Wrap(
+            FirstLogonAppxTaskTag + "-inner",
+            innerPayload,
+            AppxBody,
+            rebootRequired: false,
+            writeResultFile: true);
+        AddFirstLogonStageCommands(commands, FirstLogonAppxTaskTag, innerScript);
+        AddCommand(commands, FirstLogonAppxTaskTag, Wrap(
+            FirstLogonAppxTaskTag,
+            new { dryRun = false, summaryPath = LogDirectory + @"\appx-summary.json" },
+            FirstLogonAppxRunBody,
+            rebootRequired: false));
+    }
+
+    private static void AddFirstLogonOptimizeCommands(
+        List<FirstLogonCommandSpec> commands,
+        OptimizationsManifest optimizations)
+    {
+        var innerPayload = new
+        {
+            dryRun = false,
+            registryValues = optimizations.RegistryValues.Select(static item => new
+            {
+                item.Id,
+                item.Hive,
+                item.Key,
+                item.Name,
+                item.Type,
+                item.Value
+            }).ToArray(),
+            scheduledTasks = optimizations.ScheduledTasks.Select(static item => new
+            {
+                item.Id,
+                item.Path,
+                item.Action
+            }).ToArray(),
+            resultPath = LogDirectory + @"\" + FirstLogonOptimizeTaskTag + "-result.json"
+        };
+        var innerScript = Wrap(
+            FirstLogonOptimizeTaskTag + "-inner",
+            innerPayload,
+            OptimizeBody,
+            rebootRequired: false,
+            writeResultFile: true);
+        AddFirstLogonStageCommands(commands, FirstLogonOptimizeTaskTag, innerScript);
+        AddCommand(commands, FirstLogonOptimizeTaskTag, Wrap(
+            FirstLogonOptimizeTaskTag,
+            new { dryRun = false, summaryPath = LogDirectory + @"\optimize-summary.json" },
+            FirstLogonOptimizeRunBody,
+            rebootRequired: false));
+    }
+
+    private static void AddFirstLogonStageCommands(
+        List<FirstLogonCommandSpec> commands,
+        string tag,
+        string innerScript)
+    {
+        var innerPath = LogDirectory + @"\" + tag + "-phase.ps1";
+        var chunkIndex = 0;
+        for (var offset = 0; offset < innerScript.Length; offset += FirstLogonChunkSize)
+        {
+            var length = Math.Min(FirstLogonChunkSize, innerScript.Length - offset);
+            var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(innerScript.Substring(offset, length)));
+            var writeExpression = chunkIndex == 0
+                ? "[IO.File]::WriteAllText($innerPath, $chunk, (New-Object System.Text.UTF8Encoding($false)))"
+                : "[IO.File]::AppendAllText($innerPath, $chunk, (New-Object System.Text.UTF8Encoding($false)))";
+            var script = string.Create(CultureInfo.InvariantCulture, $$"""
+                $ErrorActionPreference = 'Stop'
+                $innerPath = '{{innerPath}}'
+                $chunk = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{encoded}}'))
+                [IO.Directory]::CreateDirectory('{{LogDirectory}}') | Out-Null
+                {{writeExpression}}
+                """);
+            chunkIndex++;
+            AddCommand(
+                commands,
+                string.Create(CultureInfo.InvariantCulture, $"{tag}-stage-{chunkIndex:00}"),
+                script);
+        }
+    }
+
+    private const string FirstLogonAppxRunBody = """
+        $via = 'system-task'
+        $innerFile = 'C:\ProgramData\DesktopOps\debloat\debloat-appx-01-phase.ps1'
+        $innerResult = $null
+        if ([IO.File]::Exists($innerFile)) {
+          $innerResult = Invoke-SystemTaskPhase $null 'debloat-appx-01' 480
+          if ($null -eq $innerResult) {
+            $via = 'admin-fallback'
+            $innerOutput = @(& ([ScriptBlock]::Create([IO.File]::ReadAllText($innerFile))))
+            if ($innerOutput.Count -gt 0) { $innerResult = $innerOutput[$innerOutput.Count - 1] }
+          }
+        }
+        else { $via = 'phase-file-missing' }
+        if ($null -ne $innerResult) {
+          foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
+          foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+          $verified = [bool]$innerResult.verified
+          $details = [pscustomobject]@{ via = $via; remaining = @($innerResult.details.remaining); remainingProvisioned = @($innerResult.details.remainingProvisioned); remainingDependencies = @($innerResult.details.remainingDependencies) }
+        }
+        else {
+          $verified = $false
+          Add-Skip 'debloat-appx-01' 'inner-result-missing'
+          $details = [pscustomobject]@{ via = $via }
+        }
+        try {
+          $summaryPath = [string]$data.summaryPath
+          if ($summaryPath) {
+            $summary = [pscustomobject]@{
+              stepId = 'debloat-appx-01'
+              via = $via
+              changes = @($changes).Count
+              skipped = @($skippedItems).Count
+              verified = $verified
+              remaining = @($details.remaining)
+              remainingProvisioned = @($details.remainingProvisioned)
+              remainingDependencies = @($details.remainingDependencies)
+            }
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($summaryPath)) | Out-Null
+            [IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+          }
+        } catch { }
+        """;
+
+    private const string FirstLogonOptimizeRunBody = """
+        $via = 'system-task'
+        $innerFile = 'C:\ProgramData\DesktopOps\debloat\debloat-optimize-phase.ps1'
+        $innerResult = $null
+        if ([IO.File]::Exists($innerFile)) {
+          $innerResult = Invoke-SystemTaskPhase $null 'debloat-optimize' 240
+          if ($null -eq $innerResult) {
+            $via = 'admin-fallback'
+            $innerOutput = @(& ([ScriptBlock]::Create([IO.File]::ReadAllText($innerFile))))
+            if ($innerOutput.Count -gt 0) { $innerResult = $innerOutput[$innerOutput.Count - 1] }
+          }
+        }
+        else { $via = 'phase-file-missing' }
+        if ($null -ne $innerResult) {
+          foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
+          foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+          $verified = [bool]$innerResult.verified
+          $details = [pscustomobject]@{ via = $via }
+        }
+        else {
+          $verified = $false
+          Add-Skip 'debloat-optimize' 'inner-result-missing'
+          $details = [pscustomobject]@{ via = $via }
+        }
+        try {
+          $summaryPath = [string]$data.summaryPath
+          if ($summaryPath) {
+            $summary = [pscustomobject]@{
+              stepId = 'debloat-optimize'
+              via = $via
+              changes = @($changes).Count
+              skipped = @($skippedItems).Count
+              verified = $verified
+            }
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($summaryPath)) | Out-Null
+            [IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+          }
+        } catch { }
+        """;
 
     private static string BuildSystemTaskPhaseScript(
         string stepId,

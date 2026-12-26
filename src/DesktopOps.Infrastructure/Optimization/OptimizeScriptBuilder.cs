@@ -148,7 +148,16 @@ function Test-OptSvc([string]$n, [string]$t) {
   } catch { return $false }
 }
 $optLib = Join-Path $optLogDir 'optlib.ps1'
-if (Test-Path $optLib) { . $optLib }
+if (-not (Test-Path -LiteralPath $optLib)) {
+  for ($optWait = 0; $optWait -lt 60 -and -not (Test-Path -LiteralPath $optLib); $optWait++) {
+    Start-Sleep -Milliseconds 500
+  }
+}
+if (Test-Path -LiteralPath $optLib) {
+  try { . $optLib } catch { Opt-Log ('optlib load failed: ' + $_.Exception.Message) }
+} else {
+  Opt-Log 'optlib.ps1 missing after wait; optimize helper functions unavailable'
+}
 """;
 
     private const string HelperScript = """
@@ -311,6 +320,15 @@ if (Test-Path $optNotifyFile) {
   Opt-Log 'refreshing explorer'
   Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
 }
+try {
+  $optSummary = [pscustomobject]@{
+    stage = 'optimize-catalog'
+    completed = $true
+    finishedAt = (Get-Date).ToString('s')
+    log = $optLog
+  }
+  [IO.File]::WriteAllText((Join-Path $optLogDir 'summary.json'), ($optSummary | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+} catch { }
 Opt-Log 'all done'
 """;
 

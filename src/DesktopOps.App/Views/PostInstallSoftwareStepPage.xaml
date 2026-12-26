@@ -1,0 +1,141 @@
+<Page
+    x:Class="DesktopOps.App.Views.PostInstallSoftwareStepPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:DesktopOps.App.ViewModels">
+    <Grid Padding="32,24,32,0" RowSpacing="{StaticResource Md3.Spacing.Md}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 行 0：标题与说明 -->
+        <StackPanel Spacing="4">
+            <TextBlock
+                Style="{StaticResource TitleTextBlockStyle}"
+                Text="重装后软件" />
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource BodyTextBlockStyle}"
+                Text="选择部署完成后在新系统首次登录时自动打开的软件安装清单；首登后仍需你确认才会开始下载安装。需手动安装或依赖本地安装包的条目不会随部署自动执行。"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- 行 1：目录状态 -->
+        <InfoBar
+            Grid.Row="1"
+            IsClosable="False"
+            IsOpen="{x:Bind ViewModel.IsStatusOpen, Mode=OneWay}"
+            Message="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+            Severity="Informational" />
+
+        <!-- 行 2：软件清单（按阶段分组） -->
+        <ScrollViewer
+            Grid.Row="2"
+            HorizontalScrollBarVisibility="Disabled"
+            HorizontalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Groups}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PostInstallSoftwareGroupViewModel">
+                        <Border
+                            Margin="0,0,0,8"
+                            Padding="16,12"
+                            Style="{StaticResource Gnome.CardStyle}">
+                            <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                <TextBlock
+                                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                                    Text="{x:Bind PhaseName}"
+                                    TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{x:Bind Items}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PostInstallSoftwareItemViewModel">
+                                            <Grid
+                                                Padding="0,6"
+                                                ColumnSpacing="{StaticResource Md3.Spacing.Sm}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox
+                                                    MinWidth="0"
+                                                    VerticalAlignment="Top"
+                                                    IsChecked="{x:Bind IsChecked, Mode=TwoWay}"
+                                                    IsEnabled="{x:Bind CanToggle, Mode=OneWay}" />
+                                                <StackPanel
+                                                    Grid.Column="1"
+                                                    Spacing="2">
+                                                    <TextBlock
+                                                        Style="{StaticResource BodyTextBlockStyle}"
+                                                        Text="{x:Bind Name}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind SourceLine}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                                        Text="{x:Bind UnavailableText}"
+                                                        TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 行 3：吸底汇总与导航 -->
+        <Border
+            Grid.Row="3"
+            Padding="0,12,0,16"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        Style="{StaticResource BodyTextBlockStyle}"
+                        Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="勾选的条目会随 DesktopOps 复制到新系统；首次登录后自动打开软件安装页，再次确认后才会安装。"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Button
+                        Click="OnBackClick"
+                        Content="上一步"
+                        Style="{StaticResource Gnome.TextButtonStyle}" />
+                    <Button
+                        Click="OnNextClick"
+                        Content="下一步"
+                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                        Style="{StaticResource AccentButtonStyle}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

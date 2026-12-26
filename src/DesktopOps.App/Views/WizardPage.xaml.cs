@@ -21,7 +21,7 @@ public sealed partial class WizardPage : Page
         [typeof(DeployTargetStepPage)],
         [typeof(AccountStepPage)],
         [typeof(DomainJoinStepPage), typeof(NetworkConfigStepPage)],
-        [typeof(OptimizationStepPage)],
+        [typeof(OptimizationStepPage), typeof(PostInstallSoftwareStepPage)],
         [typeof(ConfirmStepPage)]
     ];
 
@@ -151,6 +151,7 @@ public sealed partial class WizardPage : Page
         flyout.Items.Add(CreateAdvancedNavItem("加入公司域", typeof(DomainJoinStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("网络配置", typeof(NetworkConfigStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("系统优化", typeof(OptimizationStepPage)));
+        flyout.Items.Add(CreateAdvancedNavItem("重装后软件", typeof(PostInstallSoftwareStepPage)));
         flyout.Items.Add(CreateAdvancedNavItem("确认与生成（导出配置包）", typeof(ConfirmStepPage)));
         flyout.ShowAt((FrameworkElement)sender);
     }
@@ -230,6 +231,7 @@ public sealed partial class WizardPage : Page
         _ when pageType == typeof(DomainJoinStepPage) => 40,
         _ when pageType == typeof(NetworkConfigStepPage) => 50,
         _ when pageType == typeof(OptimizationStepPage) => 60,
+        _ when pageType == typeof(PostInstallSoftwareStepPage) => 65,
         _ when pageType == typeof(ConfirmStepPage) => 70,
         _ => 0
     };

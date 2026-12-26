@@ -118,7 +118,7 @@ public sealed partial class OptimizationStepPage : Page
     {
         if (ViewModel.CanGoNext)
         {
-            Frame?.Navigate(typeof(ConfirmStepPage));
+            Frame?.Navigate(typeof(PostInstallSoftwareStepPage));
         }
     }
 }

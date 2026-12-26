@@ -265,21 +265,13 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                 switch (item.Source)
                 {
                     case OptimizeItemSource.Catalog:
-                        if (group.Phase == OptimizePhase.Security)
+                        item.IsChecked = false;
+                        if (item.IsCombo && item.Options.Count > 0)
                         {
-                            ApplySecurityDefault(item);
-                        }
-                        else
-                        {
-                            item.IsChecked = false;
-                            if (item.IsCombo && item.Options.Count > 0)
-                            {
-                                item.SelectedOption = item.Options[0];
-                            }
-
-                            ApplyDefaultCatalogItem(item);
+                            item.SelectedOption = item.Options[0];
                         }
 
+                        ApplyDefaultCatalogItem(item, group.Phase == OptimizePhase.Security);
                         break;
                     case OptimizeItemSource.DebloatOptimize:
                         item.IsChecked = IsDefaultDebloatEnabled(item.GroupKey);
@@ -978,7 +970,17 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     {
         _suppressSync = true;
         var selection = _session.Optimization.Selection;
+        if (selection is null && _session.Optimization.DebloatConfigured)
+        {
+            selection = OptimizationDefaultSelectionResolver.EmptyDebloatSelection;
+        }
+
         var catalogSelection = _session.Optimization.CatalogSelection;
+        if (catalogSelection is null && _session.Optimization.CatalogConfigured)
+        {
+            catalogSelection = new OptimizeCatalogSelection();
+        }
+
         if (catalogSelection is not null && _mergeMap is not null)
         {
             catalogSelection = _mergeMap.Normalize(catalogSelection);
@@ -1017,14 +1019,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
                     case OptimizeItemSource.Catalog:
                         if (catalogSelection is null)
                         {
-                            if (group.Phase == OptimizePhase.Security)
-                            {
-                                ApplySecurityDefault(item);
-                            }
-                            else
-                            {
-                                ApplyDefaultCatalogItem(item);
-                            }
+                            ApplyDefaultCatalogItem(item, group.Phase == OptimizePhase.Security);
                         }
                         else
                         {
@@ -1046,16 +1041,18 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     }
 
     private bool IsDefaultDebloatEnabled(string? groupKey)
-        => _defaults is null
-            || !_defaults.DisabledDebloatGroups.Contains(groupKey ?? string.Empty, StringComparer.Ordinal);
+        => OptimizationDefaultSelectionResolver.IsDefaultDebloatGroupEnabled(_defaults, groupKey);
 
-    private void ApplyDefaultCatalogItem(OptimizeItemViewModel item)
+    private void ApplyDefaultCatalogItem(OptimizeItemViewModel item, bool securityPhase)
     {
         if (item.IsCombo)
         {
-            if (_defaults is not null
-                && item.Id is not null
-                && _defaults.ComboOptions.TryGetValue(item.Id, out var optionId)
+            var optionId = OptimizationDefaultSelectionResolver.ResolveDefaultComboOptionId(
+                _defaults,
+                item.Id,
+                securityPhase,
+                item.Options.Select(option => option.OptionId).ToList());
+            if (optionId is not null
                 && item.Options.FirstOrDefault(option =>
                     string.Equals(option.OptionId, optionId, StringComparison.Ordinal)) is { } match)
             {
@@ -1065,18 +1062,10 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             return;
         }
 
-        item.IsChecked = _defaults?.EnabledItems.Contains(item.Id, StringComparer.Ordinal) == true;
-    }
-
-    private static void ApplySecurityDefault(OptimizeItemViewModel item)
-    {
-        if (item.IsCombo)
-        {
-            item.SelectedOption = item.Options.Skip(1).FirstOrDefault() ?? item.Options[0];
-            return;
-        }
-
-        item.IsChecked = true;
+        item.IsChecked = OptimizationDefaultSelectionResolver.IsDefaultCatalogCheckboxEnabled(
+            _defaults,
+            item.Id,
+            securityPhase);
     }
 
     private static void RestoreCatalogItem(OptimizeItemViewModel item, OptimizeCatalogSelection? selection)
@@ -1149,6 +1138,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         if (selection is not null)
         {
             _session.Optimization.Selection = selection;
+            _session.Optimization.DebloatConfigured = true;
             if (_probeState == AppxProbeState.Completed)
             {
                 _session.Optimization.AppxPolicyVersion = OptimizationState.CurrentAppxPolicyVersion;
@@ -1171,7 +1161,9 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             }
         }
 
-        _session.Optimization.CatalogSelection = catalogSelection.IsEmpty ? null : catalogSelection;
+        // 保留空选择（不以 null 表示“全不选”），避免与“尚未配置、应取默认值”混淆。
+        _session.Optimization.CatalogSelection = catalogSelection;
+        _session.Optimization.CatalogConfigured = true;
         var oem = ItemsOf(OptimizeItemSource.Oem).FirstOrDefault();
         if (oem is not null)
         {

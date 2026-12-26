@@ -228,6 +228,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
     /// <returns>是否生成成功。</returns>
     public bool Generate()
     {
+        OptimizationSelectionMaterializer.EnsureMaterialized(_session, AppContext.BaseDirectory);
         var configuration = _session.Configuration;
         if (_session.IsServerImage)
         {
@@ -488,7 +489,24 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 "Review.FinalItemOptimize",
                 phases.Count,
                 phases.Count(phase => phase.RebootRequired)));
+        items.Add(BuildPostInstallSoftwareItem());
         return items;
+    }
+
+    /// <summary>构造“重装后自动软件”最终确认条目（未选择时明确说明首登仍会打开软件页但不会自动安装）。</summary>
+    private string BuildPostInstallSoftwareItem()
+    {
+        var selection = _session.SoftwareSelection;
+        if (selection is null || selection.Count == 0)
+        {
+            return "重装后自动软件：未选择（首登后仍会自动打开软件安装页，不会自动安装任何软件）";
+        }
+
+        var names = PostInstallSoftwareViewModel.ResolveDisplayNames(selection);
+        var shown = names.Count <= 8
+            ? string.Join("、", names)
+            : string.Join("、", names.Take(8)) + " 等";
+        return $"重装后自动软件：{selection.Count} 项（{shown}）；DesktopOps 将复制安装程序到新系统，首登后自动打开软件安装页，再次确认后开始安装";
     }
 
     /// <summary>生成部署计划（dry-run）：零写盘，只输出执行链预演与工件。</summary>
@@ -681,9 +699,13 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         var set = DebloatManifestLoader.Load(directory);
-        var effective = _session.Optimization.Selection is { } selection
-            ? DebloatCatalog.Apply(set, selection)
-            : set;
+        var defaults = OptimizeDefaultsMap.LoadDefault(AppContext.BaseDirectory);
+        var selection = OptimizationDefaultSelectionResolver.ResolveDebloatSelection(
+            _session.Optimization.Selection,
+            _session.Optimization.DebloatConfigured,
+            set,
+            defaults);
+        var effective = DebloatCatalog.Apply(set, selection);
         var commands = DebloatScriptBuilder.BuildFirstLogonCommands(effective);
         _lastDebloatSet = effective;
         return commands.Count > 0 ? commands : null;
@@ -699,12 +721,6 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             return [];
         }
 
-        var selection = _session.Optimization.CatalogSelection;
-        if (selection is null || selection.IsEmpty)
-        {
-            return [];
-        }
-
         var directory = Path.Combine(AppContext.BaseDirectory, "manifests", "optimize");
         if (!Directory.Exists(directory))
         {
@@ -714,6 +730,26 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         var catalogs = OptimizeCatalogLoader.LoadDirectory(directory).ToList();
         var mergeMap = OptimizeMergeMap.LoadDefault(AppContext.BaseDirectory);
         var applicability = OptimizeApplicabilityMap.LoadDefault(AppContext.BaseDirectory);
+        var defaults = OptimizeDefaultsMap.LoadDefault(AppContext.BaseDirectory);
+        var taxonomy = OptimizeTaxonomyMap.LoadDefault(AppContext.BaseDirectory);
+        var selection = OptimizationDefaultSelectionResolver.ResolveCatalogSelection(
+            _session.Optimization.CatalogSelection,
+            _session.Optimization.CatalogConfigured,
+            catalogs,
+            defaults,
+            mergeMap,
+            applicability,
+            taxonomy,
+            _session.ImageOs);
+        _session.Optimization.CatalogSelection = selection;
+        _session.Optimization.CatalogConfigured = true;
+        _lastCatalogs = catalogs;
+        if (selection.IsEmpty)
+        {
+            _lastCatalogSelection = selection;
+            return [];
+        }
+
         var normalized = OptimizeConsistencyAudit.FilterSelection(
             catalogs,
             mergeMap.Normalize(selection),
@@ -726,7 +762,6 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             "optimize",
             OptimizeGpoMap.LoadDefault(AppContext.BaseDirectory),
             mergeMap);
-        _lastCatalogs = catalogs;
         _lastCatalogSelection = normalized;
         _lastCatalogCommands = commands;
         return commands;

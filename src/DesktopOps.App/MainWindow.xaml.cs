@@ -60,7 +60,8 @@ public sealed partial class MainWindow : Window
         RootGrid.SizeChanged += OnRootSizeChanged;
         ContentFrame.Navigated += OnFrameNavigated;
         ApplyThemeMode(((App)Application.Current).Services.Settings.Appearance.ThemeMode);
-        ContentFrame.Navigate(typeof(ExecutionPage));
+        var initialRoute = ((App)Application.Current).Services.ConsumeInitialRoute();
+        NavigateToTag(initialRoute ?? "execution");
     }
 
     /// <summary>按外观设置切换根元素明暗模式。</summary>
@@ -303,7 +304,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void NavigateToTag(string tag)
+    internal void NavigateToTag(string tag)
     {
         var pageType = tag switch
         {

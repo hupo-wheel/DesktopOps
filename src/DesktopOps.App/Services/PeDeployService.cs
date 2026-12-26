@@ -2,10 +2,12 @@ using System.Globalization;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using DesktopOps.App.ViewModels;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Drivers;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Settings;
+using DesktopOps.Core.Software;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Drivers;
@@ -17,6 +19,7 @@ using DesktopOps.Infrastructure.Pe.Bcd;
 using DesktopOps.Infrastructure.Pe.Guided;
 using DesktopOps.Infrastructure.Pe.Injection;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Software;
 
 namespace DesktopOps.App.Services;
 
@@ -71,6 +74,9 @@ public sealed record PeDeployPlanOptions
 
     /// <summary>覆盖设置中的完全离线模式开关（默认 null 取设置）。</summary>
     public bool? OfflineMode { get; init; }
+
+    /// <summary>部署后自动打开的软件安装清单（软件 ID）；null 表示沿用向导会话中的选择（会话未配置时取目录 DefaultSelected）。</summary>
+    public IReadOnlyList<string>? PostInstallSoftwareIds { get; init; }
 }
 
 /// <summary>PE 部署计划生成结果。</summary>
@@ -309,6 +315,8 @@ public sealed class PeDeployService
             return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, ["暂存目录不能为空。"]);
         }
 
+        OptimizationSelectionMaterializer.EnsureMaterialized(_session, AppContext.BaseDirectory);
+
         // 闭环默认 auto：确认串留空时按当前四要素自动生成并固化进计划（计划哈希 + 人工授权负责绑定）。
         _lastDriverPreparation = null;
         var planInput = BuildPlanInput(options, out var errors);
@@ -332,6 +340,45 @@ public sealed class PeDeployService
 
             mediaStage = staged;
             progress?.Report("安装介质已就绪：" + staged.MediaRoot + (staged.Reused ? "（复用已有）" : "（已复制）"));
+
+            // 部署后自动安装载荷：把自包含 DesktopOps 与勾选软件快照复制到同一非目标介质。
+            progress?.Report("正在准备部署后自动安装所需的应用与软件清单…");
+            var postInstallIds = await ResolvePostInstallSoftwareIdsAsync(options, cancellationToken).ConfigureAwait(false);
+            PostDeployPayloadStageResult payloadStage;
+            try
+            {
+                payloadStage = await new PostDeployPayloadStager().StageAsync(
+                    AppContext.BaseDirectory,
+                    staged.MediaRoot,
+                    postInstallIds,
+                    appVersion: "0.2.0-p2",
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+            {
+                return new DeploymentPrepareResult(
+                    false,
+                    string.Empty,
+                    string.Empty,
+                    0,
+                    null,
+                    ["准备部署后自动安装载荷失败：" + exception.Message]);
+            }
+
+            if (!payloadStage.Succeeded)
+            {
+                return new DeploymentPrepareResult(
+                    false,
+                    string.Empty,
+                    string.Empty,
+                    0,
+                    null,
+                    payloadStage.Errors.Count > 0 ? payloadStage.Errors : ["准备部署后自动安装载荷失败。"]);
+            }
+
+            progress?.Report("部署后自动安装载荷已就绪：" + payloadStage.AppTargetDirectory
+                + "（软件 " + postInstallIds.Count + " 项）");
 
             if (_driverPreparation is not null)
             {
@@ -426,6 +473,7 @@ public sealed class PeDeployService
             }
         }
 
+        progress?.Report("正在生成 v2 部署计划…");
         var unattendContent = string.IsNullOrWhiteSpace(_session.LastGeneratedXml)
             ? null
             : _session.LastGeneratedXml;
@@ -517,6 +565,56 @@ public sealed class PeDeployService
         // WIM/ESD 源落位后内容不变（WimSha256 即缓存文件哈希）；ISO 源从光盘解出，内容哈希未知。
         var wimSha = format != ImageSourceFormat.Iso ? sha : null;
         return new DeploymentImage(image.FileName, format, sha, image.SizeBytes, mediaRelative, wimRelative, wimSha);
+    }
+
+    /// <summary>
+    /// 解析部署后自动安装的软件标识：调用方显式传入时优先；否则读取向导会话选择，
+    /// 会话未配置（null）时取软件目录 DefaultSelected 中可自动执行的条目，并过滤掉不可自动执行的条目。
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolvePostInstallSoftwareIdsAsync(
+        PeDeployPlanOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (options.PostInstallSoftwareIds is { } explicitIds)
+        {
+            return explicitIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+        }
+
+        var catalog = new ManifestSoftwareCatalogProvider(
+            Path.Combine(AppContext.BaseDirectory, "manifests", "software", "catalog.yaml"));
+        var resolved = await PostInstallSoftwareViewModel
+            .ResolveEffectiveSelectionAsync(_session, catalog, cancellationToken)
+            .ConfigureAwait(false);
+        if (resolved.Count == 0)
+        {
+            return resolved;
+        }
+
+        SoftwareCatalogResult catalogResult;
+        try
+        {
+            catalogResult = await catalog.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return resolved;
+        }
+
+        if (!catalogResult.Available || catalogResult.Items.Count == 0)
+        {
+            return resolved;
+        }
+
+        var selectable = catalogResult.Items
+            .Where(PostInstallSoftwareViewModel.IsAutoInstallable)
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        return resolved.Where(selectable.Contains).ToList();
     }
 
     private async Task<MediaStageResult> StageMediaAsync(IProgress<string>? progress, CancellationToken cancellationToken)
@@ -1221,6 +1319,15 @@ public sealed class PeDeployService
             draft.EmitFirstBootEvidence = options.EmitFirstBootEvidence;
             draft.ConfirmToken = options.ConfirmToken ?? string.Empty;
             draft.BcdToken = options.BcdToken ?? string.Empty;
+            if (draft.SoftwareSelection is null && options.PostInstallSoftwareIds is not null)
+            {
+                draft.SoftwareSelection = options.PostInstallSoftwareIds
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Select(id => id.Trim())
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+            }
+
             _drafts.Save(draft);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -1338,6 +1445,11 @@ public sealed class PeDeployService
 
     private bool IsWindowsUpdateDriverDisabledByOptimization()
     {
+        if (_session.Optimization.CatalogSelection is null && !_session.Optimization.CatalogConfigured)
+        {
+            OptimizationSelectionMaterializer.EnsureMaterialized(_session, AppContext.BaseDirectory);
+        }
+
         var selection = _session.Optimization.CatalogSelection;
         if (selection is null || selection.EnabledItems.Count == 0)
         {

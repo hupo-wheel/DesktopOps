@@ -24,6 +24,9 @@ public sealed record StageExecutionOptions
     /// <summary>已获显式授权的变更执行。</summary>
     public bool AllowMutatingOperations { get; init; }
 
+    /// <summary>步骤开始回调（可选；在耗时动作前触发，界面异常不得影响部署）。</summary>
+    public Action<string, string>? StepStarted { get; init; }
+
     /// <summary>步骤完成回调（可选；PE 侧用于进度心跳与可见控制台输出，不参与计划与校验）。</summary>
     public Action<StageStepResult>? StepCompleted { get; init; }
 

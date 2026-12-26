@@ -39,6 +39,12 @@ public sealed record UnattendWriteRequest
     /// <summary>外置首登脚本的落盘目录（目标系统 Windows\Setup\Scripts\DesktopOps 在部署盘的对应路径）。</summary>
     public string? ScriptsDirectory { get; init; }
 
+    /// <summary>是否启用部署后自动安装（specialize 注册首登一次性任务 DesktopOpsPostDeploy）。</summary>
+    public bool PostDeployEnabled { get; init; }
+
+    /// <summary>部署盘上写入首登任务 XML 的路径（如 W:\Windows\Setup\Scripts\DesktopOps\desktopops-postdeploy.xml）。</summary>
+    public string? PostDeployTaskXmlPath { get; init; }
+
     /// <summary>作业标识（写入清理报告，可选）。</summary>
     public string? JobId { get; init; }
 }
@@ -51,6 +57,12 @@ public static class UnattendGenerator
 
     private const string FirstLogonPlaceholder = "<!--FirstBootEvidence-->";
 
+    /// <summary>目标系统内的应用安装目录（固定 C: 系统盘）。</summary>
+    private const string InOsInstalledAppDirectory = @"C:\Program Files\" + PostDeployConstants.InstalledDirectoryName;
+
+    /// <summary>目标系统内的任务计划 XML 命名空间。</summary>
+    private const string TaskXmlNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
     private static readonly XNamespace Ns = "urn:schemas-microsoft-com:unattend";
     private static readonly XNamespace Wcm = "http://schemas.microsoft.com/WMIConfig/2002/State";
 
@@ -58,12 +70,15 @@ public static class UnattendGenerator
     /// <param name="emitFirstBootEvidence">为 true 时注入首登系统任务（证据标记 + 自清理）。</param>
     /// <param name="evidenceShareUnc">证据共享 UNC（可选；空则只写本地）。</param>
     /// <param name="cleanup">首登自清理动作清单（可选）。</param>
+    /// <param name="drivers">首登延后驱动与显卡保护节点（可选）。</param>
+    /// <param name="postDeployEnabled">为 true 时追加部署后首登一次性任务注册命令。</param>
     /// <returns>XML 文本。</returns>
     public static string BuildXml(
         bool emitFirstBootEvidence = false,
         string? evidenceShareUnc = null,
         DeploymentCleanup? cleanup = null,
-        DeploymentDriverFirstLogon? drivers = null)
+        DeploymentDriverFirstLogon? drivers = null,
+        bool postDeployEnabled = false)
     {
         var xml = """
            <?xml version="1.0" encoding="utf-8"?>
@@ -123,16 +138,92 @@ public static class UnattendGenerator
            </unattend>
            """;
         var needsTask = FirstLogonScriptBuilder.NeedsScript(emitFirstBootEvidence, cleanup, drivers);
+        var injected = new StringBuilder();
+        if (needsTask)
+        {
+            injected.Append(BuildCommandElement(2, FirstLogonScriptBuilder.BuildTaskRegisterCommand()));
+        }
+
+        if (postDeployEnabled)
+        {
+            injected.Append(BuildCommandElement(needsTask ? 3 : 2, PostDeployConstants.LaunchTaskRegisterCommand));
+        }
+
         return xml.Replace(
             FirstLogonPlaceholder,
-            needsTask ? BuildFirstLogonCommandElement() : string.Empty,
+            injected.ToString(),
             StringComparison.Ordinal);
+    }
+
+    /// <summary>生成部署后首登一次性任务 XML（登录触发延迟 12 秒，Users 组最高权限，启动 DesktopOps 软件安装页）。</summary>
+    /// <returns>任务计划 XML 文本（UTF-16 声明；Task Scheduler 不接受无 BOM UTF-8）。</returns>
+    public static string BuildPostDeployTaskXml()
+    {
+        XNamespace ns = TaskXmlNamespace;
+        var document = new XDocument(
+            new XDeclaration("1.0", "UTF-16", null),
+            new XElement(
+                ns + "Task",
+                new XAttribute("version", "1.2"),
+                new XElement(
+                    ns + "RegistrationInfo",
+                    new XElement(ns + "Author", "DesktopOps"),
+                    new XElement(
+                        ns + "Description",
+                        "DesktopOps 部署后一次性软件安装任务：首次交互登录时启动 DesktopOps（"
+                            + PostDeployConstants.AppLaunchArguments + "）。")),
+                new XElement(
+                    ns + "Triggers",
+                    new XElement(
+                        ns + "LogonTrigger",
+                        new XElement(ns + "Enabled", "true"),
+                        new XElement(ns + "Delay", "PT12S"))),
+                new XElement(
+                    ns + "Principals",
+                    new XElement(
+                        ns + "Principal",
+                        new XAttribute("id", "Author"),
+                        new XElement(ns + "GroupId", "S-1-5-32-545"),
+                        new XElement(ns + "RunLevel", "HighestAvailable"))),
+                new XElement(
+                    ns + "Settings",
+                    new XElement(ns + "MultipleInstancesPolicy", "IgnoreNew"),
+                    new XElement(ns + "DisallowStartIfOnBatteries", "false"),
+                    new XElement(ns + "StopIfGoingOnBatteries", "false"),
+                    new XElement(ns + "AllowHardTerminate", "true"),
+                    new XElement(ns + "StartWhenAvailable", "true"),
+                    new XElement(ns + "AllowStartOnDemand", "true"),
+                    new XElement(ns + "Enabled", "true"),
+                    new XElement(ns + "Hidden", "false"),
+                    new XElement(ns + "RunOnlyIfIdle", "false"),
+                    new XElement(ns + "WakeToRun", "false"),
+                    new XElement(ns + "ExecutionTimeLimit", "PT0S")),
+                new XElement(
+                    ns + "Actions",
+                    new XAttribute("Context", "Author"),
+                    new XElement(
+                        ns + "Exec",
+                        new XElement(
+                            ns + "Command",
+                            Path.Combine(InOsInstalledAppDirectory, PostDeployConstants.AppExecutableName)),
+                        new XElement(ns + "Arguments", PostDeployConstants.AppLaunchArguments),
+                        new XElement(ns + "WorkingDirectory", InOsInstalledAppDirectory)))));
+        return document.ToString();
     }
 
     /// <summary>向源 unattend XML 注入首登系统任务命令（specialize 的 Microsoft-Windows-Deployment\RunSynchronous，幂等）。</summary>
     /// <param name="xml">源 XML 全文。</param>
+    /// <param name="postDeployEnabled">为 true 时同时注入部署后首登一次性任务注册命令。</param>
     /// <returns>注入后的 XML 全文。</returns>
-    internal static string InjectFirstLogonTask(string xml)
+    internal static string InjectFirstLogonTask(string xml, bool postDeployEnabled = false)
+        => InjectTaskCommands(xml, firstLogon: true, postDeploy: postDeployEnabled);
+
+    /// <summary>向源 unattend XML 注入首登任务与/或部署后首登一次性任务注册命令（幂等，Order 唯一）。</summary>
+    /// <param name="xml">源 XML 全文。</param>
+    /// <param name="firstLogon">是否注入首登任务（证据标记 + 自清理）。</param>
+    /// <param name="postDeploy">是否注入部署后首登一次性任务注册命令。</param>
+    /// <returns>注入后的 XML 全文。</returns>
+    internal static string InjectTaskCommands(string xml, bool firstLogon, bool postDeploy)
     {
         var document = XDocument.Parse(xml);
         var root = document.Root ?? throw new InvalidOperationException("unattend 源文件缺少根元素。");
@@ -167,11 +258,26 @@ public static class UnattendGenerator
             deployment.Add(runSynchronous);
         }
 
-        var command = FirstLogonScriptBuilder.BuildTaskRegisterCommand();
-        var exists = runSynchronous.Elements(ns + "RunSynchronousCommand")
-            .Any(item => string.Equals((string?)item.Element(ns + "Path"), command, StringComparison.Ordinal));
-        if (!exists)
+        var commands = new List<string>(2);
+        if (firstLogon)
         {
+            commands.Add(FirstLogonScriptBuilder.BuildTaskRegisterCommand());
+        }
+
+        if (postDeploy)
+        {
+            commands.Add(PostDeployConstants.LaunchTaskRegisterCommand);
+        }
+
+        foreach (var command in commands)
+        {
+            var exists = runSynchronous.Elements(ns + "RunSynchronousCommand")
+                .Any(item => string.Equals((string?)item.Element(ns + "Path"), command, StringComparison.Ordinal));
+            if (exists)
+            {
+                continue;
+            }
+
             var nextOrder = 1;
             foreach (var order in runSynchronous.Elements(ns + "RunSynchronousCommand")
                          .Select(item => int.TryParse((string?)item.Element(ns + "Order"), out var value) ? value : 0))
@@ -193,12 +299,12 @@ public static class UnattendGenerator
         return declaration + root.ToString(SaveOptions.DisableFormatting) + Environment.NewLine;
     }
 
-    private static string BuildFirstLogonCommandElement()
+    private static string BuildCommandElement(int order, string path)
         => new XElement(
                 Ns + "RunSynchronousCommand",
                 new XAttribute(Wcm + "action", "add"),
-                new XElement(Ns + "Order", "2"),
-                new XElement(Ns + "Path", FirstLogonScriptBuilder.BuildTaskRegisterCommand()))
+                new XElement(Ns + "Order", order),
+                new XElement(Ns + "Path", path))
             .ToString(SaveOptions.DisableFormatting);
 
     /// <summary>写入 unattend.xml（dry-run 只渲染预览；提供 sourcePath 则复制其内容，缺省用内置默认 XML）。</summary>
@@ -240,12 +346,18 @@ public static class UnattendGenerator
         var sourcePath = request.SourcePath;
         var sourceContent = request.SourceContent;
         var needsFirstLogon = FirstLogonScriptBuilder.NeedsScript(request.EmitFirstBootEvidence, request.Cleanup, request.FirstLogonDrivers);
+        var needsInjection = needsFirstLogon || request.PostDeployEnabled;
         var commandLine = sourceContent is not null
             ? "写入 " + targetPath + "（使用预读的 unattend 内容）"
             : sourcePath is null ? "写入 " + targetPath : "复制 " + sourcePath + " → " + targetPath;
         if (needsFirstLogon)
         {
             commandLine += "（含首登任务 " + FirstLogonScriptBuilder.TaskName + "）";
+        }
+
+        if (request.PostDeployEnabled)
+        {
+            commandLine += "（含部署后首登任务 " + PostDeployConstants.LaunchTaskName + "）";
         }
 
         if (request.FirstLogonScripts.Count > 0)
@@ -258,9 +370,16 @@ public static class UnattendGenerator
             var preview = sourceContent is not null
                 ? sourceContent
                 : sourcePath is null
-                    ? BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup)
+                    ? BuildXml(
+                        request.EmitFirstBootEvidence,
+                        request.EvidenceShareUnc,
+                        request.Cleanup,
+                        postDeployEnabled: request.PostDeployEnabled)
                     : "复制 " + sourcePath + " 到 " + targetPath
-                      + (needsFirstLogon ? "（注入首登任务 " + FirstLogonScriptBuilder.TaskName + "）" : string.Empty);
+                      + (needsFirstLogon ? "（注入首登任务 " + FirstLogonScriptBuilder.TaskName + "）" : string.Empty)
+                      + (request.PostDeployEnabled
+                          ? "（注入部署后首登任务 " + PostDeployConstants.LaunchTaskName + "）"
+                          : string.Empty);
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Planned, null, null, preview);
         }
 
@@ -269,6 +388,13 @@ public static class UnattendGenerator
             return new StageStepResult(
                 StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null,
                 "需要写入首登任务但未提供 FirstLogonScriptPath。");
+        }
+
+        if (request.PostDeployEnabled && string.IsNullOrWhiteSpace(request.PostDeployTaskXmlPath))
+        {
+            return new StageStepResult(
+                StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null,
+                "启用部署后自动安装但未提供 PostDeployTaskXmlPath。");
         }
 
         if (request.FirstLogonScripts.Count > 0 && string.IsNullOrWhiteSpace(request.ScriptsDirectory))
@@ -294,7 +420,7 @@ public static class UnattendGenerator
             string xml;
             if (sourceContent is not null)
             {
-                xml = needsFirstLogon ? InjectFirstLogonTask(sourceContent) : sourceContent;
+                xml = needsInjection ? InjectTaskCommands(sourceContent, needsFirstLogon, request.PostDeployEnabled) : sourceContent;
             }
             else if (sourcePath is not null)
             {
@@ -304,11 +430,16 @@ public static class UnattendGenerator
                 }
 
                 var text = await File.ReadAllTextAsync(sourcePath, cancellationToken).ConfigureAwait(false);
-                xml = needsFirstLogon ? InjectFirstLogonTask(text) : text;
+                xml = needsInjection ? InjectTaskCommands(text, needsFirstLogon, request.PostDeployEnabled) : text;
             }
             else
             {
-                xml = BuildXml(request.EmitFirstBootEvidence, request.EvidenceShareUnc, request.Cleanup, request.FirstLogonDrivers);
+                xml = BuildXml(
+                    request.EmitFirstBootEvidence,
+                    request.EvidenceShareUnc,
+                    request.Cleanup,
+                    request.FirstLogonDrivers,
+                    request.PostDeployEnabled);
             }
 
             // Windows 会按 schema 拒绝 CommandLine 超过 1024 字符的 oobeSystem 应答文件；写入前先阻断，避免部署后无法开机。
@@ -316,6 +447,20 @@ public static class UnattendGenerator
             if (invalid is not null)
             {
                 return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, invalid);
+            }
+
+            if (request.PostDeployEnabled)
+            {
+                var taskXmlPath = request.PostDeployTaskXmlPath!;
+                var taskXmlDirectory = Path.GetDirectoryName(taskXmlPath);
+                if (!string.IsNullOrEmpty(taskXmlDirectory))
+                {
+                    Directory.CreateDirectory(taskXmlDirectory);
+                }
+
+                // Task Scheduler 的 schtasks /Create /XML 要求任务 XML 为 Unicode（UTF-16）；UTF-8 会报“无法切换编码”。
+                await File.WriteAllTextAsync(taskXmlPath, BuildPostDeployTaskXml(), Encoding.Unicode, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             if (request.FirstLogonScripts.Count > 0)

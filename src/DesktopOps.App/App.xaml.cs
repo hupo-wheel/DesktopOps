@@ -1,6 +1,8 @@
 using DesktopOps.App.Services;
 using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Fonts;
+using DesktopOps.Infrastructure.Processes;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -13,6 +15,10 @@ public partial class App : Application
 {
     private Window? _window;
     private readonly BundledFontProvisionResult? _fontProvisioning;
+    private AppStartupOptions _startupOptions = new(null, false);
+
+    /// <summary>进程启动参数（由 <see cref="Program.Main"/> 在创建应用前写入）。</summary>
+    public static string[] StartupArguments { get; set; } = [];
 
     /// <summary>
     /// 初始化应用实例：先供给随包界面字体，再加载全局 XAML 资源。
@@ -51,6 +57,14 @@ public partial class App : Application
         }
 
         Services = new AppServices(DispatcherQueue.GetForCurrentThread());
+        var options = AppStartupOptions.Parse(StartupArguments);
+        _startupOptions = options;
+        if (options.PostDeploy)
+        {
+            Services.RequestPostDeploySoftwarePage();
+        }
+
+        Services.SetInitialRoute(options.Route ?? (options.PostDeploy ? "software" : null));
         Services.Theme.ApplyInitial(Resources);
         _window = new MainWindow();
         _window.Closed += OnWindowClosed;
@@ -74,22 +88,118 @@ public partial class App : Application
                 }),
             CancellationToken.None);
 
-        if (_fontProvisioning is { Changed: true } provisioning)
+        if (_startupOptions.PostDeploy)
         {
+            await HandlePostDeployStartupAsync();
+        }
+
+        var fontLevel = _fontProvisioning is { } fontResult
+            && fontResult.BundledCount >= BundledFontProvisioner.KnownFonts.Count
+                ? LogLevel.Information
+                : LogLevel.Warning;
+        await Services.Logger.LogAsync(
+            LogEntry.Create(
+                fontLevel,
+                "app.fonts.provisioned",
+                properties: new Dictionary<string, object?>
+                {
+                    ["bundled"] = _fontProvisioning?.BundledCount ?? 0,
+                    ["copied"] = _fontProvisioning?.CopiedCount ?? 0,
+                    ["registered"] = _fontProvisioning?.RegisteredCount ?? 0,
+                    ["changed"] = _fontProvisioning?.Changed ?? false,
+                    ["error"] = _fontProvisioning is null ? UiFontBootstrap.LastError : null
+                }),
+            CancellationToken.None);
+
+        await Services.StartupSelfCheck.RunAsync();
+    }
+
+    private async Task HandlePostDeployStartupAsync()
+    {
+        await Services.Logger.LogAsync(
+            LogEntry.Create(
+                LogLevel.Information,
+                "app.postdeploy.startup",
+                properties: new Dictionary<string, object?>
+                {
+                    ["route"] = _startupOptions.Route,
+                    ["postDeploy"] = _startupOptions.PostDeploy,
+                    ["arguments"] = string.Join(' ', StartupArguments)
+                }),
+            CancellationToken.None);
+
+        await TryDeleteLaunchTaskAsync();
+
+        try
+        {
+            var shortcuts = PostDeployShortcutService.EnsureShortcuts(Services.Logger);
             await Services.Logger.LogAsync(
                 LogEntry.Create(
-                    LogLevel.Information,
-                    "app.fonts.provisioned",
+                    shortcuts > 0 ? LogLevel.Information : LogLevel.Warning,
+                    "app.postdeploy.shortcuts",
                     properties: new Dictionary<string, object?>
                     {
-                        ["bundled"] = provisioning.BundledCount,
-                        ["copied"] = provisioning.CopiedCount,
-                        ["registered"] = provisioning.RegisteredCount
+                        ["created"] = shortcuts,
+                        ["baseDirectory"] = AppContext.BaseDirectory
                     }),
                 CancellationToken.None);
         }
+        catch (Exception exception)
+        {
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    LogLevel.Warning,
+                    "app.postdeploy.shortcuts",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["created"] = 0,
+                        ["error"] = exception.Message
+                    }),
+                CancellationToken.None);
+        }
+    }
 
-        await Services.StartupSelfCheck.RunAsync();
+    private async Task TryDeleteLaunchTaskAsync()
+    {
+        try
+        {
+            var result = await Services.ProcessRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "schtasks.exe",
+                    Arguments = ["/delete", "/f", "/tn", PostDeployConstants.LaunchTaskName],
+                    Timeout = TimeSpan.FromSeconds(30)
+                },
+                CancellationToken.None);
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    result.Succeeded ? LogLevel.Information : LogLevel.Warning,
+                    "app.postdeploy.task_deleted",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["taskName"] = PostDeployConstants.LaunchTaskName,
+                        ["succeeded"] = result.Succeeded,
+                        ["exitCode"] = result.ExitCode,
+                        ["timedOut"] = result.TimedOut,
+                        ["error"] = result.Succeeded ? null : result.StandardError
+                    }),
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // 删除一次性计划任务失败不阻断应用启动。
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    LogLevel.Warning,
+                    "app.postdeploy.task_deleted",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["taskName"] = PostDeployConstants.LaunchTaskName,
+                        ["succeeded"] = false,
+                        ["error"] = exception.Message
+                    }),
+                CancellationToken.None);
+        }
     }
 
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)

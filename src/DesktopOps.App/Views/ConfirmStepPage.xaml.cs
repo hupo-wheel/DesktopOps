@@ -81,6 +81,12 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
+        if (OptimizationSelectionMaterializer.EnsureMaterialized(_services.Wizard, AppContext.BaseDirectory))
+        {
+            PersistDraft();
+        }
+
+        await ResolvePostInstallSelectionAsync();
         Review.Generate();
         await Review.GenerateDeployPlanAsync();
         await Pe.RefreshAsync();
@@ -90,7 +96,69 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private void OnBackClick(object sender, RoutedEventArgs e)
     {
         var isNovice = _services.Settings.WizardMode == DesktopOps.Core.Settings.WizardMode.Novice;
-        Frame?.Navigate(isNovice ? typeof(NoviceAccountPage) : typeof(OptimizationStepPage));
+        Frame?.Navigate(isNovice ? typeof(NoviceAccountPage) : typeof(PostInstallSoftwareStepPage));
+    }
+
+    private void OnEditPostInstallSoftwareClick(object sender, RoutedEventArgs e)
+        => Frame?.Navigate(typeof(PostInstallSoftwareStepPage));
+
+    /// <summary>把重装后软件选择固化为显式列表（未配置时取目录默认勾选）并刷新本页摘要。</summary>
+    private async Task ResolvePostInstallSelectionAsync()
+    {
+        try
+        {
+            var resolved = await PostInstallSoftwareViewModel
+                .ResolveEffectiveSelectionAsync(_services.Wizard, _services.SoftwareCatalog)
+                .ConfigureAwait(true);
+            if (_services.Wizard.SoftwareSelection is null)
+            {
+                _services.Wizard.SoftwareSelection = resolved;
+                PersistDraft();
+            }
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // 软件目录不可用时保留会话原值，摘要按现有选择展示。
+        }
+
+        UpdatePostInstallSummary();
+    }
+
+    private void UpdatePostInstallSummary()
+    {
+        if (PostInstallSummaryText is null)
+        {
+            return;
+        }
+
+        var selection = _services.Wizard.SoftwareSelection;
+        if (selection is null || selection.Count == 0)
+        {
+            PostInstallSummaryText.Text = "重装后自动软件：未选择（首登后仍会自动打开软件安装页，不会自动安装任何软件）";
+            return;
+        }
+
+        var names = PostInstallSoftwareViewModel.ResolveDisplayNames(selection);
+        var shown = names.Count <= 8
+            ? string.Join("、", names)
+            : string.Join("、", names.Take(8)) + " 等";
+        PostInstallSummaryText.Text = $"重装后自动软件：{selection.Count} 项（{shown}）";
+    }
+
+    private void PersistDraft()
+    {
+        try
+        {
+            var baseline = _services.DeploymentDrafts.TryLoad(DeploymentDraft.DefaultJobId, out _)
+                ?? DeploymentDraft.CreateDefault();
+            var draft = WizardDraftBinder.Capture(_services.Wizard, baseline);
+            _services.DeploymentDrafts.Save(draft);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
     }
 
     private async Task<IReadOnlyList<PreflightCheck>> RefreshPreflightAsync()

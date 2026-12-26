@@ -41,6 +41,58 @@ public sealed class DebloatScriptBuilderTests
     }
 
     [Fact]
+    public void FirstLogonCommands_Appx_And_Optimize_Use_Staged_SystemTasks()
+    {
+        var commands = DebloatScriptBuilder.BuildFirstLogonCommands(LoadSet());
+        var appx = commands.Where(command => command.Description.Contains("debloat-appx-01", StringComparison.Ordinal)).ToList();
+        var optimize = commands.Where(command => command.Description.Contains("debloat-optimize", StringComparison.Ordinal)).ToList();
+
+        commands.Should().OnlyContain(command =>
+            command.CommandLine.Length <= DebloatScriptBuilder.MaxCommandLineLength);
+        appx.Should().NotBeEmpty();
+        appx.Should().Contain(command => command.Description.EndsWith("debloat-appx-01", StringComparison.Ordinal));
+        appx.Should().Contain(command => command.Description.Contains("-stage-", StringComparison.Ordinal));
+        optimize.Should().Contain(command => command.Description == "DesktopOps debloat debloat-optimize");
+        optimize.Should().Contain(command => command.Description.Contains("-stage-", StringComparison.Ordinal));
+
+        var appxRun = DecodeCommandLine(appx.Single(command =>
+            command.Description.EndsWith("debloat-appx-01", StringComparison.Ordinal)).CommandLine);
+        appxRun.Should().Contain("Invoke-SystemTaskPhase $null 'debloat-appx-01'");
+        appxRun.Should().Contain("system-task");
+        appxRun.Should().Contain("debloat-appx-01-phase.ps1");
+        appxRun.Should().Contain("/RU SYSTEM");
+        ReadPayload(appxRun).GetProperty("summaryPath").GetString()
+            .Should().Be(@"C:\ProgramData\DesktopOps\debloat\appx-summary.json");
+        appxRun.Should().Contain("remainingProvisioned");
+        foreach (var stage in appx.Where(command => command.Description.Contains("-stage-", StringComparison.Ordinal)))
+        {
+            var script = DecodeCommandLine(stage.CommandLine);
+            script.Should().Contain("debloat-appx-01-phase.ps1");
+            script.Should().Contain("FromBase64String");
+        }
+
+        var optimizeRun = DecodeCommandLine(optimize.Single(command =>
+            command.Description == "DesktopOps debloat debloat-optimize").CommandLine);
+        optimizeRun.Should().Contain("Invoke-SystemTaskPhase $null 'debloat-optimize'");
+        optimizeRun.Should().Contain("debloat-optimize-phase.ps1");
+        optimizeRun.Should().Contain("/RU SYSTEM");
+        ReadPayload(optimizeRun).GetProperty("summaryPath").GetString()
+            .Should().Be(@"C:\ProgramData\DesktopOps\debloat\optimize-summary.json");
+    }
+
+    [Fact]
+    public void FirstLogonCommands_ExplicitEmptySelection_ProducesNoCommands()
+    {
+        var empty = DebloatCatalog.Apply(
+            LoadSet(),
+            new DebloatSelection(false, [], false, [], false, []));
+
+        var commands = DebloatScriptBuilder.BuildFirstLogonCommands(empty);
+
+        commands.Should().BeEmpty();
+    }
+
+    [Fact]
     public void AppxPhases_Cover_Every_Remove_Target()
     {
         var set = LoadSet();
@@ -142,7 +194,8 @@ public sealed class DebloatScriptBuilderTests
         {
             var script = DecodeCommandLine(command.CommandLine);
             script.Should().Match(value => value.All(character => character < 128), "脚本必须为纯 ASCII");
-            if (!command.Description.Contains("defender-stage", StringComparison.Ordinal))
+            if (!command.Description.Contains("defender-stage", StringComparison.Ordinal)
+                && !command.Description.Contains("-stage-", StringComparison.Ordinal))
             {
                 script.Should().Contain("first-logon.log");
             }
@@ -168,6 +221,7 @@ public sealed class DebloatScriptBuilderTests
         var phases = DebloatScriptBuilder.BuildPhases(set, dryRun: true)
             .Concat(DebloatScriptBuilder.BuildPhases(set, dryRun: false));
         var firstLogonScripts = DebloatScriptBuilder.BuildFirstLogonCommands(set)
+            .Where(command => !command.Description.Contains("-stage-", StringComparison.Ordinal))
             .Select(command => DecodeCommandLine(command.CommandLine));
 
         foreach (var script in phases.Select(phase => phase.Script).Concat(firstLogonScripts))

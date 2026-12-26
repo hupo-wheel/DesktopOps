@@ -339,10 +339,11 @@ public sealed partial class DeployCenterPage : Page
         await dialog.ShowAsync();
     }
 
-    private void OnRetryClick(object sender, RoutedEventArgs e)
+    private async void OnRetryClick(object sender, RoutedEventArgs e)
     {
         PeViewModel.ResetLoop();
-        _ = PeViewModel.RefreshAsync();
+        await PeViewModel.StartDeploymentAsync(autoAdvance: true);
+        await PeViewModel.RefreshAsync();
     }
 
     private StackPanel BuildRegisterConfirmPanel()

@@ -50,6 +50,12 @@ public sealed class WizardSession
     /// <summary>镜像解析阶段已完成的预装 AppX 扫描结果；优化页直接读取，无需再次等待挂载。</summary>
     public AppxProbeSnapshot? LastAppxProbe { get; set; }
 
+    /// <summary>
+    /// 重装后软件安装清单（软件 ID）。null 表示尚未配置（使用软件目录的 DefaultSelected）；
+    /// 空集合表示用户明确不选任何软件。
+    /// </summary>
+    public IReadOnlyList<string>? SoftwareSelection { get; set; }
+
     /// <summary>清空向导状态。</summary>
     public void Reset()
     {
@@ -64,6 +70,7 @@ public sealed class WizardSession
         Optimization.Reset();
         OptimizationStepViewModel = null;
         LastAppxProbe = null;
+        SoftwareSelection = null;
     }
 }
 
@@ -88,11 +95,17 @@ public sealed class OptimizationState
     /// <summary>预装 AppX 保留策略版本：保留商店及其购买组件、包管理器（winget）、Edge、照片、计算器、记事本、截图工具、画图、Windows 终端，其余默认删除。</summary>
     public const string CurrentAppxPolicyVersion = "keep-12-v2";
 
-    /// <summary>用户选择；null 表示尚未配置（等价于清单全量）。</summary>
+    /// <summary>用户选择；null 且未配置时按清单默认值解析。</summary>
     public DebloatSelection? Selection { get; set; }
 
-    /// <summary>Dism++ 式系统优化清单选择；null 表示未做任何选择（不注入对应首登命令）。</summary>
+    /// <summary>Dism++ 式系统优化清单选择；null 且未配置时按默认勾选解析，已配置时 null 表示明确全不选。</summary>
     public OptimizeCatalogSelection? CatalogSelection { get; set; }
+
+    /// <summary>是否已在优化页配置过去膨胀选择。</summary>
+    public bool DebloatConfigured { get; set; }
+
+    /// <summary>是否已在优化页配置过目录优化选择。</summary>
+    public bool CatalogConfigured { get; set; }
 
     /// <summary>AppX 选择对应的保留策略版本；旧草稿缺省或不同版本时将 AppX 部分重置为“除保留名单外全选删除”。</summary>
     public string? AppxPolicyVersion { get; set; }
@@ -108,6 +121,8 @@ public sealed class OptimizationState
     {
         Selection = null;
         CatalogSelection = null;
+        DebloatConfigured = false;
+        CatalogConfigured = false;
         AppxPolicyVersion = null;
         OemEnabled = true;
         ImmunityEnabled = true;

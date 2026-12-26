@@ -49,10 +49,11 @@
     <x:String x:Key="DeployCenter.Step1">预检与生成安装配置（unattend.xml）</x:String>
     <x:String x:Key="DeployCenter.Step2">校验 FirPE 安装环境载体</x:String>
     <x:String x:Key="DeployCenter.Step3">注入部署载荷（WIM / BOOT.SDI）</x:String>
-    <x:String x:Key="DeployCenter.Step4">生成部署计划</x:String>
-    <x:String x:Key="DeployCenter.Step5">等待确认写入一次性 PE 引导</x:String>
-    <x:String x:Key="DeployCenter.Step6">写入一次性 PE 引导（BCD）</x:String>
-    <x:String x:Key="DeployCenter.Step7">等待重启进入自动安装环境</x:String>
+    <x:String x:Key="DeployCenter.Step4">备份原系统驱动（含阵列驱动探测与 PE 注入）</x:String>
+    <x:String x:Key="DeployCenter.Step5">生成部署计划</x:String>
+    <x:String x:Key="DeployCenter.Step6">等待确认写入一次性 PE 引导</x:String>
+    <x:String x:Key="DeployCenter.Step7">写入一次性 PE 引导（BCD）</x:String>
+    <x:String x:Key="DeployCenter.Step8">等待重启进入自动安装环境</x:String>
     <x:String x:Key="DeployCenter.StepDone">已完成</x:String>
     <x:String x:Key="DeployCenter.StepActive">进行中</x:String>
     <x:String x:Key="DeployCenter.StepPending">待执行</x:String>

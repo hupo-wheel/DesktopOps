@@ -380,6 +380,15 @@ public sealed partial class SoftwarePhaseGroupViewModel : ObservableObject
     }
 }
 
+/// <summary>部署后批量安装的执行摘要。</summary>
+/// <param name="Installed">成功安装/更新的数量。</param>
+/// <param name="Skipped">已安装且为最新版本而跳过的数量。</param>
+/// <param name="Failed">失败的数量。</param>
+/// <param name="Manual">需手动处理或无法自动执行的数量。</param>
+/// <param name="RebootRequired">是否有安装器返回需要重启（不会自动重启）。</param>
+/// <param name="Message">面向用户的摘要文案。</param>
+public sealed record PostDeployInstallSummary(int Installed, int Skipped, int Failed, int Manual, bool RebootRequired, string Message);
+
 /// <summary>软件安装页状态模型。</summary>
 public sealed partial class SoftwareInstallViewModel : ObservableObject
 {
@@ -392,6 +401,8 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     private readonly Dictionary<string, string> _localFiles = new(StringComparer.Ordinal);
     private bool _handlingSelection;
     private bool _statusRefreshing;
+    private bool _statusRefreshStarted;
+    private Task _statusRefreshTask = Task.CompletedTask;
 
     public SoftwareInstallViewModel(
         ISoftwareCatalogProvider catalog,
@@ -453,8 +464,30 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
 
     partial void OnPlanTextChanged(string value) => OnPropertyChanged(nameof(PlanVisibility));
 
-    /// <summary>加载软件目录并设置默认勾选（仅 P0 与瓦特工具箱）。</summary>
-    public async Task LoadAsync(CancellationToken cancellationToken = default)
+    /// <summary>判断目录条目是否可在部署后自动下载并安装（排除手动/本地/交互式条目）。</summary>
+    public static bool IsAutoInstallable(SoftwareCatalogItem model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (string.Equals(model.DownloadKind, "manual", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model.DownloadKind, "local", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.Equals(model.InstallKind, "manual", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model.InstallKind, "manualImport", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model.InstallKind, "manualDownload", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model.InstallKind, "interactive", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model.InstallKind, "local", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>加载软件目录并设置默认勾选（仅 P0 与瓦特工具箱）；指定 <paramref name="selectedIdsOverride"/> 时按快照勾选可自动安装条目。</summary>
+    public async Task LoadAsync(IReadOnlyList<string>? selectedIdsOverride = null, CancellationToken cancellationToken = default)
     {
         IsBusy = true;
         try
@@ -470,10 +503,24 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 Items.Add(vm);
             }
 
-            var defaults = Items.Where(item => item.Model.DefaultSelected).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var item in Items)
+            if (selectedIdsOverride is not null)
             {
-                item.SetSelectedSilently(defaults.Contains(item.Id));
+                var requested = selectedIdsOverride
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Select(id => id.Trim())
+                    .ToHashSet(StringComparer.Ordinal);
+                foreach (var item in Items)
+                {
+                    item.SetSelectedSilently(requested.Contains(item.Id) && IsAutoInstallable(item.Model));
+                }
+            }
+            else
+            {
+                var defaults = Items.Where(item => item.Model.DefaultSelected).Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var item in Items)
+                {
+                    item.SetSelectedSilently(defaults.Contains(item.Id));
+                }
             }
 
             BuildGroups();
@@ -485,7 +532,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             ProgressText = _strings.Get("Software.ProgressInitial");
             ProgressPercent = 0;
             RefreshSelectionSummary();
-            _ = RefreshStatusesAsync(cancellationToken);
+            _statusRefreshTask = RefreshStatusesAsync(cancellationToken);
         }
         finally
         {
@@ -494,14 +541,40 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         }
     }
 
+    /// <summary>等待已启动的软件状态检测完成（尚未启动过检测时启动一次）；不抛出检测异常。</summary>
+    public async Task EnsureStatusesRefreshedAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_statusRefreshStarted)
+        {
+            _ = RefreshStatusesAsync(cancellationToken);
+        }
+
+        try
+        {
+            await _statusRefreshTask.ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+            // RefreshStatusesAsync 内部已吞掉常规异常，这里兜底防止中断部署后流程。
+        }
+    }
+
     /// <summary>重新检测本机已安装版本与最新版本。</summary>
-    public async Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
+    public Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
     {
         if (_statusRefreshing || Items.Count == 0)
         {
-            return;
+            return _statusRefreshTask;
         }
 
+        var task = RefreshStatusesCoreAsync(cancellationToken);
+        _statusRefreshStarted = true;
+        _statusRefreshTask = task;
+        return task;
+    }
+
+    private async Task RefreshStatusesCoreAsync(CancellationToken cancellationToken)
+    {
         _statusRefreshing = true;
         var previousStatus = StatusText;
         try
@@ -1076,6 +1149,293 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         _autoSelected.Remove(item.Id);
         _handlingSelection = false;
         OnItemSelectionChanged(item, false);
+    }
+
+    /// <summary>按目录顺序取指定 ID 对应的条目（去重、忽略目录中不存在的 ID）。</summary>
+    public IReadOnlyList<SoftwareItemViewModel> GetItemsByIds(IReadOnlyList<string> ids)
+    {
+        if (ids is null || ids.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = new HashSet<string>(
+            ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()),
+            StringComparer.Ordinal);
+        return Items.Where(item => wanted.Contains(item.Id)).ToList();
+    }
+
+    /// <summary>构建部署后软件安装确认对话框摘要。</summary>
+    public string BuildPostDeployConfirmationSummary(IReadOnlyList<string> selectedIds)
+    {
+        var selected = GetItemsByIds(selectedIds);
+        var builder = new StringBuilder();
+        if (selected.Count == 0)
+        {
+            builder.AppendLine("未选择任何软件。");
+        }
+        else
+        {
+            builder.Append("将处理 ").Append(selected.Count).AppendLine(" 项部署前勾选的软件：");
+            foreach (var item in selected)
+            {
+                var status = IsManualOrLocal(item)
+                    ? "需手动处理，将跳过"
+                    : item.IsInstalled && !item.HasUpdate
+                        ? "已安装，将跳过"
+                        : item.IsInstalled
+                            ? "将更新"
+                            : "将安装";
+                builder.Append("- [").Append(status).Append("] ").Append(item.Name)
+                    .Append('（').Append(item.Version).AppendLine("）");
+            }
+        }
+
+        builder.AppendLine();
+        builder.Append("确认后将按依赖顺序下载并安装；已安装且为最新版本的软件会跳过；需手动安装或需要本地安装包的条目不会自动执行；安装失败会继续后续项，不会自动重启。");
+        return builder.ToString();
+    }
+
+    private static bool IsManualOrLocal(SoftwareItemViewModel item)
+        => item.IsManualEntry
+            || item.ManualImport
+            || item.ManualDownload
+            || item.RequiresLocalFile
+            || !IsAutoInstallable(item.Model);
+
+    /// <summary>
+    /// 在用户确认后批量下载并安装部署前勾选的软件：已安装且最新版本跳过、需手动/本地条目跳过、单项失败继续后续项、不自动重启。
+    /// </summary>
+    /// <param name="selectedIds">部署前快照中的软件 ID；为 null 时使用当前勾选项。</param>
+    public async Task<PostDeployInstallSummary> InstallPostDeploySelectionAsync(IReadOnlyList<string>? selectedIds = null)
+    {
+        if (IsBusy)
+        {
+            return new PostDeployInstallSummary(0, 0, 0, 0, false, "当前正在执行其他软件任务，无法开始部署后安装。");
+        }
+
+        var requestedItems = selectedIds is not null
+            ? GetItemsByIds(selectedIds)
+            : Items.Where(item => item.IsSelected).ToList();
+        var autoItems = requestedItems.Where(item => IsAutoInstallable(item.Model)).ToList();
+
+        await EnsureStatusesRefreshedAsync();
+
+        var autoIds = autoItems.Select(item => item.Id).ToList();
+        var excluded = Items
+            .Where(item => !autoIds.Contains(item.Id, StringComparer.Ordinal) && item.AutoSelectWith.Count > 0)
+            .Select(item => item.Id)
+            .ToList();
+        var plan = await _planner.PlanAsync(new SoftwareSelectionRequest(autoIds, excluded, DryRun: true)
+        {
+            UserProvidedFiles = new Dictionary<string, string>(_localFiles, StringComparer.Ordinal)
+        });
+
+        if (!plan.Valid)
+        {
+            var error = $"无法生成安装计划：{plan.Message}";
+            StatusText = error;
+            ProgressText = error;
+            PlanText = error;
+            HasPlan = true;
+            return new PostDeployInstallSummary(0, 0, 0, 0, false, error);
+        }
+
+        if (plan.Steps.Count == 0)
+        {
+            var empty = autoItems.Count == 0 ? "未选择任何软件。" : "没有需要安装的软件。";
+            StatusText = empty;
+            ProgressText = empty;
+            PlanText = empty;
+            HasPlan = true;
+            return new PostDeployInstallSummary(0, 0, 0, 0, false, empty);
+        }
+
+        var installed = 0;
+        var skipped = 0;
+        var failed = 0;
+        var manual = 0;
+        var rebootRequired = false;
+        var log = new StringBuilder();
+        var total = plan.Steps.Count;
+        var completed = 0;
+
+        IsBusy = true;
+        HasPlan = false;
+        ProgressPercent = 0;
+        StatusText = $"部署后软件安装开始：共 {total} 项。";
+        ProgressText = StatusText;
+        try
+        {
+            for (var index = 0; index < plan.Steps.Count; index++)
+            {
+                var step = plan.Steps[index];
+                var item = Items.FirstOrDefault(candidate => string.Equals(candidate.Id, step.PackageId, StringComparison.Ordinal));
+                if (item is null)
+                {
+                    completed++;
+                    ProgressPercent = Math.Clamp(completed * 100d / total, 0, 100);
+                    continue;
+                }
+
+                if (IsManualOrLocal(item))
+                {
+                    manual++;
+                    item.ActionState = SoftwareItemActionState.Manual;
+                    item.ActionStatus = "需手动处理，已跳过。";
+                    log.Append("- ").Append(item.Name).AppendLine("：需手动处理，跳过。");
+                    completed++;
+                    ProgressPercent = Math.Clamp(completed * 100d / total, 0, 100);
+                    continue;
+                }
+
+                if (item.IsInstalled && !item.HasUpdate)
+                {
+                    skipped++;
+                    log.Append("- ").Append(item.Name).AppendLine("：已安装且为最新版本，跳过。");
+                    completed++;
+                    ProgressPercent = Math.Clamp(completed * 100d / total, 0, 100);
+                    continue;
+                }
+
+                item.IsItemBusy = true;
+                try
+                {
+                    var stageOffset = 0d;
+                    var stageScale = 0.3d;
+                    var slot = index;
+                    var progress = new Progress<SoftwareInstallProgress>(value =>
+                    {
+                        if (!string.Equals(value.PackageId, item.Id, StringComparison.Ordinal))
+                        {
+                            return;
+                        }
+
+                        item.ActionStatus = value.Message;
+                        var fraction = value.Percent is { } percent ? Math.Clamp(percent, 0, 100) / 100d : 0d;
+                        ProgressPercent = Math.Clamp((slot + stageOffset + fraction * stageScale) * 100d / total, 0, 100);
+                        ProgressText = $"{value.PackageName}：{value.Stage} — {value.Message}";
+                    });
+
+                    if (item.NeedsDownload && string.IsNullOrWhiteSpace(item.DownloadedPath))
+                    {
+                        item.ActionState = SoftwareItemActionState.Idle;
+                        item.ActionStatus = _strings.Get("Software.Downloading");
+                        StatusText = $"正在下载 {item.Name}…";
+                        var download = await _install.DownloadPackageAsync(item.Id, item.LocalFilePath, progress);
+                        if (!download.Succeeded)
+                        {
+                            failed++;
+                            item.ActionState = SoftwareItemActionState.Failed;
+                            item.ActionStatus = download.Message;
+                            log.Append("✗ ").Append(item.Name).Append('：').AppendLine(download.Message);
+                            continue;
+                        }
+
+                        if (download.Manual)
+                        {
+                            manual++;
+                            item.ActionState = SoftwareItemActionState.Manual;
+                            item.ActionStatus = download.Message;
+                            log.Append("- ").Append(item.Name).Append('：').AppendLine(download.Message);
+                            continue;
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(download.FilePath))
+                        {
+                            item.DownloadedPath = download.FilePath;
+                            item.ActionState = SoftwareItemActionState.Downloaded;
+                            item.ActionStatus = _strings.Get(item.ManualImport ? "Software.ManualImportReady" : "Software.DownloadReady");
+                        }
+                        else
+                        {
+                            item.ActionState = SoftwareItemActionState.Downloaded;
+                            item.ActionStatus = _strings.Get("Software.InstallReadyNoDownload");
+                        }
+
+                        stageOffset = 0.3;
+                        stageScale = 0.7;
+                    }
+
+                    item.ActionStatus = _strings.Get("Software.Installing");
+                    StatusText = $"正在安装 {item.Name}…";
+                    var result = await _install.InstallPackageAsync(item.Id, item.DownloadedPath, progress);
+                    if (!result.Succeeded)
+                    {
+                        failed++;
+                        item.ActionState = SoftwareItemActionState.Failed;
+                        item.ActionStatus = result.Message;
+                        log.Append("✗ ").Append(item.Name).Append('：').AppendLine(result.Message);
+                    }
+                    else if (result.Skipped)
+                    {
+                        manual++;
+                        item.ActionState = SoftwareItemActionState.Manual;
+                        item.ActionStatus = result.Message;
+                        log.Append("- ").Append(item.Name).Append('：').AppendLine(result.Message);
+                    }
+                    else
+                    {
+                        installed++;
+                        if (result.RebootRequired)
+                        {
+                            rebootRequired = true;
+                        }
+
+                        item.ActionState = SoftwareItemActionState.Installed;
+                        item.IsInstalled = true;
+                        item.InstalledVersion = item.LatestVersion;
+                        item.ActionStatus = result.Message;
+                        log.Append("✓ ").Append(item.Name).Append('：').AppendLine(result.Message);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    item.ActionState = SoftwareItemActionState.Failed;
+                    item.ActionStatus = _strings.Get("Software.InstallCancelled");
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    failed++;
+                    item.ActionState = SoftwareItemActionState.Failed;
+                    item.ActionStatus = exception.Message;
+                    log.Append("✗ ").Append(item.Name).Append('：').AppendLine(exception.Message);
+                }
+                finally
+                {
+                    item.IsItemBusy = false;
+                    completed++;
+                    ProgressPercent = Math.Clamp(completed * 100d / total, 0, 100);
+                }
+            }
+
+            var message = $"部署后软件安装完成：成功 {installed}、跳过 {skipped}、失败 {failed}、需手动 {manual}。";
+            if (rebootRequired)
+            {
+                message += "部分安装器返回 3010，建议重启后生效（不会自动重启）。";
+            }
+
+            StatusText = message;
+            ProgressText = message;
+            ProgressPercent = 100;
+            PlanText = log.ToString().TrimEnd();
+            HasPlan = PlanText.Length > 0;
+            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, message);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = _strings.Get("Software.InstallCancelled");
+            ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
+            PlanText = log.ToString().TrimEnd();
+            HasPlan = PlanText.Length > 0;
+            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, "部署后软件安装已取消：" + StatusText);
+        }
+        finally
+        {
+            IsBusy = false;
+            OnPropertyChanged(nameof(UpdateAllEnabled));
+        }
     }
 
     private SoftwareSelectionRequest BuildRequest(bool dryRun)

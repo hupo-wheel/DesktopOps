@@ -218,6 +218,46 @@ public sealed class PeGuidedOrchestratorTests
     }
 
     [Fact]
+    public async Task Real_Run_Routes_Step_Progress_To_Presenter_And_Finishes_At_100()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var lines = new List<string>();
+            var presenter = new PeGuidedProgressPresenter(lines.Add, () => 80, interactive: false);
+            var capture = new DeployCapture();
+            capture.OnRun = _ =>
+            {
+                capture.Options!.StepStarted!("G01.preflight-pe", "环境校验（MiniNT 注册表）");
+                capture.Options.StepCompleted!(new StageStepResult(
+                    "G01.preflight-pe", "环境校验（MiniNT 注册表）", "cmd", StageStepOutcome.Executed));
+                capture.Options.StepStarted!("D09.apply-image", "应用 install 映像（DISM /Apply-Image）");
+                capture.Options.StepCompleted!(new StageStepResult(
+                    "D09.apply-image", "应用 install 映像（DISM /Apply-Image）", "cmd", StageStepOutcome.Executed));
+            };
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object,
+                new FakeProbe(isPe: true, elevated: true),
+                capture.Run,
+                progress: presenter);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging },
+                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+
+            outcome.Succeeded.Should().BeTrue();
+            lines.Should().Contain(line => line.Contains("(1/8)") && line.Contains("[完成]"));
+            lines.Should().Contain(line => line.Contains("(3/8)") && line.Contains("37%"));
+            lines.Should().Contain(line => line.Contains("100%") && line.Contains("部署链执行完成"));
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task NonPe_Environment_Is_Rejected()
     {
         var workspace = new TestWorkspace();

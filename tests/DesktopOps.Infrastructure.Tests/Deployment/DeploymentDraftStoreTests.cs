@@ -185,6 +185,55 @@ public sealed class DeploymentDraftStoreTests : IDisposable
         loaded.Optimization.ImmunityEnabled.Should().BeFalse();
     }
 
+    [Fact]
+    public void Save_And_TryLoad_RoundTrips_OptimizationConfiguredFlags_And_EmptyCatalog()
+    {
+        var store = new DeploymentDraftStore(_root);
+        var draft = DeploymentDraft.CreateDefault();
+        draft.Optimization.DebloatConfigured = true;
+        draft.Optimization.CatalogConfigured = true;
+        draft.Optimization.Catalog = new OptimizeCatalogSelection();
+
+        store.Save(draft);
+        var loaded = store.TryLoad("draft", out var error);
+
+        error.Should().BeNull();
+        loaded!.Optimization.DebloatConfigured.Should().BeTrue();
+        loaded.Optimization.CatalogConfigured.Should().BeTrue();
+        loaded.Optimization.Catalog.Should().NotBeNull();
+        loaded.Optimization.Catalog!.IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CreateDefault_LeavesSoftwareSelectionUnconfigured()
+    {
+        var draft = DeploymentDraft.CreateDefault();
+
+        draft.SoftwareSelection.Should().BeNull();
+    }
+
+    [Fact]
+    public void Save_And_TryLoad_RoundTrips_SoftwareSelection()
+    {
+        var store = new DeploymentDraftStore(_root);
+        var selected = SampleDraft("draft");
+        selected.SoftwareSelection = ["vcredist-2005-x86", "7zip"];
+        var none = SampleDraft("explicit-none");
+        none.SoftwareSelection = [];
+
+        store.Save(selected);
+        store.Save(none);
+
+        var loadedSelected = store.TryLoad("draft", out var selectedError);
+        var loadedNone = store.TryLoad("explicit-none", out var noneError);
+
+        selectedError.Should().BeNull();
+        noneError.Should().BeNull();
+        loadedSelected!.SoftwareSelection.Should().Equal("vcredist-2005-x86", "7zip");
+        loadedNone!.SoftwareSelection.Should().NotBeNull();
+        loadedNone.SoftwareSelection.Should().BeEmpty();
+    }
+
     private static DeploymentDraft SampleDraft(string jobId) => new()
     {
         JobId = jobId,

@@ -38,7 +38,10 @@ internal static class PeGuidedCommands
     {
         using var sink = CliRuntime.CreateLogger(out var logger);
         var runner = new ProcessRunner(logger);
-        var orchestrator = new PeGuidedOrchestrator(runner, new ProcessEnvironmentProbe(runner), null, logger);
+        IPeGuidedProgress? progress = Console.IsOutputRedirected
+            ? null
+            : new PeGuidedProgressPresenter(Console.Out.Write, () => Console.WindowWidth);
+        var orchestrator = new PeGuidedOrchestrator(runner, new ProcessEnvironmentProbe(runner), null, logger, progress);
 
         var request = new PeGuidedRunRequest
         {
