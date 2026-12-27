@@ -1699,6 +1699,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         "hibernate" => $"[系统] 休眠 → {(operation.Enabled == true ? "启用" : "禁用")}（powercfg）",
         "wfpNetworkEvents" => $"[系统] WFP 网络事件 → {(operation.Enabled == true ? "启用" : "禁用")}（netsh）",
         "command" => "[命令] " + operation.Command,
+        "assetWrite" => $"[资产] 写入 {operation.Path}（{operation.Asset}）",
         _ => operation.Kind ?? "未知操作"
     };
 
@@ -1728,6 +1729,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             "wfpNetworkEvents" =>
                 $"还原：netsh wfp set options netevents={(operation.Enabled == true ? "off" : "on")}。",
             "command" => "还原：该命令无自动反向操作，请按语义手动还原。",
+            "assetWrite" => $"还原：删除 {operation.Path}（若没有其他优化项引用）。",
             _ => string.Empty
         };
     }

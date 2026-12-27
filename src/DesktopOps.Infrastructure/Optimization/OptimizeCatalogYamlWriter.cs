@@ -176,6 +176,16 @@ public static class OptimizeCatalogYamlWriter
                 .Append(operation.Enabled.Value ? "true" : "false")
                 .Append("\r\n");
         }
+
+        if (operation.Asset is not null)
+        {
+            Field("asset", operation.Asset);
+        }
+
+        if (operation.Path is not null)
+        {
+            Field("path", operation.Path);
+        }
     }
 
     private static void AppendCondition(StringBuilder builder, OptimizeCondition condition, int level)

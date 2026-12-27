@@ -49,8 +49,18 @@ public sealed class FirstLogonScriptPowerShellSyntaxTests
                     @"DesktopOpsDrivers\driver-decision-report.json")
             });
 
+        var postLogon = PostLogonScriptBuilder.Build(
+        [
+            new Core.Unattend.FirstLogonCommandSpec(
+                "step 1",
+                "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand "
+                    + Convert.ToBase64String(Encoding.Unicode.GetBytes("Write-Output 'ok'")))
+        ]);
+
         AssertParses(audioScript);
         AssertParses(switchOnScript);
+        AssertParses(postLogon.Scripts[0].Content);
+        AssertParses(postLogon.Scripts[1].Content);
     }
 
     private static void AssertParses(string script)

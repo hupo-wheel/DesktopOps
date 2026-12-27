@@ -160,7 +160,24 @@ if (Test-Path -LiteralPath $optLib) {
 }
 """;
 
-    private const string HelperScript = """
+    private const string HelperScriptTemplate = """
+function Ensure-OptBlankIcon {
+  try {
+    $target = Join-Path $env:SystemRoot 'Blank.ico'
+    if (Test-Path -LiteralPath $target) {
+      $existing = [IO.File]::ReadAllBytes($target)
+      if ($existing.Length -ge 6 -and $existing[0] -eq 0 -and $existing[1] -eq 0 -and $existing[2] -eq 1 -and $existing[3] -eq 0 -and (($existing[4] + $existing[5] * 256) -gt 0)) { return $true }
+    }
+    $bytes = [Convert]::FromBase64String('__BLANK_ICON_B64__')
+    if ($bytes.Length -lt 6 -or $bytes[0] -ne 0 -or $bytes[1] -ne 0 -or $bytes[2] -ne 1 -or $bytes[3] -ne 0) { return $false }
+    $tmp = Join-Path $env:SystemRoot ('blank.ico.tmp-' + [Guid]::NewGuid().ToString('N'))
+    [IO.File]::WriteAllBytes($tmp, $bytes)
+    if (Test-Path -LiteralPath $target) { [IO.File]::Delete($target) }
+    [IO.File]::Move($tmp, $target)
+    $check = [IO.File]::ReadAllBytes($target)
+    return ($check.Length -eq $bytes.Length -and $check[2] -eq 1)
+  } catch { Opt-Log ('Blank.ico write failed: ' + $_.Exception.Message); return $false }
+}
 function Opt-OpenExisting([string]$h, [string]$k, [bool]$x86) {
   try { ([Microsoft.Win32.RegistryKey]::OpenBaseKey((Opt-Hive $h), (Opt-View $x86))).OpenSubKey($k, $true) } catch { $null }
 }
@@ -306,6 +323,11 @@ function Test-OptClear($h, $k, $n, $mask, $x86) {
 }
 """;
 
+    private static readonly string HelperScript = HelperScriptTemplate.Replace(
+        "__BLANK_ICON_B64__",
+        Convert.ToBase64String(BlankIconAsset.Load()),
+        StringComparison.Ordinal);
+
     private const string NotifyFooter = """
 
 if ($optNotify) { New-Item -ItemType File -Force -Path $optNotifyFile | Out-Null }
@@ -317,8 +339,14 @@ Opt-Log 'chunk done'
 if ($optNotify) { New-Item -ItemType File -Force -Path $optNotifyFile | Out-Null }
 if (Test-Path $optNotifyFile) {
   Remove-Item -Path $optNotifyFile -Force -ErrorAction SilentlyContinue
-  Opt-Log 'refreshing explorer'
-  Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+  Opt-Log 'notifying shell without killing explorer'
+  try {
+    if (-not ('OptShellNotify' -as [type])) {
+      Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class OptShellNotify{[DllImport("shell32.dll")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);public static void Refresh(){SHChangeNotify(0x08000000,0,IntPtr.Zero,IntPtr.Zero);}}'
+    }
+    [OptShellNotify]::Refresh()
+  } catch { Opt-Log ('shell notify failed: ' + $_.Exception.Message) }
+  try { & "$env:SystemRoot\System32\ie4uinit.exe" -show 2>$null | Out-Null } catch { }
 }
 try {
   $optSummary = [pscustomobject]@{
@@ -603,7 +631,8 @@ Opt-Log 'all done'
     }
 
     private static bool FitsInChunk(string renderedBlock)
-        => CommandLineLength(Prelude + "\n" + renderedBlock + NotifyFooter) <= MaxCommandLineLength - 1500;
+        => CommandLineLength(Prelude + "\n" + renderedBlock + (FinalFooter.Length > NotifyFooter.Length ? FinalFooter : NotifyFooter))
+            <= MaxCommandLineLength - 1500;
 
     private static string RenderBlockCore(
         (OptimizeItem Item, string? OptionId, List<OptimizeOperation> Operations, bool Notify) block,
@@ -695,6 +724,10 @@ Opt-Log 'all done'
             case "regWrite":
             {
                 var x86 = operation.X86View ? "$true" : "$false";
+                if (IsBlankIconShellReference(operation))
+                {
+                    yield return "if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }";
+                }
                 var already = "Test-OptReg " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
                     + Ps(operation.Name!) + " " + Ps(operation.Type!) + " " + Ps(operation.Data!) + " '' " + x86;
                 yield return "if (-not (" + already + ")) {";
@@ -816,6 +849,10 @@ Opt-Log 'all done'
                 break;
             }
 
+            case "assetWrite":
+                yield return "if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }";
+                break;
+
             case "regBitSet":
             {
                 var x86 = operation.X86View ? "$true" : "$false";
@@ -841,6 +878,16 @@ Opt-Log 'all done'
                 throw new InvalidOperationException("未知操作类型：" + operation.Kind);
         }
     }
+
+    private static bool IsBlankIconShellReference(OptimizeOperation operation)
+        => string.Equals(operation.Kind, "regWrite", StringComparison.Ordinal)
+            && string.Equals(operation.Hive, "HKLM", StringComparison.Ordinal)
+            && string.Equals(
+                operation.Key?.Trim(),
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons",
+                StringComparison.OrdinalIgnoreCase)
+            && operation.Name is "29" or "77" or "179"
+            && string.Equals(operation.Data?.Trim(), BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase);
 
     private static string RenderKind(string type) => type switch
     {
@@ -929,7 +976,8 @@ Opt-Log 'all done'
         {
             if (current.Length > 0)
             {
-                var candidate = Prelude + "\n" + current + block + NotifyFooter;
+                var candidateFooter = FinalFooter.Length > NotifyFooter.Length ? FinalFooter : NotifyFooter;
+                var candidate = Prelude + "\n" + current + block + candidateFooter;
                 if (CommandLineLength(candidate) > capacity)
                 {
                     chunks.Add(Prelude + "\n" + current + NotifyFooter);

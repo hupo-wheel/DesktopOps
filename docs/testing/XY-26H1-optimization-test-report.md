@@ -5,7 +5,7 @@
 - 实测系统：**Windows 11 26H1，Build 28000.2954**（`CurrentBuild=28000`，`UBR=2954`，PowerShell 5.1.28000.2952）
 - 实测 IP：DHCP 实际分配为 `172.16.20.70`，快照回滚重启后变为 **`172.16.20.69`**（用户预估的 `.11` 未使用；最后因宿主 shell 非提权无法添加新 IP 的 WinRM TrustedHosts，改用 VMware VIX `vmrun runProgramInGuest` 编排，密码仅从 DPAPI `vm.bin` 内存解密、测试后清除）。
 - 被测对象：`manifests/optimize/xiaoyuer-catalog.yaml`（小鱼儿yr V2.11.8 移植清单，**6 组 / 107 个 checkbox 项**，1226 条 `regWrite`、229 条 `regDelete`、36 条 `serviceStart`，**0 条 `command` 外部命令、0 条 `condition` OS 版本守卫、`notifyExplorer` 全为 false**），由真实 `OptimizeScriptBuilder.BuildFirstLogonCommands` 生成测试命令。
-- 未覆盖：原版小鱼儿 EXE（用户已实测其在 24H2+ 不可用，本轮前提接受该结论）、24H2 系统、26H2（用户反馈安装镜像有问题装不上）。
+- 未覆盖：原版小鱼儿 EXE（用户已实测其在 24H2+ 不可用，本轮前提接受该结论）；26H2 完整镜像已可用，本轮已纳入验证（另补充 Win10 LTSC 2019 与 Win11 LTSC 2024）。
 - 证据目录：`docs/testing/artifacts/xy-26h1-test/`（含两轮运行 JSON、分块映射 `chunk-map.json`、重启健康 JSON、桌面截图 `desktop.png`）。
 
 ## 总体结论

@@ -176,7 +176,7 @@ pe-guided 三种模式：
 
 ## 10. Win11 26H1 端到端回归清单（PE 进度条 + 首登 + 部署后自动安装）
 
-在一次性可重装虚拟机（Win11 26H1，勿用 26H2 镜像）中验证时，按以下清单逐项核对并保存截图/JSON 证据：
+在一次性可重装虚拟机（Win11 26H2 完整镜像已可用；同时补充 Win10 LTSC 2019 与 Win11 LTSC 2024）中验证时，按以下清单逐项核对并保存截图/JSON 证据：
 
 1. **准备**：VM 内构建 PE WIM（`pe build`，载荷包含当前 App 与 `payload\DesktopOps.Cli.exe`）→ 在 VM 内生成自动计划（`pe-guided prepare`，含 AppX 删除、优化默认组、首登脚本、部署后软件快照如 winpcap、install.wim）→ `pe boot register`。
 2. **PE 进度条**：软重启进 WinPE 后钩子拉起 `pe-guided --auto --force`，录屏/截屏核对：

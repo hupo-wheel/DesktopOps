@@ -262,16 +262,33 @@ public static class DismppCatalogImporter
                     ApplyExplorerNotify(child, owner, source);
                     break;
                 case "FileCreateByZIP":
-                    skipped.Add(
-                        OwnerId(owner)
-                        + ": FileCreateByZIP "
-                        + (child.Attribute("Path")?.Value ?? "?"));
+                {
+                    var path = child.Attribute("Path")?.Value ?? "?";
+                    if (BlankIconAsset.IsTargetPath(path))
+                    {
+                        var asset = new OptimizeOperation
+                        {
+                            Kind = "assetWrite",
+                            Asset = BlankIconAsset.AssetName,
+                            Path = BlankIconAsset.TargetPath
+                        };
+                        if (!operations.Any(existing => SameOperation(existing, asset)))
+                        {
+                            // 资产写入必须排在引用它的 Shell Icons 注册表写入之前。
+                            operations.Insert(0, asset);
+                        }
+
+                        break;
+                    }
+
+                    skipped.Add(OwnerId(owner) + ": FileCreateByZIP " + path);
                     if (owner is OptimizeItem skipItem)
                     {
                         SetOwnerNote(skipItem);
                     }
 
                     break;
+                }
                 default:
                     throw new OptimizeCatalogException(
                         source,
@@ -401,7 +418,9 @@ public static class DismppCatalogImporter
             && string.Equals(a.NewName, b.NewName, StringComparison.Ordinal)
             && string.Equals(a.Service, b.Service, StringComparison.Ordinal)
             && a.StartType == b.StartType
-            && a.Enabled == b.Enabled;
+            && a.Enabled == b.Enabled
+            && string.Equals(a.Asset, b.Asset, StringComparison.Ordinal)
+            && string.Equals(a.Path, b.Path, StringComparison.Ordinal);
 
     private static OptimizeOperation ParseRegWrite(XElement element, string source)
     {

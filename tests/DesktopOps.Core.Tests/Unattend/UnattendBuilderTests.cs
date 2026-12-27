@@ -73,9 +73,77 @@ public sealed class UnattendBuilderTests
     }
 
     [Fact]
-    public void Custom_User_Does_Not_Activate_BuiltIn_Administrator()
+    public void Custom_User_Skips_Network_Without_Activating_BuiltIn_Administrator()
     {
-        Build(CreateBaseline()).Descendants(Ns + "RunSynchronousCommand").Should().BeEmpty();
+        var commands = Build(CreateBaseline()).Descendants(Ns + "RunSynchronousCommand")
+            .Select(element => element.Element(Ns + "Path")!.Value)
+            .ToList();
+
+        commands.Should().Equal(UnattendBuilder.BypassNroCommand);
+        commands.Should().NotContain("cmd /c net user Administrator /active:yes");
+    }
+
+    [Fact]
+    public void Specialize_BypassNro_And_BuiltIn_Admin_Share_Single_Deployment_Component()
+    {
+        var configuration = CreateBaseline();
+        configuration.Account.UserName = string.Empty;
+
+        var specialize = SpecializeSettings(Build(configuration));
+
+        var deployments = specialize.Elements(Ns + "component")
+            .Where(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment")
+            .ToList();
+        deployments.Should().ContainSingle();
+        deployments[0].Descendants(Ns + "RunSynchronousCommand")
+            .Select(element => element.Element(Ns + "Path")!.Value)
+            .Should().Equal(UnattendBuilder.BypassNroCommand, "cmd /c net user Administrator /active:yes");
+    }
+
+    [Fact]
+    public void Oobe_Hides_Wireless_Setup_And_Does_Not_Use_Deprecated_Skip_Flags()
+    {
+        var oobe = Build(CreateBaseline()).Descendants(Ns + "OOBE").Single();
+
+        oobe.Element(Ns + "HideWirelessSetupInOOBE")!.Value.Should().Be("true");
+        oobe.Element(Ns + "HideEULAPage")!.Value.Should().Be("true");
+        oobe.Element(Ns + "HideLocalAccountScreen")!.Value.Should().Be("true");
+        oobe.Element(Ns + "HideOnlineAccountScreens")!.Value.Should().Be("true");
+        oobe.Element(Ns + "ProtectYourPC")!.Value.Should().Be("3");
+        oobe.Element(Ns + "SkipMachineOOBE").Should().BeNull();
+        oobe.Element(Ns + "SkipUserOOBE").Should().BeNull();
+    }
+
+    [Fact]
+    public void Extra_Scripts_Are_Returned_With_Document()
+    {
+        var result = UnattendBuilder.BuildWithScripts(new UnattendBuildInput(
+            CreateBaseline(),
+            null,
+            null,
+            [new FirstLogonScriptFile("desktopops-postlogon.ps1", "Write-Output 'ok'")]));
+
+        result.Scripts.Should().ContainSingle();
+        result.Scripts[0].FileName.Should().Be("desktopops-postlogon.ps1");
+        result.Scripts[0].Content.Should().Be("Write-Output 'ok'");
+    }
+
+    [Fact]
+    public void Extra_Scripts_Reject_Path_Traversal_And_Duplicates()
+    {
+        var traversal = () => UnattendBuilder.BuildWithScripts(new UnattendBuildInput(
+            CreateBaseline(), null, null, [new FirstLogonScriptFile("../bad.ps1", "x")]));
+        traversal.Should().Throw<InvalidOperationException>().WithMessage("*文件名非法*");
+
+        var duplicate = () => UnattendBuilder.BuildWithScripts(new UnattendBuildInput(
+            CreateBaseline(),
+            null,
+            null,
+            [
+                new FirstLogonScriptFile("same.ps1", "a"),
+                new FirstLogonScriptFile("SAME.PS1", "b")
+            ]));
+        duplicate.Should().Throw<InvalidOperationException>().WithMessage("*重复*");
     }
 
     [Fact]
@@ -239,6 +307,7 @@ public sealed class UnattendBuilderTests
 
         names.Should().Equal(
             "Microsoft-Windows-Shell-Setup",
+            "Microsoft-Windows-Deployment",
             "Microsoft-Windows-UnattendedJoin",
             "Microsoft-Windows-TCPIP");
     }

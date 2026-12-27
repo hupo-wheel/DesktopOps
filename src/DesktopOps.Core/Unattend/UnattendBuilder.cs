@@ -8,10 +8,12 @@ namespace DesktopOps.Core.Unattend;
 /// <param name="Configuration">向导配置。</param>
 /// <param name="DnsServers">固定 DNS 地址；null 或空表示 DHCP 自动获取。</param>
 /// <param name="FirstLogonCommands">附加首登命令（可选）；DNS 兜底固定为 Order 1。</param>
+/// <param name="ExtraScripts">随部署落盘的附加外置脚本（可选，如登录后协调脚本与步骤）。</param>
 public sealed record UnattendBuildInput(
     WizardConfiguration Configuration,
     IReadOnlyList<string>? DnsServers,
-    IReadOnlyList<FirstLogonCommandSpec>? FirstLogonCommands = null);
+    IReadOnlyList<FirstLogonCommandSpec>? FirstLogonCommands = null,
+    IReadOnlyList<FirstLogonScriptFile>? ExtraScripts = null);
 
 /// <summary>按 P3 约定生成 unattend.xml（windowsPE / specialize / oobeSystem）。</summary>
 public static class UnattendBuilder
@@ -30,6 +32,10 @@ public static class UnattendBuilder
 
     /// <summary>外置首登脚本目录相对目标 Windows 目录的路径（PE 内落盘用）。</summary>
     public const string ScriptDirectoryRelativeToWindows = @"Setup\Scripts\DesktopOps";
+
+    /// <summary>specialize 阶段写入的 OOBE 跳过联网开关命令。</summary>
+    public const string BypassNroCommand =
+        @"cmd /c reg add ""HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE"" /v BypassNRO /t REG_DWORD /d 1 /f";
 
     private const string EncodedCommandPrefix =
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
@@ -74,6 +80,25 @@ public static class UnattendBuilder
         root.Add(BuildWindowsPe());
         root.Add(BuildSpecialize(configuration));
         root.Add(BuildOobeSystem(configuration, input.DnsServers, input.FirstLogonCommands, scripts));
+        if (input.ExtraScripts is not null)
+        {
+            foreach (var extra in input.ExtraScripts)
+            {
+                if (string.IsNullOrWhiteSpace(extra.FileName)
+                    || !string.Equals(Path.GetFileName(extra.FileName), extra.FileName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("ExtraScripts 文件名非法：" + extra.FileName);
+                }
+
+                if (scripts.Any(existing => string.Equals(existing.FileName, extra.FileName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("外置脚本文件名重复：" + extra.FileName);
+                }
+
+                scripts.Add(extra);
+            }
+        }
+
         var document = new XDocument(new XDeclaration("1.0", "utf-8", null), root);
         return new UnattendBuildResult(document, scripts);
     }
@@ -98,10 +123,7 @@ public static class UnattendBuilder
 
         settings.Add(shell);
 
-        if (configuration.Account.IsBuiltInAdministrator)
-        {
-            settings.Add(BuildDeploymentRunSynchronous());
-        }
+        settings.Add(BuildDeploymentRunSynchronous(configuration.Account.IsBuiltInAdministrator));
 
         if (configuration.DomainJoin.IsJoinEnabled
             && configuration.DomainJoin.Mode == DomainJoinMode.OnlineSpecialize)
@@ -117,16 +139,26 @@ public static class UnattendBuilder
         return settings;
     }
 
-    private static XElement BuildDeploymentRunSynchronous()
+    private static XElement BuildDeploymentRunSynchronous(bool activateBuiltInAdministrator)
     {
         var component = Component("Microsoft-Windows-Deployment");
-        component.Add(new XElement(
+        var runSynchronous = new XElement(
             Ns + "RunSynchronous",
             new XElement(
                 Ns + "RunSynchronousCommand",
                 new XAttribute(Wcm + "action", "add"),
                 new XElement(Ns + "Order", "1"),
-                new XElement(Ns + "Path", "cmd /c net user Administrator /active:yes"))));
+                new XElement(Ns + "Path", BypassNroCommand)));
+        if (activateBuiltInAdministrator)
+        {
+            runSynchronous.Add(new XElement(
+                Ns + "RunSynchronousCommand",
+                new XAttribute(Wcm + "action", "add"),
+                new XElement(Ns + "Order", "2"),
+                new XElement(Ns + "Path", "cmd /c net user Administrator /active:yes")));
+        }
+
+        component.Add(runSynchronous);
         return component;
     }
 
@@ -217,6 +249,7 @@ public static class UnattendBuilder
             new XElement(Ns + "HideEULAPage", "true"),
             new XElement(Ns + "HideLocalAccountScreen", "true"),
             new XElement(Ns + "HideOnlineAccountScreens", "true"),
+            new XElement(Ns + "HideWirelessSetupInOOBE", "true"),
             new XElement(Ns + "ProtectYourPC", "3")));
 
         var localAccount = new XElement(

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
 using FluentAssertions;
 
@@ -20,7 +21,7 @@ public sealed class PostDeployUnattendTests
 
         xml.Should().Contain("version=\"1.2\"")
             .And.Contain("LogonTrigger")
-            .And.Contain("<Delay>PT12S</Delay>")
+            .And.Contain("<Delay>PT20S</Delay>")
             .And.Contain("S-1-5-32-545")
             .And.Contain("HighestAvailable")
             .And.Contain("C:\\Program Files\\DesktopOps\\DesktopOps.App.exe")
@@ -44,9 +45,12 @@ public sealed class PostDeployUnattendTests
         var deployment = document.Descendants(ns + "component")
             .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
         var commands = deployment.Descendants(ns + "RunSynchronousCommand").ToList();
-        commands.Select(command => command.Element(ns + "Order")!.Value).Should().Equal("1", "2");
+        commands.Select(command => command.Element(ns + "Order")!.Value).Should().Equal("1", "2", "3");
         commands.Select(command => command.Element(ns + "Path")!.Value)
-            .Should().Contain(PostDeployConstants.LaunchTaskRegisterCommand);
+            .Should().Equal(
+                "cmd /c net user Administrator /active:yes",
+                UnattendBuilder.BypassNroCommand,
+                PostDeployConstants.LaunchTaskRegisterCommand);
         commands.Select(command => command.Element(ns + "Path")!.Value)
             .Should().NotContain(FirstLogonScriptBuilder.BuildTaskRegisterCommand());
     }
@@ -60,7 +64,7 @@ public sealed class PostDeployUnattendTests
         var orders = document.Descendants(ns + "RunSynchronousCommand")
             .Select(command => command.Element(ns + "Order")!.Value)
             .ToList();
-        orders.Should().Equal("1", "2", "3");
+        orders.Should().Equal("1", "2", "3", "4");
     }
 
     [Fact]

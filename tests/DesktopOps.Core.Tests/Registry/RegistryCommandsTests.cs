@@ -73,7 +73,8 @@ public sealed class RegistryCommandsTests
     {
         var script = RegistryCommands.BuildScript(@"C:\Offline Windows", [CreateSpec()]);
 
+        var expectedHivePath = Path.Combine(@"C:\Offline Windows", "System32", "config", "SOFTWARE");
         script.Should().Contain(
-            "reg.exe load HKLM\\DesktopOpsOffline_SOFTWARE \"C:\\Offline Windows\\System32\\config\\SOFTWARE\"");
+            "reg.exe load HKLM\\DesktopOpsOffline_SOFTWARE \"" + expectedHivePath + "\"");
     }
 }

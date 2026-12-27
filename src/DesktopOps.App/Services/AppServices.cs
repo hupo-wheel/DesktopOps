@@ -112,6 +112,7 @@ public sealed class AppServices : IDisposable
             Logger);
         ImageIndexes = new WimImageIndexService(DismService, Logger);
         SelfCheck = new SelfCheckService(new WindowsSelfCheckProbe(), Logger);
+        ShellIconOverlayRepair = new ShellIconOverlayRepairService(Logger, ProcessRunner);
         StartupSelfCheck = new StartupSelfCheckViewModel(
             SelfCheck,
             new SelfCheckOptions(Paths.CacheRoot, Paths.LogDirectory),
@@ -237,6 +238,9 @@ public sealed class AppServices : IDisposable
 
     /// <summary>ISO 挂载与安装映像定位。</summary>
     public IsoMediaMounter IsoMedia { get; }
+
+    /// <summary>Shell 图标角标自愈服务。</summary>
+    public ShellIconOverlayRepairService ShellIconOverlayRepair { get; }
 
     /// <summary>本机处理器探测（旧版 Windows 镜像的处理器兼容提示）。</summary>
     public ProcessorProbe Processor { get; }

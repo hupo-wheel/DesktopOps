@@ -723,9 +723,11 @@ groups:
       - id: 'g05-i04'
         name: '隐藏快捷方式小箭头'
         kind: 'checkbox'
-        note: '跳过 1 个 Dism++ 专有文件释放操作（需要 Dism++ 资源包，未导入）。'
         notifyExplorer: true
         operations:
+          - kind: 'assetWrite'
+            asset: 'blank.ico'
+            path: '%systemroot%\Blank.ico'
           - kind: 'regWrite'
             hive: 'HKLM'
             key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
@@ -735,9 +737,11 @@ groups:
       - id: 'g05-i05'
         name: '隐藏可执行文件小盾牌'
         kind: 'checkbox'
-        note: '跳过 1 个 Dism++ 专有文件释放操作（需要 Dism++ 资源包，未导入）。'
         notifyExplorer: true
         operations:
+          - kind: 'assetWrite'
+            asset: 'blank.ico'
+            path: '%systemroot%\Blank.ico'
           - kind: 'regWrite'
             hive: 'HKLM'
             key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
@@ -747,13 +751,15 @@ groups:
       - id: 'g05-i06'
         name: '隐藏NTFS蓝色双箭头压缩标识（by IT之家）'
         kind: 'checkbox'
-        note: '跳过 1 个 Dism++ 专有文件释放操作（需要 Dism++ 资源包，未导入）。'
         condition:
           kind: 'os'
           op: '>='
           version: '10.0'
         notifyExplorer: true
         operations:
+          - kind: 'assetWrite'
+            asset: 'blank.ico'
+            path: '%systemroot%\Blank.ico'
           - kind: 'regWrite'
             hive: 'HKLM'
             key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'

@@ -113,7 +113,7 @@ public sealed class OptimizeOption
 /// <summary>单条优化操作。</summary>
 public sealed class OptimizeOperation
 {
-    /// <summary>操作类型：regWrite / regDelete / regMove / regBitSet / serviceStart / hibernate / wfpNetworkEvents / command。</summary>
+    /// <summary>操作类型：regWrite / regDelete / regMove / regBitSet / serviceStart / hibernate / wfpNetworkEvents / command / assetWrite。</summary>
     public string? Kind { get; set; }
 
     /// <summary>注册表根（HKLM / HKCU / HKU / HKCR）。</summary>
@@ -166,6 +166,12 @@ public sealed class OptimizeOperation
 
     /// <summary>regBitSet 的目标位下标（0-7，0 为最低位）。</summary>
     public int? Bit { get; set; }
+
+    /// <summary>assetWrite 的内置资产名（白名单：blank.ico）。</summary>
+    public string? Asset { get; set; }
+
+    /// <summary>assetWrite 的目标路径（白名单：%systemroot%\\Blank.ico）。</summary>
+    public string? Path { get; set; }
 }
 
 /// <summary>结构化适用条件（布尔树）。</summary>

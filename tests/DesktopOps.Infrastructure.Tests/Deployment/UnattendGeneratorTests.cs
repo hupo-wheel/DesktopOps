@@ -144,14 +144,19 @@ public sealed class UnattendGeneratorTests
     }
 
     [Fact]
-    public void BuildXml_WithoutEvidence_HasSingleRunSynchronousCommand()
+    public void BuildXml_Default_Includes_BypassNro_And_HideWireless()
     {
-        var document = XDocument.Parse(UnattendGenerator.BuildXml());
+        var xml = UnattendGenerator.BuildXml();
+        var document = XDocument.Parse(xml);
 
         XNamespace ns = "urn:schemas-microsoft-com:unattend";
         var deployment = document.Descendants(ns + "component")
             .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
-        deployment.Descendants(ns + "RunSynchronousCommand").Should().HaveCount(1);
+        var commands = deployment.Descendants(ns + "RunSynchronousCommand").ToList();
+        commands.Should().HaveCount(2);
+        commands.Select(command => command.Element(ns + "Order")!.Value).Should().Equal("1", "2");
+        commands[1].Element(ns + "Path")!.Value.Should().Be(UnattendBuilder.BypassNroCommand);
+        xml.Should().Contain("<HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>");
     }
 
     [Fact]
@@ -162,12 +167,12 @@ public sealed class UnattendGeneratorTests
         XNamespace ns = "urn:schemas-microsoft-com:unattend";
         var deployment = document.Descendants(ns + "component")
             .Single(element => (string?)element.Attribute("name") == "Microsoft-Windows-Deployment");
-        var order2 = deployment.Descendants(ns + "RunSynchronousCommand")
-            .Single(command => command.Element(ns + "Order")!.Value == "2");
-        order2.Element(ns + "Path")!.Value.Should().Be(FirstLogonScriptBuilder.BuildTaskRegisterCommand());
-        order2.Element(ns + "Path")!.Value.Should()
+        var firstLogon = deployment.Descendants(ns + "RunSynchronousCommand")
+            .Single(command => command.Element(ns + "Path")!.Value == FirstLogonScriptBuilder.BuildTaskRegisterCommand());
+        firstLogon.Element(ns + "Order")!.Value.Should().Be("3");
+        firstLogon.Element(ns + "Path")!.Value.Should()
             .Contain(FirstLogonScriptBuilder.TaskName)
-            .And.Contain("powershell.exe");
+            .And.Contain(FirstLogonScriptBuilder.TaskXmlFileName);
     }
 
     [Fact]
@@ -273,6 +278,30 @@ public sealed class UnattendGeneratorTests
             .Should().Contain(element => element.Name.LocalName == "RunSynchronousCommand" && element.Value.Contains("DesktopOpsFirstLogon"));
         File.Exists(script).Should().BeTrue();
         File.ReadAllText(script).Should().Contain("desktopops-firstboot-ok").And.Contain(FirstLogonScriptBuilder.TaskName);
+    }
+
+    [Fact]
+    public async Task RunAsync_FirstLogon_Writes_TaskXml_Unicode_With_Delay()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var script = Path.Combine(workspace.Root, "Windows", "Temp", FirstLogonScriptBuilder.ScriptFileName);
+        var taskXml = Path.Combine(workspace.Root, "Setup", "Scripts", "DesktopOps", FirstLogonScriptBuilder.TaskXmlFileName);
+
+        var step = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest
+            {
+                TargetPath = target,
+                EmitFirstBootEvidence = true,
+                FirstLogonScriptPath = script
+            },
+            Mutating);
+
+        step.Outcome.Should().Be(StageStepOutcome.Executed, step.Message);
+        File.Exists(taskXml).Should().BeTrue();
+        File.ReadAllBytes(taskXml).Take(2).Should().Equal(0xFF, 0xFE);
+        var content = File.ReadAllText(taskXml);
+        content.Should().Contain("PT2M").And.Contain("S-1-5-18").And.Contain(FirstLogonScriptBuilder.InOsScriptPath);
     }
 
     [Fact]

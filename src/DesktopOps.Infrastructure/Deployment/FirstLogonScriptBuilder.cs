@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml.Linq;
 using DesktopOps.Core.Drivers;
 using DesktopOps.Infrastructure.Drivers;
 
@@ -14,6 +15,9 @@ public static class FirstLogonScriptBuilder
     public const string TaskName = "DesktopOpsFirstLogon";
     public const string ScriptFileName = "desktopops-firstlogon.ps1";
     public const string InOsScriptPath = @"C:\Windows\Temp\" + ScriptFileName;
+    public const string TaskXmlFileName = "desktopops-firstlogon.xml";
+    public const string InOsTaskXmlPath = @"C:\Windows\Setup\Scripts\DesktopOps\" + TaskXmlFileName;
+    public const string LogonDelay = "PT2M";
     public const string EvidenceFileName = "firstboot-ok.txt";
     public const string ShareEvidenceFileName = "desktopops-firstboot-ok.txt";
     public const string CleanupReportFileName = "cleanup-report.json";
@@ -34,8 +38,58 @@ public static class FirstLogonScriptBuilder
             || drivers is { GpuProtection: { Vendor: not GpuVendor.None } };
 
     public static string BuildTaskRegisterCommand()
-        => "cmd /c schtasks /create /f /tn " + TaskName + " /sc onlogon /ru SYSTEM /rl highest /tr \""
-           + "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " + InOsScriptPath + "\"";
+        => "cmd /c schtasks /create /f /tn " + TaskName + " /xml \"" + InOsTaskXmlPath + "\"";
+
+    /// <summary>生成首登系统任务 XML（SYSTEM、登录延迟 2 分钟、忽略新实例、无执行时限）。</summary>
+    public static string BuildTaskXml()
+    {
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        var document = new XDocument(
+            new XDeclaration("1.0", "UTF-16", null),
+            new XElement(
+                ns + "Task",
+                new XAttribute("version", "1.2"),
+                new XElement(
+                    ns + "RegistrationInfo",
+                    new XElement(ns + "Author", "DesktopOps"),
+                    new XElement(ns + "Description", "DesktopOps 首次登录系统任务：清理、驱动与 Windows Update 驱动更新。")),
+                new XElement(
+                    ns + "Triggers",
+                    new XElement(
+                        ns + "LogonTrigger",
+                        new XElement(ns + "Enabled", "true"),
+                        new XElement(ns + "Delay", LogonDelay))),
+                new XElement(
+                    ns + "Principals",
+                    new XElement(
+                        ns + "Principal",
+                        new XAttribute("id", "Author"),
+                        new XElement(ns + "UserId", "S-1-5-18"),
+                        new XElement(ns + "RunLevel", "HighestAvailable"))),
+                new XElement(
+                    ns + "Settings",
+                    new XElement(ns + "MultipleInstancesPolicy", "IgnoreNew"),
+                    new XElement(ns + "DisallowStartIfOnBatteries", "false"),
+                    new XElement(ns + "StopIfGoingOnBatteries", "false"),
+                    new XElement(ns + "AllowHardTerminate", "true"),
+                    new XElement(ns + "StartWhenAvailable", "true"),
+                    new XElement(ns + "AllowStartOnDemand", "true"),
+                    new XElement(ns + "Enabled", "true"),
+                    new XElement(ns + "Hidden", "false"),
+                    new XElement(ns + "RunOnlyIfIdle", "false"),
+                    new XElement(ns + "WakeToRun", "false"),
+                    new XElement(ns + "ExecutionTimeLimit", "PT0S")),
+                new XElement(
+                    ns + "Actions",
+                    new XAttribute("Context", "Author"),
+                    new XElement(
+                        ns + "Exec",
+                        new XElement(ns + "Command", "powershell.exe"),
+                        new XElement(
+                            ns + "Arguments",
+                            "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + InOsScriptPath + "\"")))));
+        return document.ToString();
+    }
 
     public static string BuildScript(
         bool emitFirstBootEvidence,

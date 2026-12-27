@@ -194,14 +194,29 @@ public sealed class DismppCatalogImporterTests
     }
 
     [Fact]
-    public void FileCreateByZIP_Is_Skipped_With_Note()
+    public void FileCreateByZIP_OtherFile_Is_Skipped_With_Note()
     {
         var xml = CheckBoxXml(
-            """<RegWrite Key="HKEY_CURRENT_USER\Software\Test" Value="A" Type="REG_DWORD" Data="1"/><FileCreateByZIP Path="%systemroot%\Blank.ico"/>""");
+            """<RegWrite Key="HKEY_CURRENT_USER\Software\Test" Value="A" Type="REG_DWORD" Data="1"/><FileCreateByZIP Path="%systemroot%\Other.ico"/>""");
 
         var item = DismppCatalogImporter.Import(xml, "test.xml").Catalog.Groups[0].Items[0];
         item.Note.Should().NotBeNull();
         item.Note!.Should().Contain("资源包");
+    }
+
+    [Fact]
+    public void FileCreateByZIP_BlankIcon_Becomes_AssetWrite_Before_RegWrite()
+    {
+        var xml = CheckBoxXml(
+            """<RegWrite Key="HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons" Value="29" Type="REG_SZ" Data="%systemroot%\Blank.ico"/><FileCreateByZIP Path="%systemroot%\Blank.ico"/>""");
+
+        var item = DismppCatalogImporter.Import(xml, "test.xml").Catalog.Groups[0].Items[0];
+        item.Operations.Should().HaveCount(2);
+        item.Operations[0].Kind.Should().Be("assetWrite");
+        item.Operations[0].Asset.Should().Be("blank.ico");
+        item.Operations[0].Path.Should().Be(@"%systemroot%\Blank.ico");
+        item.Operations[1].Kind.Should().Be("regWrite");
+        item.Note.Should().BeNull();
     }
 
     [Fact]

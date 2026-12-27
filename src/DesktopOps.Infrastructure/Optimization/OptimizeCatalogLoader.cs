@@ -214,6 +214,8 @@ public static partial class OptimizeCatalogLoader
                 {
                     ValidateOperation(operation, file, option.Id!);
                 }
+
+                ValidateShellIconReferences(option.Operations, file, option.Id!);
             }
         }
         else
@@ -224,6 +226,8 @@ public static partial class OptimizeCatalogLoader
             {
                 ValidateOperation(operation, file, item.Id!);
             }
+
+            ValidateShellIconReferences(item.Operations, file, item.Id!);
         }
     }
 
@@ -307,6 +311,21 @@ public static partial class OptimizeCatalogLoader
             case "hibernate":
             case "wfpNetworkEvents":
                 Require(operation.Enabled.HasValue, file, operation.Kind + ".enabled 必须显式声明：" + owner);
+                break;
+            case "assetWrite":
+                Require(
+                    string.Equals(operation.Asset, BlankIconAsset.AssetName, StringComparison.Ordinal),
+                    file,
+                    "assetWrite.asset 仅允许 blank.ico：" + owner);
+                Require(
+                    BlankIconAsset.IsTargetPath(operation.Path),
+                    file,
+                    "assetWrite.path 仅允许 %systemroot%\\Blank.ico：" + owner);
+                Require(
+                    operation.Hive is null && operation.Key is null && operation.Name is null
+                        && operation.Data is null && operation.Command is null,
+                    file,
+                    "assetWrite 不能混用注册表或命令字段：" + owner);
                 break;
             case "command":
             {
@@ -468,6 +487,39 @@ public static partial class OptimizeCatalogLoader
                 break;
             default:
                 throw new OptimizeCatalogException(file, $"未知条件类型：{condition.Kind}（{owner}）");
+        }
+    }
+
+    private static void ValidateShellIconReferences(
+        IReadOnlyList<OptimizeOperation> operations,
+        string file,
+        string owner)
+    {
+        var assetWritten = false;
+        foreach (var operation in operations)
+        {
+            if (string.Equals(operation.Kind, "assetWrite", StringComparison.Ordinal)
+                && string.Equals(operation.Asset, BlankIconAsset.AssetName, StringComparison.Ordinal)
+                && BlankIconAsset.IsTargetPath(operation.Path))
+            {
+                assetWritten = true;
+                continue;
+            }
+
+            if (string.Equals(operation.Kind, "regWrite", StringComparison.Ordinal)
+                && string.Equals(operation.Hive, "HKLM", StringComparison.Ordinal)
+                && string.Equals(
+                    operation.Key?.Trim(),
+                    @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons",
+                    StringComparison.OrdinalIgnoreCase)
+                && operation.Name is "29" or "77" or "179"
+                && string.Equals(operation.Data?.Trim(), BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase))
+            {
+                Require(
+                    assetWritten,
+                    file,
+                    "Shell Icons " + operation.Name + " 引用 %systemroot%\\Blank.ico 前必须先有 assetWrite blank.ico：" + owner);
+            }
         }
     }
 

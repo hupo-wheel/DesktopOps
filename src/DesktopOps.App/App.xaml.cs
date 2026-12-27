@@ -16,6 +16,7 @@ public partial class App : Application
     private Window? _window;
     private readonly BundledFontProvisionResult? _fontProvisioning;
     private AppStartupOptions _startupOptions = new(null, false);
+    private PostLogonStartupGate _postLogonGate = PostLogonStartupGate.Immediate;
 
     /// <summary>进程启动参数（由 <see cref="Program.Main"/> 在创建应用前写入）。</summary>
     public static string[] StartupArguments { get; set; } = [];
@@ -59,13 +60,26 @@ public partial class App : Application
         Services = new AppServices(DispatcherQueue.GetForCurrentThread());
         var options = AppStartupOptions.Parse(StartupArguments);
         _startupOptions = options;
+        _postLogonGate = EvaluatePostLogonGate(options.PostDeploy);
+        Services.Theme.ApplyInitial(Resources);
+        if (_postLogonGate is PostLogonStartupGate.WaitForOptimization or PostLogonStartupGate.OptimizationFailed)
+        {
+            Services.SetInitialRoute(null);
+            _window = new PostLogonWaitWindow(
+                Services,
+                _postLogonGate == PostLogonStartupGate.OptimizationFailed);
+            _window.Activated += OnWindowActivated;
+            _window.Activate();
+            _ = InitializeAsync();
+            return;
+        }
+
         if (options.PostDeploy)
         {
             Services.RequestPostDeploySoftwarePage();
         }
 
         Services.SetInitialRoute(options.Route ?? (options.PostDeploy ? "software" : null));
-        Services.Theme.ApplyInitial(Resources);
         _window = new MainWindow();
         _window.Closed += OnWindowClosed;
         _window.Activated += OnWindowActivated;
@@ -88,7 +102,10 @@ public partial class App : Application
                 }),
             CancellationToken.None);
 
-        if (_startupOptions.PostDeploy)
+        await Services.ShellIconOverlayRepair.RepairAndLogAsync(CancellationToken.None);
+
+        if (_startupOptions.PostDeploy
+            && _postLogonGate is PostLogonStartupGate.Immediate or PostLogonStartupGate.ReadyAfterReboot)
         {
             await HandlePostDeployStartupAsync();
         }
@@ -112,6 +129,39 @@ public partial class App : Application
             CancellationToken.None);
 
         await Services.StartupSelfCheck.RunAsync();
+    }
+
+    private static PostLogonStartupGate EvaluatePostLogonGate(bool postDeploy)
+    {
+        if (!postDeploy)
+        {
+            return PostLogonStartupGate.Immediate;
+        }
+
+        var state = PostLogonStateStore.CreateDefault().TryRead(out _);
+        if (state is null)
+        {
+            return File.Exists(PostLogonConstants.InOsCoordinatorPath)
+                ? PostLogonStartupGate.WaitForOptimization
+                : PostLogonStartupGate.Immediate;
+        }
+
+        if (string.Equals(state.Status, PostLogonConstants.StatusFailed, StringComparison.OrdinalIgnoreCase))
+        {
+            return PostLogonStartupGate.OptimizationFailed;
+        }
+
+        if (PostLogonStateStore.IsUnfinished(state) || PostLogonStateStore.IsCompletedAwaitingReboot(state))
+        {
+            return PostLogonStartupGate.WaitForOptimization;
+        }
+
+        if (PostLogonStateStore.IsCompletedAfterReboot(state))
+        {
+            return PostLogonStartupGate.ReadyAfterReboot;
+        }
+
+        return PostLogonStartupGate.WaitForOptimization;
     }
 
     private async Task HandlePostDeployStartupAsync()
@@ -214,5 +264,13 @@ public partial class App : Application
     {
         Services.Shutdown();
         _window = null;
+    }
+
+    private enum PostLogonStartupGate
+    {
+        Immediate,
+        WaitForOptimization,
+        OptimizationFailed,
+        ReadyAfterReboot
     }
 }

@@ -112,6 +112,10 @@ public static class UnattendGenerator
                      <Order>1</Order>
                      <Path>cmd /c net user Administrator /active:yes</Path>
                    </RunSynchronousCommand>
+                   <RunSynchronousCommand wcm:action="add">
+                     <Order>2</Order>
+                     <Path>cmd /c reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE" /v BypassNRO /t REG_DWORD /d 1 /f</Path>
+                   </RunSynchronousCommand>
                    <!--FirstBootEvidence-->
                  </RunSynchronous>
                </component>
@@ -122,6 +126,7 @@ public static class UnattendGenerator
                    <HideEULAPage>true</HideEULAPage>
                    <HideLocalAccountScreen>true</HideLocalAccountScreen>
                    <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+                   <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
                    <ProtectYourPC>3</ProtectYourPC>
                  </OOBE>
                  <UserAccounts>
@@ -147,12 +152,12 @@ public static class UnattendGenerator
         var injected = new StringBuilder();
         if (needsTask)
         {
-            injected.Append(BuildCommandElement(2, FirstLogonScriptBuilder.BuildTaskRegisterCommand()));
+            injected.Append(BuildCommandElement(3, FirstLogonScriptBuilder.BuildTaskRegisterCommand()));
         }
 
         if (postDeployEnabled)
         {
-            injected.Append(BuildCommandElement(needsTask ? 3 : 2, PostDeployConstants.LaunchTaskRegisterCommand));
+            injected.Append(BuildCommandElement(needsTask ? 4 : 3, PostDeployConstants.LaunchTaskRegisterCommand));
         }
 
         return xml.Replace(
@@ -161,7 +166,7 @@ public static class UnattendGenerator
             StringComparison.Ordinal);
     }
 
-    /// <summary>生成部署后首登一次性任务 XML（登录触发延迟 12 秒，Users 组最高权限，启动 DesktopOps 软件安装页）。</summary>
+    /// <summary>生成部署后首登一次性任务 XML（登录触发延迟 20 秒，Users 组最高权限，启动 DesktopOps 软件安装页）。</summary>
     /// <returns>任务计划 XML 文本（UTF-16 声明；Task Scheduler 不接受无 BOM UTF-8）。</returns>
     public static string BuildPostDeployTaskXml()
     {
@@ -183,7 +188,7 @@ public static class UnattendGenerator
                     new XElement(
                         ns + "LogonTrigger",
                         new XElement(ns + "Enabled", "true"),
-                        new XElement(ns + "Delay", "PT12S"))),
+                        new XElement(ns + "Delay", "PT20S"))),
                 new XElement(
                     ns + "Principals",
                     new XElement(
@@ -211,7 +216,7 @@ public static class UnattendGenerator
                         ns + "Exec",
                         new XElement(
                             ns + "Command",
-                            Path.Combine(InOsInstalledAppDirectory, PostDeployConstants.AppExecutableName)),
+                            InOsInstalledAppDirectory + "\\" + PostDeployConstants.AppExecutableName),
                         new XElement(ns + "Arguments", PostDeployConstants.AppLaunchArguments),
                         new XElement(ns + "WorkingDirectory", InOsInstalledAppDirectory)))));
         return document.ToString();
@@ -525,6 +530,21 @@ public static class UnattendGenerator
 
             if (needsFirstLogon)
             {
+                var taskXmlPath = Path.Combine(
+                    ResolveScriptsDirectory(request),
+                    FirstLogonScriptBuilder.TaskXmlFileName);
+                var taskXmlDirectory = Path.GetDirectoryName(taskXmlPath);
+                if (!string.IsNullOrEmpty(taskXmlDirectory))
+                {
+                    Directory.CreateDirectory(taskXmlDirectory);
+                }
+
+                await File.WriteAllTextAsync(
+                    taskXmlPath,
+                    FirstLogonScriptBuilder.BuildTaskXml(),
+                    Encoding.Unicode,
+                    cancellationToken).ConfigureAwait(false);
+
                 var scriptPath = request.FirstLogonScriptPath!;
                 var scriptDirectory = Path.GetDirectoryName(scriptPath);
                 if (!string.IsNullOrEmpty(scriptDirectory))
@@ -552,6 +572,28 @@ public static class UnattendGenerator
         {
             return new StageStepResult(StepId, "写入 unattend.xml", commandLine, StageStepOutcome.Failed, null, exception.Message);
         }
+    }
+
+    private static string ResolveScriptsDirectory(UnattendWriteRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.ScriptsDirectory))
+        {
+            return request.ScriptsDirectory;
+        }
+
+        var pantherDirectory = Path.GetDirectoryName(request.TargetPath);
+        if (pantherDirectory is not null
+            && string.Equals(Path.GetFileName(pantherDirectory), "Panther", StringComparison.OrdinalIgnoreCase))
+        {
+            var windowsDirectory = Path.GetDirectoryName(pantherDirectory);
+            if (!string.IsNullOrEmpty(windowsDirectory))
+            {
+                return Path.Combine(windowsDirectory, "Setup", "Scripts", "DesktopOps");
+            }
+        }
+
+        var scriptDirectory = Path.GetDirectoryName(request.FirstLogonScriptPath);
+        return string.IsNullOrEmpty(scriptDirectory) ? Path.GetTempPath() : scriptDirectory;
     }
 
     private static List<string> FindBlankPasswordAccounts(string xml)

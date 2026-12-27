@@ -23,15 +23,30 @@ public sealed class FirstLogonScriptBuilderTests
     }
 
     [Fact]
-    public void TaskRegisterCommand_Runs_PowerShell_Script()
+    public void TaskRegisterCommand_Registers_Logon_Task_From_Xml()
     {
         var command = FirstLogonScriptBuilder.BuildTaskRegisterCommand();
 
         command.Should()
             .Contain("schtasks /create /f /tn " + FirstLogonScriptBuilder.TaskName)
-            .And.Contain("/sc onlogon /ru SYSTEM")
-            .And.Contain("powershell.exe -NoProfile -ExecutionPolicy Bypass")
+            .And.Contain("/xml \"")
+            .And.Contain(FirstLogonScriptBuilder.TaskXmlFileName)
+            .And.NotContain("/sc onlogon");
+    }
+
+    [Fact]
+    public void BuildTaskXml_Uses_Logon_Delay_System_And_Unlimited_Runtime()
+    {
+        var xml = FirstLogonScriptBuilder.BuildTaskXml();
+        var document = System.Xml.Linq.XDocument.Parse(xml);
+
+        xml.Should()
+            .Contain("<Delay>PT2M</Delay>")
+            .And.Contain("<UserId>S-1-5-18</UserId>")
+            .And.Contain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>")
+            .And.Contain("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>")
             .And.Contain(FirstLogonScriptBuilder.InOsScriptPath);
+        document.Root!.Name.LocalName.Should().Be("Task");
     }
 
     [Fact]

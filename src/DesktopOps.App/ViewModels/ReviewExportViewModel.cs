@@ -279,13 +279,17 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             catalogCommands = BuildCatalogCommands();
             oemCommands = BuildOemCommands();
             immunityCommands = BuildImmunityCommands();
-            var firstLogon = MergeFirstLogonCommands(
+            var heavyCommands = MergeFirstLogonCommands(
                 debloatCommands,
                 catalogCommands,
                 oemCommands,
                 immunityCommands);
+            var postLogon = PostLogonScriptBuilder.Build(heavyCommands);
+            IReadOnlyList<FirstLogonCommandSpec>? firstLogon = postLogon.RegisterCommand is null
+                ? null
+                : [postLogon.RegisterCommand];
             built = UnattendBuilder.BuildWithScripts(
-                new UnattendBuildInput(configuration, servers, firstLogon));
+                new UnattendBuildInput(configuration, servers, firstLogon, postLogon.Scripts));
             document = built.Document;
             _lastScripts = built.Scripts;
         }
