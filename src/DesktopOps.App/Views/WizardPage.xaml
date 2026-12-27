@@ -21,7 +21,7 @@
                 <TextBlock
                     Style="{StaticResource BodyTextBlockStyle}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="新手模式只需四步：选系统 → 装到哪 → 用户名设置 → 确认开始；设备名、加域、网络、系统优化等选项收在“高级设置”。专家模式显示全部六个步骤：系统镜像、安装位置、账户与设备名、网络与域（可选）、系统优化、确认与生成。来源地址由你提供，工具不内置任何下载站点。"
+                    Text="新手模式只需五步：选系统 → 装到哪 → 用户名设置 → 软件安装 → 确认开始；设备名、加域、网络、系统优化等选项收在“高级设置”。专家模式显示全部六个步骤：系统镜像、安装位置、账户与设备名、网络与域（可选）、系统优化、确认与生成。来源地址由你提供，工具不内置任何下载站点。"
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel
@@ -51,7 +51,7 @@
             Background="{ThemeResource Gnome.SwitcherBackgroundBrush}"
             CornerRadius="{StaticResource Md3.Shape.Full}">
             <StackPanel Orientation="Horizontal" Spacing="2">
-                <!-- 新手四步（仅在“新手模式”显示；专家模式显示六步） -->
+                <!-- 新手五步（仅在“新手模式”显示；专家模式显示六步） -->
                 <Button
                     x:Name="NoviceChip1"
                     Click="OnNoviceChipClick"
@@ -117,7 +117,7 @@
                     Click="OnNoviceChipClick"
                     Style="{StaticResource Gnome.SwitcherButtonStyle}"
                     Tag="4"
-                    ToolTipService.ToolTip="第 4 步：确认开始（核对摘要并开始重装）"
+                    ToolTipService.ToolTip="第 4 步：软件安装（选择重装后首次登录时自动打开的软件安装清单）"
                     Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock
@@ -126,6 +126,26 @@
                             FontWeight="SemiBold"
                             Opacity="0.55"
                             Text="4" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Text="软件安装" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="NoviceChip5"
+                    Click="OnNoviceChipClick"
+                    Style="{StaticResource Gnome.SwitcherButtonStyle}"
+                    Tag="5"
+                    ToolTipService.ToolTip="第 5 步：确认开始（核对摘要并开始重装）"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Opacity="0.55"
+                            Text="5" />
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="12"

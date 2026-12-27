@@ -45,6 +45,9 @@ public sealed record UnattendWriteRequest
     /// <summary>部署盘上写入首登任务 XML 的路径（如 W:\Windows\Setup\Scripts\DesktopOps\desktopops-postdeploy.xml）。</summary>
     public string? PostDeployTaskXmlPath { get; init; }
 
+    /// <summary>空密码账户首登免改密脚本（SetupComplete.cmd）的落盘路径；未提供时按 TargetPath 所在 Windows 目录推导。</summary>
+    public string? SetupCompleteScriptPath { get; init; }
+
     /// <summary>作业标识（写入清理报告，可选）。</summary>
     public string? JobId { get; init; }
 }
@@ -56,6 +59,9 @@ public static class UnattendGenerator
     public const string StepId = "D12.unattend";
 
     private const string FirstLogonPlaceholder = "<!--FirstBootEvidence-->";
+
+    /// <summary>SetupComplete.cmd 中 DesktopOps 块的幂等标记。</summary>
+    private const string SetupCompleteMarker = "rem DesktopOpsSetupComplete";
 
     /// <summary>目标系统内的应用安装目录（固定 C: 系统盘）。</summary>
     private const string InOsInstalledAppDirectory = @"C:\Program Files\" + PostDeployConstants.InstalledDirectoryName;
@@ -479,6 +485,35 @@ public static class UnattendGenerator
                 }
             }
 
+            var blankAccounts = FindBlankPasswordAccounts(xml);
+            if (blankAccounts.Count > 0)
+            {
+                var setupCompletePath = ResolveSetupCompleteScriptPath(request);
+                if (!string.IsNullOrWhiteSpace(setupCompletePath))
+                {
+                    var setupCompleteDirectory = Path.GetDirectoryName(setupCompletePath);
+                    if (!string.IsNullOrEmpty(setupCompleteDirectory))
+                    {
+                        Directory.CreateDirectory(setupCompleteDirectory);
+                    }
+
+                    // 空密码账户在较新 Windows 上会带“必须更改密码”标记；SetupComplete.cmd 在账户创建后、首次登录前以 SYSTEM 运行，清除该标记。
+                    var setupComplete = BuildSetupCompleteScript(blankAccounts[0]);
+                    if (File.Exists(setupCompletePath))
+                    {
+                        var existing = await File.ReadAllTextAsync(setupCompletePath, cancellationToken).ConfigureAwait(false);
+                        if (!existing.Contains(SetupCompleteMarker, StringComparison.Ordinal))
+                        {
+                            setupComplete = existing.TrimEnd() + "\r\n" + setupComplete;
+                        }
+                    }
+
+                    await File.WriteAllTextAsync(setupCompletePath, setupComplete, new UTF8Encoding(false), cancellationToken)
+                        .ConfigureAwait(false);
+                    commandLine += "（含空密码首登免改密 SetupComplete.cmd）";
+                }
+            }
+
             var directory = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(directory))
             {
@@ -519,9 +554,91 @@ public static class UnattendGenerator
         }
     }
 
-    private static string? ValidateFirstLogonCommandLines(string xml)
+    private static List<string> FindBlankPasswordAccounts(string xml)
     {
-        XDocument document;
+        var accounts = new List<string>();
+        try
+        {
+            var document = XDocument.Parse(xml);
+            var ns = document.Root?.Name.Namespace ?? Ns;
+            foreach (var account in document.Descendants(ns + "LocalAccounts").Elements(ns + "LocalAccount"))
+            {
+                var name = account.Element(ns + "Name")?.Value.Trim();
+                if (string.IsNullOrEmpty(name))
+                {
+                    continue;
+                }
+
+                var password = account.Element(ns + "Password");
+                if (password is null)
+                {
+                    accounts.Add(name);
+                    continue;
+                }
+
+                var value = password.Element(ns + "Value")?.Value ?? string.Empty;
+                var plainText = string.Equals(
+                    password.Element(ns + "PlainText")?.Value,
+                    "true",
+                    StringComparison.OrdinalIgnoreCase);
+                if (plainText && value.Length == 0)
+                {
+                    accounts.Add(name);
+                }
+            }
+        }
+        catch (XmlException)
+        {
+        }
+
+        return accounts;
+    }
+
+    private static string? ResolveSetupCompleteScriptPath(UnattendWriteRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.SetupCompleteScriptPath))
+        {
+            return request.SetupCompleteScriptPath;
+        }
+
+        var pantherDirectory = Path.GetDirectoryName(request.TargetPath);
+        if (pantherDirectory is null
+            || !string.Equals(Path.GetFileName(pantherDirectory), "Panther", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var windowsDirectory = Path.GetDirectoryName(pantherDirectory);
+        return windowsDirectory is null
+            ? null
+            : Path.Combine(windowsDirectory, "Setup", "Scripts", "SetupComplete.cmd");
+    }
+
+    /// <summary>生成 SetupComplete.cmd 内容：清除空密码账户的首次登录强制改密标记，使其可免密直接登录。</summary>
+    /// <param name="accountName">账户名。</param>
+    /// <returns>脚本全文（纯 ASCII，账户名以 UTF-8 Base64 传递以避免 cmd 代码页与转义问题）。</returns>
+    internal static string BuildSetupCompleteScript(string accountName)
+    {
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(accountName));
+        var lines = new[]
+        {
+            "@echo off",
+            SetupCompleteMarker + ": clear must-change-password flag for a blank-password local account.",
+            "set \"DESKTOPOPS_ACCOUNT_B64=" + encoded + "\"",
+            "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$ErrorActionPreference='SilentlyContinue';"
+                + "$n=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DESKTOPOPS_ACCOUNT_B64));"
+                + "$u=[ADSI]('WinNT://./'+$n+',user');"
+                + "try{$u.SetPassword('')}catch{};"
+                + "$u.PasswordExpired=0;"
+                + "[int]$f=$u.UserFlags.Value;$u.UserFlags.Value=$f -bor 0x10000;"
+                + "$u.SetInfo()\"",
+            "exit /b 0"
+        };
+        return string.Join("\r\n", lines) + "\r\n";
+    }
+
+    private static string? ValidateFirstLogonCommandLines(string xml)
+    {        XDocument document;
         try
         {
             document = XDocument.Parse(xml);

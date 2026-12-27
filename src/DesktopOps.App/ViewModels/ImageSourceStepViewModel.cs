@@ -316,6 +316,7 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
             SetStatus(
                 _osWarning is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                 _osWarning is null ? acquiredMessage : $"{_osWarning} {acquiredMessage}");
+            ImageAcquired?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException)
         {
@@ -399,7 +400,13 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         {
             await UnmountMountedIsoAsync().ConfigureAwait(true);
             Location = pickedPath;
-            await ShowLocalImageVersionStatusAsync(pickedPath).ConfigureAwait(true);
+            if (!await ShowLocalImageVersionStatusAsync(pickedPath).ConfigureAwait(true))
+            {
+                return;
+            }
+
+            _nextAcquireIsAuto = true;
+            await AcquireAsync().ConfigureAwait(true);
             return;
         }
 
@@ -495,33 +502,35 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         }
     }
 
-    /// <summary>浏览选择本地 WIM/ESD 后立即做版本检测并显示提示（含处理器兼容弹窗）。</summary>
-    private async Task ShowLocalImageVersionStatusAsync(string pickedPath)
+    /// <summary>浏览选择本地 WIM/ESD 后立即做版本检测并显示提示（含处理器兼容弹窗）；无法继续时返回 false。</summary>
+    private async Task<bool> ShowLocalImageVersionStatusAsync(string pickedPath)
     {
         var extension = Path.GetExtension(pickedPath);
         if (!extension.Equals(".wim", StringComparison.OrdinalIgnoreCase)
             && !extension.Equals(".esd", StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return true;
         }
 
         var info = WimOsVersionReader.TryRead(pickedPath);
         if (info is { IsUnsupportedLegacy: true })
         {
             SetStatus(InfoBarSeverity.Error, info.UnsupportedInstallMessage);
-            return;
+            return false;
         }
 
         if (info?.CpuWarningMessage is { } warning)
         {
             _osWarning = warning;
-            SetStatus(InfoBarSeverity.Warning, $"{warning} 如确认继续，请点击“获取并校验”。");
+            SetStatus(InfoBarSeverity.Warning, $"{warning} 如确认继续，将自动获取并校验；如不需要可点击“取消”。");
         }
 
         if (info is not null)
         {
             await CheckLegacyOsCpuAsync(info).ConfigureAwait(true);
         }
+
+        return true;
     }
 
     /// <summary>检测本机处理器：锐龙 / 酷睿 8 代+ 且镜像为 Windows 7/8/8.1 时请求弹窗（每次选择只提示一次）。</summary>
@@ -557,6 +566,9 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
 
     /// <summary>旧版 Windows（7/8/8.1）镜像 + 锐龙 / 酷睿 8 代及以上处理器时请求页面弹窗。</summary>
     public event EventHandler<LegacyOsCpuWarning>? LegacyOsCpuWarningRequested;
+
+    /// <summary>镜像获取并通过校验后触发（页面据此自动进入下一步选择系统版本）。</summary>
+    public event EventHandler? ImageAcquired;
 
     partial void OnSelectedSourceKindChanged(ImageSourceKindOption value)
     {

@@ -276,6 +276,77 @@ public sealed class UnattendGeneratorTests
     }
 
     [Fact]
+    public async Task RunAsync_BlankPasswordAccount_Writes_SetupComplete_Clear_Password_Expired()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var setupComplete = Path.Combine(workspace.Root, "Setup", "Scripts", "SetupComplete.cmd");
+        const string xml = """
+            <unattend xmlns="urn:schemas-microsoft-com:unattend">
+              <settings pass="oobeSystem">
+                <component name="Microsoft-Windows-Shell-Setup">
+                  <UserAccounts>
+                    <LocalAccounts>
+                      <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+                        <Group>Administrators</Group>
+                        <Name>hupo</Name>
+                      </LocalAccount>
+                    </LocalAccounts>
+                  </UserAccounts>
+                </component>
+              </settings>
+            </unattend>
+            """;
+
+        var result = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest { TargetPath = target, SourceContent = xml },
+            Mutating);
+
+        result.Outcome.Should().Be(StageStepOutcome.Executed);
+        File.Exists(setupComplete).Should().BeTrue();
+        var content = File.ReadAllText(setupComplete);
+        content.Should().Contain("DesktopOpsSetupComplete");
+        content.Should().Contain("DESKTOPOPS_ACCOUNT_B64=" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("hupo")));
+        content.Should().Contain("PasswordExpired=0");
+        content.Should().Contain("0x10000");
+    }
+
+    [Fact]
+    public async Task RunAsync_PasswordAccount_Does_Not_Write_SetupComplete()
+    {
+        using var workspace = new TestWorkspace();
+        var target = Path.Combine(workspace.Root, "Panther", "unattend.xml");
+        var setupComplete = Path.Combine(workspace.Root, "Setup", "Scripts", "SetupComplete.cmd");
+        const string xml = """
+            <unattend xmlns="urn:schemas-microsoft-com:unattend">
+              <settings pass="oobeSystem">
+                <component name="Microsoft-Windows-Shell-Setup">
+                  <UserAccounts>
+                    <LocalAccounts>
+                      <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+                        <Password>
+                          <Value>UABhAHMAcwB3AG8AcgBkAA==</Value>
+                          <PlainText>false</PlainText>
+                        </Password>
+                        <Group>Administrators</Group>
+                        <Name>hupo</Name>
+                      </LocalAccount>
+                    </LocalAccounts>
+                  </UserAccounts>
+                </component>
+              </settings>
+            </unattend>
+            """;
+
+        var result = await UnattendGenerator.RunAsync(
+            new UnattendWriteRequest { TargetPath = target, SourceContent = xml },
+            Mutating);
+
+        result.Outcome.Should().Be(StageStepOutcome.Executed);
+        File.Exists(setupComplete).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RunAsync_NeedsFirstLogon_WithoutScriptPath_Fails()
     {
         using var workspace = new TestWorkspace();

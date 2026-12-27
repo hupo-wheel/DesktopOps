@@ -6,7 +6,7 @@
 
 | 项 | 要求 |
 |---|---|
-| 系统 | Windows 10 22H2（Build 19045）或更高 / Windows 11，x64 |
+| 系统 | Windows 10 1809（Build 17763）或更高 / Windows 11，x64 |
 | PowerShell | 5.1（系统自带即可，脚本只写 5.1 兼容语法） |
 | 权限 | 管理员（Windows 系统权限，非终末地）；`bootstrap.ps1` 会自动提权 |
 | .NET SDK | 10.0 系列（`global.json`：`10.0.100`，`rollForward: latestFeature`） |

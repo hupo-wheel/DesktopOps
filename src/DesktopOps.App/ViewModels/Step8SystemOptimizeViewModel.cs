@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
+using DesktopOps.Core.Images;
 using DesktopOps.Core.Settings;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Imaging;
@@ -340,6 +341,11 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
     private void ApplyPreScannedAppx()
     {
+        if (LtscImageDetector.IsLtscIndex(_session.SelectedIndex))
+        {
+            return;
+        }
+
         var image = _session.AcquiredImage;
         var index = _session.SelectedIndex?.Index ?? 0;
         var snapshot = _session.LastAppxProbe;
@@ -567,10 +573,34 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     /// <returns>探测完成的任务。</returns>
     public Task RetryAppxProbeAsync() => RunAppxProbeAsync();
 
+    private void ApplyLtscAppxSkip()
+    {
+        _probeCts?.Cancel();
+        _probeCts?.Dispose();
+        _probeCts = null;
+        _probeState = AppxProbeState.Completed;
+        IsAppxProbing = false;
+        AppxRetryVisibility = Visibility.Collapsed;
+        _suppressSync = true;
+        _appxGroup?.ClearItems();
+        _suppressSync = false;
+        AppxProbeSeverity = InfoBarSeverity.Informational;
+        IsAppxProbeOpen = true;
+        AppxProbeMessage = "当前选择的是 LTSC / LTSB 长期服务版，系统不包含预装 AppX（商店）应用，已跳过预装应用扫描。";
+        SyncSession();
+        RefreshGroupStates();
+    }
+
     private async Task RunAppxProbeAsync()
     {
         if (_isWin7Blocked || !IsReady)
         {
+            return;
+        }
+
+        if (LtscImageDetector.IsLtscIndex(_session.SelectedIndex))
+        {
+            ApplyLtscAppxSkip();
             return;
         }
 

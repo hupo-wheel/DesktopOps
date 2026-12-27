@@ -117,6 +117,9 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
     /// <summary>当前镜像是否为 Windows Server（决定自动选择数据中心版与平台复核）。</summary>
     public bool IsServerImage { get; private set; }
 
+    /// <summary>当前镜像是否为 LTSC / LTSB 长期服务版（跳过本机数字许可证检测，默认选 LTSC 企业版）。</summary>
+    public bool IsLtscImage { get; private set; }
+
     /// <summary>缓存镜像摘要。</summary>
     public string ImageSummary
     {
@@ -170,6 +173,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         SelectedIndex = null;
         _session.SelectedIndex = null;
         IsServerImage = false;
+        IsLtscImage = false;
         RecommendationMessage = string.Empty;
         IsRecommendationOpen = false;
         RecommendationSeverity = InfoBarSeverity.Informational;
@@ -205,6 +209,7 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
             {
                 IsServerImage = _session.ImageOs?.IsServer == true
                     || ServerImageDetector.ContainsServerImage(Indexes.Select(item => item.Info));
+                IsLtscImage = LtscImageDetector.ContainsLtsc(Indexes.Select(item => item.Info));
                 if (IsServerImage)
                 {
                     var preferred = ServerImageDetector.SelectDatacenterDesktop(Indexes.Select(item => item.Info));
@@ -224,6 +229,10 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
                     }
 
                     await CheckServerHardwareAsync(image).ConfigureAwait(true);
+                }
+                else if (IsLtscImage)
+                {
+                    ApplyLtscDefaultSelection();
                 }
                 else
                 {
@@ -303,8 +312,36 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         ResetAppxScanState();
         if (value is not null)
         {
-            SetStatus(InfoBarSeverity.Informational, "已选择要安装的版本；点击“下一步”后才会扫描预装应用。");
+            SetStatus(
+                InfoBarSeverity.Informational,
+                LtscImageDetector.IsLtscIndex(value.Info)
+                    ? "已选择 LTSC / LTSB 长期服务版；该版本不含预装 AppX 应用，点击“下一步”后会跳过预装应用扫描。"
+                    : "已选择要安装的版本；点击“下一步”后才会扫描预装应用。");
         }
+    }
+
+    private void ApplyLtscDefaultSelection()
+    {
+        var preferred = LtscImageDetector.SelectPreferredLtsc(Indexes.Select(item => item.Info));
+        RecommendationSeverity = InfoBarSeverity.Success;
+        if (preferred is null)
+        {
+            RecommendationMessage = "检测到 LTSC / LTSB 长期服务版镜像，无需检测本机数字许可证，请手动选择要安装的版本。";
+            IsRecommendationOpen = true;
+            return;
+        }
+
+        var match = Indexes.FirstOrDefault(item => item.Info.Index == preferred.Index);
+        if (match is not null)
+        {
+            SelectedIndex = match;
+        }
+
+        RecommendationMessage = "检测到 LTSC / LTSB 长期服务版镜像，无需检测本机数字许可证，已默认选择 LTSC 企业版；可手动改选。";
+        IsRecommendationOpen = true;
+        SetStatus(
+            InfoBarSeverity.Success,
+            "索引读取完成，已默认选择 LTSC 企业版（无需检测本机数字许可证）；点击“下一步”确认。");
     }
 
     private async Task ApplyEditionRecommendationAsync()
@@ -380,6 +417,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
             return false;
         }
 
+        if (LtscImageDetector.IsLtscIndex(index))
+        {
+            SkipAppxScanForLtsc();
+            return true;
+        }
+
         if (_appxProbe is null)
         {
             return true;
@@ -417,6 +460,16 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         AppxScanSeverity = InfoBarSeverity.Informational;
     }
 
+    private void SkipAppxScanForLtsc()
+    {
+        _scanGeneration++;
+        _session.LastAppxProbe = null;
+        IsAppxScanning = false;
+        IsAppxScanOpen = true;
+        AppxScanSeverity = InfoBarSeverity.Informational;
+        AppxScanMessage = "当前选择的是 LTSC / LTSB 长期服务版，系统不包含预装 AppX（商店）应用，已跳过预装应用扫描。";
+    }
+
     /// <summary>对当前所选镜像索引执行预装 AppX 扫描并写入会话结果。</summary>
     private async Task ScanSelectedAppxAsync(CachedImage? imageOverride = null, ImageIndexInfo? indexOverride = null)
     {
@@ -424,6 +477,12 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
         var index = indexOverride ?? SelectedIndex?.Info;
         if (_appxProbe is null || image is null || index is null)
         {
+            return;
+        }
+
+        if (LtscImageDetector.IsLtscIndex(index))
+        {
+            SkipAppxScanForLtsc();
             return;
         }
 

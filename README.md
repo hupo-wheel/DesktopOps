@@ -17,7 +17,7 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![WinUI 3](https://img.shields.io/badge/WinUI-3-0078D4)](https://learn.microsoft.com/windows/apps/winui/winui3/)
-[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2022H2%2B%20%7C%2011%20x64-0078D4?logo=windows&logoColor=white)](docs/support-matrix.md)
+[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011%20x64-0078D4?logo=windows&logoColor=white)](docs/support-matrix.md)
 [![Release](https://img.shields.io/github/v/release/hupo-wheel/DesktopOps?display_name=tag&label=Release&color=success)](https://github.com/hupo-wheel/DesktopOps/releases)
 
 [下载安装版 / 便携版](https://github.com/hupo-wheel/DesktopOps/releases) · [快速上手](docs/quickstart.md) · [命令行参考](docs/cli-reference.md) · [架构说明](docs/architecture.md) · [失败恢复](docs/failure-recovery.md)
@@ -86,7 +86,7 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 
 | 检查项 | 怎么算过 | 不过会怎样 |
 |---|---|---|
-| 操作系统 | Windows 10 22H2（Build 19045）或更高 | 直接失败 |
+| 操作系统 | Windows 10 1809（Build 17763）或更高 | 直接失败 |
 | 64 位系统 | 系统是 64 位 | 直接失败 |
 | 管理员权限（Windows 系统权限，非终末地） | 当前进程已提权 | 直接失败（主程序清单也写死了要管理员（Windows 管理员，不是终末地那位）） |
 | DISM 工具 | 系统目录里有 `dism.exe` | 直接失败，读不了镜像索引 |
@@ -140,7 +140,7 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 
 **用之前请确认：**
 
-- 系统是 **Windows 10 22H2（19045）或更高 / Windows 11 的 64 位版本**（32 位不支持）。
+- 系统是 **Windows 10 1809（17763）或更高 / Windows 11 的 64 位版本**（32 位不支持）。
 - 启动时会弹管理员权限确认——这里说的是 **Windows 系统管理员权限，不是终末地的那位管理员**，点“是”就行；界面和命令行命令都需要这个管理员（非终末地）权限来检查和管理系统设置。
 - 工具里**不包含任何 Windows 镜像、PE 镜像、厂商软件或驱动**，这些需要漂泊者自己准备（请使用合法来源）。
 - **镜像需要您自行下载和准备**；您也可以使用本工具进行镜像下载，但**不保证下载速度能跑满带宽**。

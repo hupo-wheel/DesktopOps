@@ -202,6 +202,16 @@ public static class UnattendBuilder
         var settings = new XElement(Ns + "settings", new XAttribute("pass", "oobeSystem"));
         var shell = Component("Microsoft-Windows-Shell-Setup");
 
+        if (string.IsNullOrEmpty(configuration.Account.Password))
+        {
+            // 空密码（未设置密码）时补首登自动登录：账户首登无需再设置或输入密码，直接进入桌面。
+            shell.Add(new XElement(
+                Ns + "AutoLogon",
+                new XElement(Ns + "Enabled", "true"),
+                new XElement(Ns + "LogonCount", "1"),
+                new XElement(Ns + "Username", configuration.Account.EffectiveUserName)));
+        }
+
         shell.Add(new XElement(
             Ns + "OOBE",
             new XElement(Ns + "HideEULAPage", "true"),

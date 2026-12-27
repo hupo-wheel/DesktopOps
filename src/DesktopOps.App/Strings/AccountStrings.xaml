@@ -9,7 +9,7 @@
     <x:String x:Key="Account.UserNameHint">留空则使用 Administrator；最多 20 个字符。</x:String>
     <x:String x:Key="Account.PasswordLabel">密码（可留空）</x:String>
     <x:String x:Key="Account.ConfirmPasswordLabel">确认密码</x:String>
-    <x:String x:Key="Account.PasswordHint">空密码默认仅允许从本机控制台登录；需要远程登录请设置密码。</x:String>
+    <x:String x:Key="Account.PasswordHint">留空则不设置密码，安装完成后自动登录进入桌面、无需再设置密码；空密码默认仅允许从本机控制台登录，需要远程登录请设置密码。</x:String>
     <x:String x:Key="Account.AdminGroupLabel">加入管理员组</x:String>
     <x:String x:Key="Account.AdminGroupHint">建议保留，便于后续维护与部署。</x:String>
     <x:String x:Key="Account.UserNameInvalid">用户名不能包含 \ / [ ] : ; | = , + * ? &lt; &gt; @ " 这些字符，且不超过 20 个字符。</x:String>

@@ -11,7 +11,7 @@ using Microsoft.UI.Xaml.Navigation;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>部署向导容器：新手模式为四步（选系统 / 装到哪 / 用户名设置 / 确认开始）+ 高级设置折叠；专家模式为六步。</summary>
+/// <summary>部署向导容器：新手模式为五步（选系统 / 装到哪 / 用户名设置 / 软件安装 / 确认开始）+ 高级设置折叠；专家模式为六步。</summary>
 public sealed partial class WizardPage : Page
 {
     // 专家模式六个步骤，每个步骤由一至两页组成（同一 chip 下顺序推进）。
@@ -69,7 +69,14 @@ public sealed partial class WizardPage : Page
             return typeof(ImageSelectionStepPage);
         }
 
-        return session.DeployTarget.IsReady ? typeof(NoviceAccountPage) : typeof(DeployTargetStepPage);
+        if (!session.DeployTarget.IsReady)
+        {
+            return typeof(DeployTargetStepPage);
+        }
+
+        return session.SoftwareSelection is null
+            ? typeof(NoviceAccountPage)
+            : typeof(PostInstallSoftwareStepPage);
     }
 
     private static bool IsNoviceFlowPage(Type page)
@@ -77,6 +84,7 @@ public sealed partial class WizardPage : Page
             || page == typeof(ImageSelectionStepPage)
             || page == typeof(DeployTargetStepPage)
             || page == typeof(NoviceAccountPage)
+            || page == typeof(PostInstallSoftwareStepPage)
             || page == typeof(ConfirmStepPage);
 
     private void OnModeSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -99,7 +107,7 @@ public sealed partial class WizardPage : Page
         var current = WizardFrame.Content?.GetType();
         if (mode == WizardMode.Novice)
         {
-            // 专家页切回新手：若当前不在四步流程内（如账户/审阅页），回到新手入口。
+            // 专家页切回新手：若当前不在五步流程内（如账户/审阅页），回到新手入口。
             if (current is null || !IsNoviceFlowPage(current))
             {
                 NavigateWizard(GetEntryPage(mode, services.Wizard));
@@ -120,7 +128,7 @@ public sealed partial class WizardPage : Page
         ApplyHighlightFor(mode, current);
     }
 
-    /// <summary>按向导模式切换步骤条：新手四步 + 高级设置；专家六步全显。</summary>
+    /// <summary>按向导模式切换步骤条：新手五步 + 高级设置；专家六步全显。</summary>
     /// <param name="mode">向导模式。</param>
     private void UpdateChipVisibility(WizardMode mode)
     {
@@ -138,6 +146,7 @@ public sealed partial class WizardPage : Page
         NoviceChip2.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
         NoviceChip3.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
         NoviceChip4.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
+        NoviceChip5.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
         AdvancedChip.Visibility = novice ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -198,7 +207,8 @@ public sealed partial class WizardPage : Page
             "1" => typeof(ImageSourceStepPage),
             "2" => typeof(DeployTargetStepPage),
             "3" => typeof(NoviceAccountPage),
-            "4" => typeof(ConfirmStepPage),
+            "4" => typeof(PostInstallSoftwareStepPage),
+            "5" => typeof(ConfirmStepPage),
             _ => null
         };
         if (target is not null && WizardFrame.Content?.GetType() != target)
@@ -285,7 +295,7 @@ public sealed partial class WizardPage : Page
         [
             StepChip1, StepChip2, StepChip3, StepChip4, StepChip5, StepChip6
         ];
-        Button[] noviceChips = [NoviceChip1, NoviceChip2, NoviceChip3, NoviceChip4];
+        Button[] noviceChips = [NoviceChip1, NoviceChip2, NoviceChip3, NoviceChip4, NoviceChip5];
 
         var expertHighlight = -1;
         if (!novice && page is not null)
@@ -308,9 +318,13 @@ public sealed partial class WizardPage : Page
             {
                 noviceHighlight = 2;
             }
-            else if (page == typeof(ConfirmStepPage))
+            else if (page == typeof(PostInstallSoftwareStepPage))
             {
                 noviceHighlight = 3;
+            }
+            else if (page == typeof(ConfirmStepPage))
+            {
+                noviceHighlight = 4;
             }
         }
 

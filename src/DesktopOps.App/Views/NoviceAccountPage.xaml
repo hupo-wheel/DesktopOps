@@ -9,7 +9,7 @@
             HorizontalAlignment="Center"
             Spacing="{StaticResource Md3.Spacing.SectionGap}">
             <controls:PageHeader
-                Description="设置新系统首次进入桌面时使用的本地账户。用户名留空则使用内置 Administrator，密码留空表示不设置密码；密码只保存在本次会话内存中，不会写入草稿或日志。"
+                Description="设置新系统首次进入桌面时使用的本地账户。用户名留空则使用内置 Administrator，密码留空表示不设置密码，安装完成后自动登录进入桌面、无需再设置或修改密码；密码只保存在本次会话内存中，不会写入草稿或日志。"
                 Title="第 3 步：用户名设置" />
 
             <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">

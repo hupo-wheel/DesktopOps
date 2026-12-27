@@ -14,7 +14,7 @@ using WinRT.Interop;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>统一确认页：新手第 4 步与专家第 6 步共用（配置摘要、准备工作检查、生成/导出与“开始执行”）。</summary>
+/// <summary>统一确认页：新手第 5 步与专家第 6 步共用（配置摘要、准备工作检查、生成/导出与“开始执行”）。</summary>
 public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
 {
     private readonly AppServices _services;
@@ -95,8 +95,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
 
     private void OnBackClick(object sender, RoutedEventArgs e)
     {
-        var isNovice = _services.Settings.WizardMode == DesktopOps.Core.Settings.WizardMode.Novice;
-        Frame?.Navigate(isNovice ? typeof(NoviceAccountPage) : typeof(PostInstallSoftwareStepPage));
+        Frame?.Navigate(typeof(PostInstallSoftwareStepPage));
     }
 
     private void OnEditPostInstallSoftwareClick(object sender, RoutedEventArgs e)

@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <controls:PageHeader
-            Description="读取镜像中的系统版本列表，并按本机主板与固件数字许可证给出默认推荐；本页只做选择，不会写入磁盘。选择要安装的版本并点击“下一步”确认后，才会直接读取镜像清单扫描该版本的预装应用（通常数秒）。"
+            Description="读取镜像中的系统版本列表，并按本机主板与固件数字许可证给出默认推荐；本页只做选择，不会写入磁盘。选择要安装的版本并点击“下一步”确认后，才会直接读取镜像清单扫描该版本的预装应用（通常数秒）；LTSC / LTSB 长期服务版不含预装 AppX，会自动跳过扫描。"
             Title="第 1 步：系统镜像（2/2 选择版本）" />
 
         <Grid Grid.Row="1" ColumnSpacing="{StaticResource Md3.Spacing.Md}">

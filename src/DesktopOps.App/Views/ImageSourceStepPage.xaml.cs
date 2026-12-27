@@ -23,6 +23,7 @@ public sealed partial class ImageSourceStepPage : Page
             services.Processor,
             services.RoutedImageAcquisition);
         ViewModel.LegacyOsCpuWarningRequested += OnLegacyOsCpuWarningRequested;
+        ViewModel.ImageAcquired += OnImageAcquired;
         InitializeComponent();
         Unloaded += OnUnloaded;
     }
@@ -57,6 +58,14 @@ public sealed partial class ImageSourceStepPage : Page
         Frame?.Navigate(typeof(ImageSelectionStepPage));
     }
 
+    private void OnImageAcquired(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(Frame?.Content, this))
+        {
+            Frame!.Navigate(typeof(ImageSelectionStepPage));
+        }
+    }
+
     private void OnLegacyOsCpuWarningRequested(object? sender, LegacyOsCpuWarning e)
     {
         _ = ShowLegacyOsCpuDialogAsync(e.Message);
@@ -79,6 +88,7 @@ public sealed partial class ImageSourceStepPage : Page
     {
         Unloaded -= OnUnloaded;
         ViewModel.LegacyOsCpuWarningRequested -= OnLegacyOsCpuWarningRequested;
+        ViewModel.ImageAcquired -= OnImageAcquired;
         ViewModel.Dispose();
     }
 }

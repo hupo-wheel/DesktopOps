@@ -719,6 +719,17 @@ public sealed class DeployStageExecutor
         // D12 unattend（可选注入首登系统任务：证据标记 + 自清理；介质含 DesktopOps 载荷时复制到目标盘并注册首登一次性任务）
         var unattendPath = request.UnattendPathOverride
             ?? windowsDrive + "\\Windows\\Panther\\unattend.xml";
+        // 测试/自定义 unattend 路径不在真实 W: 盘时，SetupComplete.cmd 随 override 的 Windows 根目录落盘。
+        var setupCompleteScriptPath = windowsDrive + "\\Windows\\Setup\\Scripts\\SetupComplete.cmd";
+        if (request.UnattendPathOverride is not null)
+        {
+            var overrideWindowsRoot = Path.GetDirectoryName(Path.GetDirectoryName(unattendPath)!);
+            if (!string.IsNullOrEmpty(overrideWindowsRoot))
+            {
+                setupCompleteScriptPath = Path.Combine(overrideWindowsRoot, "Setup", "Scripts", "SetupComplete.cmd");
+            }
+        }
+
         var firstLogonScriptPath = windowsDrive + "\\Windows\\Temp\\" + FirstLogonScriptBuilder.ScriptFileName;
         string BuildUnattendCommandLine()
         {
@@ -760,6 +771,7 @@ public sealed class DeployStageExecutor
                     FirstLogonDrivers = request.FirstLogonDrivers,
                     FirstLogonScriptPath = firstLogonScriptPath,
                     JobId = request.JobId,
+                    SetupCompleteScriptPath = setupCompleteScriptPath,
                     PostDeployEnabled = postDeployInstall.Enabled,
                     PostDeployTaskXmlPath = postDeployInstall.Enabled
                         ? Path.Combine(

@@ -6,8 +6,8 @@ namespace DesktopOps.Core.SelfCheck;
 /// <summary>根据系统事实评估启动条件；不直接访问系统。</summary>
 public sealed class SelfCheckService : ISelfCheckService
 {
-    /// <summary>支持的最低 Windows 构建号（Windows 10 22H2）。</summary>
-    public const int MinimumWindowsBuild = 19045;
+    /// <summary>支持的最低 Windows 构建号（Windows 10 1809；受 WinUI 3 / Windows App SDK 下限约束）。</summary>
+    public const int MinimumWindowsBuild = 17763;
 
     /// <summary>支持的最低 .NET 主版本。</summary>
     public const int MinimumDotNetMajorVersion = 10;

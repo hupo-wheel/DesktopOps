@@ -10,7 +10,7 @@
 
     <x:String x:Key="Mode.Novice">新手模式</x:String>
     <x:String x:Key="Mode.Expert">专家模式</x:String>
-    <x:String x:Key="Mode.NoviceTip">只显示四个必要步骤：选系统 → 装到哪 → 用户名设置 → 确认开始；更多选项收在“高级设置”。</x:String>
+    <x:String x:Key="Mode.NoviceTip">只显示五个必要步骤：选系统 → 装到哪 → 用户名设置 → 软件安装 → 确认开始；更多选项收在“高级设置”。</x:String>
     <x:String x:Key="Mode.ExpertTip">显示全部配置步骤与详细选项，适合熟悉 Windows 部署的运维人员；底层细节收在「技术详情」里，需要时再展开。</x:String>
 
     <x:String x:Key="Join.StepTitle">第 4 步：加入公司域（可选）</x:String>

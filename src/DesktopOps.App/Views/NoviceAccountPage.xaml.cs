@@ -53,7 +53,7 @@ public sealed partial class NoviceAccountPage : Page, INotifyPropertyChanged
     /// <summary>密码填写说明（服务器镜像要求满足 Windows 密码复杂度）。</summary>
     public string PasswordHint => IsServerImage
         ? "设置密码时必须符合 Windows 密码复杂度：至少 6 个字符；包含大写字母、小写字母、数字、符号四类中的至少三类；且不能包含 Administrator 或其中连续 3 个及以上的字符。留空表示不设置密码。"
-        : "留空 = 不设置密码（空密码）";
+        : "留空 = 不设置密码（空密码，首次开机自动登录进入桌面）";
 
     /// <summary>登录用户名（空 = 使用内置 Administrator）。</summary>
     public string UserName
@@ -99,7 +99,7 @@ public sealed partial class NoviceAccountPage : Page, INotifyPropertyChanged
         get
         {
             var account = _services.Wizard.Configuration.Account;
-            var password = string.IsNullOrEmpty(account.Password) ? "不设置密码（空密码）" : "已设置密码";
+            var password = string.IsNullOrEmpty(account.Password) ? "不设置密码（空密码，首次开机自动登录进入桌面）" : "已设置密码";
             if (IsServerImage)
             {
                 return "新系统登录账户：Administrator（内置管理员，不创建新用户）；" + password + "。";
@@ -161,6 +161,6 @@ public sealed partial class NoviceAccountPage : Page, INotifyPropertyChanged
         }
 
         PasswordError = string.Empty;
-        Frame?.Navigate(typeof(ConfirmStepPage));
+        Frame?.Navigate(typeof(PostInstallSoftwareStepPage));
     }
 }

@@ -8,7 +8,7 @@
 
 | 项 | 支持 | 说明 |
 |---|---|---|
-| 操作系统 | Windows 10 22H2（Build 19045）或更高；Windows 11 | 启动自检测的是 Build ≥ 19045。安装器只拦到 10.0.10240，所以更老的 Win10 能装、但过不了自检 |
+| 操作系统 | Windows 10 1809（Build 17763）或更高；Windows 11 | 启动自检测的是 Build ≥ 17763，安装器同样要求 10.0.17763 起。下限来自 WinUI 3 / Windows App SDK 2.7（支持 1809+），.NET 10 自身可低至 1607 但被 UI 框架卡住 |
 | 架构 | x64 | 32 位不支持；安装器限制 `x64compatible`；ARM64 未验证（按不支持对待） |
 | 权限 | 管理员（Windows 系统权限，非终末地） | 主程序清单 `requireAdministrator`；CLI 的部署、PE、DISM 相关命令同样需要 |
 | .NET | .NET 10 运行时（自包含发布时不需要） | 开发需要 .NET SDK 10（`global.json`：10.0.100，rollForward = latestFeature） |
@@ -18,7 +18,7 @@
 | 显示 | 100% DPI 已实机验证 | 125% / 150% 缩放未实机切换验证 |
 | 网络 | 有网卡最佳 | 没有网卡只影响 HTTP 源，本地/SMB 源仍可用 |
 
-**关于 TFM `net10.0-windows10.0.22621.0`**：22621 是项目编译时使用的 Windows SDK 目标版本，不是“只能跑在 Win11”的硬门槛——实际运行门槛以启动自检（Build 19045）为准。这两层关系旧文档没写清，列此备查。
+**关于 TFM `net10.0-windows10.0.22621.0` 与 `SupportedOSPlatformVersion=10.0.17763.0`**：22621 是项目编译时使用的 Windows SDK 目标版本，不是“只能跑在 Win11”的硬门槛；各工程通过 `SupportedOSPlatformVersion` 声明最低支持 1809（17763），平台兼容性分析器按此基线检查（CA1416），实际运行门槛以启动自检（Build 17763）与安装器（`MinVersion=10.0.17763`）为准。
 
 ## 2. 被重装的目标系统（镜像与部署）
 

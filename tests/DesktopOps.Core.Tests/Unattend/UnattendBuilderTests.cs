@@ -109,6 +109,38 @@ public sealed class UnattendBuilderTests
     }
 
     [Fact]
+    public void Empty_Password_Emits_AutoLogon_For_First_Logon()
+    {
+        var configuration = CreateBaseline();
+        configuration.Account.UserName = "hupo";
+        configuration.Account.Password = string.Empty;
+
+        var autoLogon = Build(configuration).Descendants(Ns + "AutoLogon").Single();
+
+        autoLogon.Element(Ns + "Username")!.Value.Should().Be("hupo");
+        autoLogon.Element(Ns + "Enabled")!.Value.Should().Be("true");
+        autoLogon.Element(Ns + "LogonCount")!.Value.Should().Be("1");
+        autoLogon.Element(Ns + "Password").Should().BeNull();
+    }
+
+    [Fact]
+    public void Empty_Password_With_Default_Administrator_AutoLogon_Uses_Administrator()
+    {
+        var configuration = CreateBaseline();
+        configuration.Account.UserName = string.Empty;
+        configuration.Account.Password = string.Empty;
+
+        Build(configuration).Descendants(Ns + "AutoLogon").Single()
+            .Element(Ns + "Username")!.Value.Should().Be("Administrator");
+    }
+
+    [Fact]
+    public void NonEmpty_Password_Emits_No_AutoLogon()
+    {
+        Build(CreateBaseline()).Descendants(Ns + "AutoLogon").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Password_Is_Base64_Utf16_With_Password_Suffix_And_PlainText_False()
     {
         var passwordElement = Build(CreateBaseline()).Descendants(Ns + "LocalAccount").Single()

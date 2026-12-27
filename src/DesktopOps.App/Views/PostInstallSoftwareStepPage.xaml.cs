@@ -1,11 +1,12 @@
 using DesktopOps.App.Services;
 using DesktopOps.App.ViewModels;
+using DesktopOps.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DesktopOps.App.Views;
 
-/// <summary>专家向导第 5 步：重装后软件（部署完成后新系统首次登录时自动打开的软件安装清单）。</summary>
+/// <summary>软件安装步骤：重装后软件（部署完成后新系统首次登录时自动打开的软件安装清单）；新手第 4 步与专家第 5 步共用。</summary>
 public sealed partial class PostInstallSoftwareStepPage : Page
 {
     private readonly AppServices _services;
@@ -33,6 +34,12 @@ public sealed partial class PostInstallSoftwareStepPage : Page
 
     private void OnBackClick(object sender, RoutedEventArgs e)
     {
+        if (_services.Settings.WizardMode == WizardMode.Novice)
+        {
+            Frame?.Navigate(typeof(NoviceAccountPage));
+            return;
+        }
+
         if (Frame?.CanGoBack == true)
         {
             Frame.GoBack();

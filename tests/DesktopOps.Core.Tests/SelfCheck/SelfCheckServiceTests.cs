@@ -25,7 +25,7 @@ public sealed class SelfCheckServiceTests
     {
         var facts = CreateFacts() with
         {
-            OsBuild = 19044,
+            OsBuild = 17762,
             Is64BitOperatingSystem = false,
             IsElevated = false,
             IsDismPresent = false,
@@ -39,8 +39,19 @@ public sealed class SelfCheckServiceTests
 
         report.FailCount.Should().Be(7);
         report.OverallSeverity.Should().Be(SelfCheckSeverity.Fail);
-        report.Items.Should().Contain(item => item.Id == "os" && item.Detail.Contains("19045"));
+        report.Items.Should().Contain(item => item.Id == "os" && item.Detail.Contains("17763"));
         report.Items.Should().Contain(item => item.Id == "dism" && item.Severity == SelfCheckSeverity.Fail);
+    }
+
+    [Fact]
+    public async Task RunAsync_When_OsBuild_Is_17763_OsCheck_Passes()
+    {
+        var facts = CreateFacts() with { OsBuild = 17763 };
+        var service = new SelfCheckService(new FakeProbe(facts));
+
+        var report = await service.RunAsync(Options);
+
+        report.Items.Should().ContainSingle(item => item.Id == "os" && item.Severity == SelfCheckSeverity.Pass);
     }
 
     [Fact]
