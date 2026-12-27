@@ -63,7 +63,7 @@ public sealed class ShellIconOverlayRepairService
     }
 
     /// <summary>执行自愈（读取 64 位注册表视图）。</summary>
-    public ShellIconRepairResult Repair()
+    public static ShellIconRepairResult Repair()
     {
         if (!OperatingSystem.IsWindows())
         {

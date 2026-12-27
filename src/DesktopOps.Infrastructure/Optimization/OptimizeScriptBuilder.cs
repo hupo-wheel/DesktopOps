@@ -178,6 +178,15 @@ function Ensure-OptBlankIcon {
     return ($check.Length -eq $bytes.Length -and $check[2] -eq 1)
   } catch { Opt-Log ('Blank.ico write failed: ' + $_.Exception.Message); return $false }
 }
+function Invoke-OptShellNotify {
+  try {
+    if (-not ('OptShellNotify' -as [type])) {
+      Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class OptShellNotify{[DllImport("shell32.dll")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);public static void Refresh(){SHChangeNotify(0x08000000,0,IntPtr.Zero,IntPtr.Zero);}}'
+    }
+    [OptShellNotify]::Refresh()
+  } catch { Opt-Log ('shell notify failed: ' + $_.Exception.Message) }
+  try { & "$env:SystemRoot\System32\ie4uinit.exe" -show 2>$null | Out-Null } catch { }
+}
 function Opt-OpenExisting([string]$h, [string]$k, [bool]$x86) {
   try { ([Microsoft.Win32.RegistryKey]::OpenBaseKey((Opt-Hive $h), (Opt-View $x86))).OpenSubKey($k, $true) } catch { $null }
 }
@@ -340,13 +349,7 @@ if ($optNotify) { New-Item -ItemType File -Force -Path $optNotifyFile | Out-Null
 if (Test-Path $optNotifyFile) {
   Remove-Item -Path $optNotifyFile -Force -ErrorAction SilentlyContinue
   Opt-Log 'notifying shell without killing explorer'
-  try {
-    if (-not ('OptShellNotify' -as [type])) {
-      Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class OptShellNotify{[DllImport("shell32.dll")]public static extern void SHChangeNotify(int e,uint f,IntPtr a,IntPtr b);public static void Refresh(){SHChangeNotify(0x08000000,0,IntPtr.Zero,IntPtr.Zero);}}'
-    }
-    [OptShellNotify]::Refresh()
-  } catch { Opt-Log ('shell notify failed: ' + $_.Exception.Message) }
-  try { & "$env:SystemRoot\System32\ie4uinit.exe" -show 2>$null | Out-Null } catch { }
+  if (Get-Command Invoke-OptShellNotify -ErrorAction SilentlyContinue) { Invoke-OptShellNotify }
 }
 try {
   $optSummary = [pscustomobject]@{
