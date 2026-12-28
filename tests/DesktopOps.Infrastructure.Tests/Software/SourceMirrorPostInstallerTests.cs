@@ -45,15 +45,12 @@ public sealed class SourceMirrorPostInstallerTests
     public async Task Apply_Skips_Writes_When_Values_Already_Optimal()
     {
         using var workspace = new TestWorkspace();
-        Directory.CreateDirectory(Path.Combine(workspace.Root, "buckets", "main"));
+        var gitConfig = Path.Combine(workspace.Root, "buckets", "main", ".git", "config");
+        Directory.CreateDirectory(Path.GetDirectoryName(gitConfig)!);
+        File.WriteAllText(gitConfig, "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = " + MirrorUrl + "\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
         var runner = new FakeProcessRunner(request =>
         {
             if (request.FileName == "scoop" && request.Arguments.Count == 2 && request.Arguments[0] == "config")
-            {
-                return new ProcessResult(0, MirrorUrl, string.Empty, TimeSpan.Zero);
-            }
-
-            if (request.FileName == "git")
             {
                 return new ProcessResult(0, MirrorUrl, string.Empty, TimeSpan.Zero);
             }
@@ -69,11 +66,34 @@ public sealed class SourceMirrorPostInstallerTests
 
         var outcomes = await installer.ApplyAsync(entries);
 
+        outcomes.Should().HaveCount(2);
         outcomes.Should().OnlyContain(outcome => outcome.Commands.Count == 0);
-        outcomes.Should().OnlyContain(outcome => outcome.Message.Contains("已是当前最优源"));
+        outcomes[0].Message.Should().Contain("已是当前最优源");
+        outcomes[1].Message.Should().Contain("已是当前最优源");
         runner.Requests.Should().NotContain(request => request.FileName == "scoop" && request.Arguments.Count == 3 && request.Arguments[0] == "config");
         runner.Requests.Should().NotContain(request => request.FileName == "scoop" && request.Arguments.Count >= 2 && request.Arguments[0] == "bucket");
-        runner.Requests.Should().Contain(request => request.FileName == "git" && request.Arguments.Contains("get-url"));
+        runner.Requests.Should().NotContain(request => request.FileName == "git");
+    }
+
+    [Fact]
+    public async Task Apply_Keeps_Zip_Installed_Bucket_Without_Git()
+    {
+        using var workspace = new TestWorkspace();
+        Directory.CreateDirectory(Path.Combine(workspace.Root, "buckets", "main", "bucket"));
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", Bucket = "main" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("zip 解压安装");
+        outcome.Commands.Should().BeEmpty();
+        runner.Requests.Should().NotContain(request => request.FileName == "scoop" && request.Arguments.Count >= 2 && request.Arguments[0] == "bucket");
+        runner.Requests.Should().NotContain(request => request.FileName == "git");
     }
 
     [Fact]

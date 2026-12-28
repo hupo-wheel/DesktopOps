@@ -24,10 +24,10 @@ routePolicy:
   mirrors:
     - id: proxy-ghproxy
       prefix: 'https://gh-proxy.com/'
-      hosts: [github.com, objects.githubusercontent.com, media.githubusercontent.com]
+      hosts: [github.com, raw.githubusercontent.com, objects.githubusercontent.com, media.githubusercontent.com]
     - id: proxy-ghfast
       prefix: 'https://ghfast.top/'
-      hosts: [github.com, objects.githubusercontent.com, media.githubusercontent.com]
+      hosts: [github.com, raw.githubusercontent.com, objects.githubusercontent.com, media.githubusercontent.com]
   # 软件源镜像组（rate-mirrors 思路）：安装/配源时实测延迟与吞吐选优，official 兜底；全部失败回退官方源。
   # URL 已于 2026-12-28 实测（git smart HTTP 200）：cernet、nju、gitee 三站可用；USTC 404 未收录。
   sourceMirrorGroups:
@@ -36,12 +36,15 @@ routePolicy:
       candidates:
         - id: official
           url: 'https://github.com/ScoopInstaller/Scoop.git'
+          zipUrl: 'https://github.com/ScoopInstaller/Scoop/archive/master.zip'
           official: true
+        - id: gh-proxy
+          url: 'https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git'
+          zipUrl: 'https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop/archive/master.zip'
         - id: cernet
           url: 'https://mirrors.cernet.edu.cn/scoop/scoop.git'
         - id: gitee-scoop-installer
           url: 'https://gitee.com/scoop-installer/scoop'
-          zipUrl: 'https://gitee.com/scoop-installer/scoop/repository/archive/master.zip'
         - id: nju
           url: 'https://mirror.nju.edu.cn/git/scoop/scoop.git'
     - id: scoop-main-bucket
@@ -49,12 +52,15 @@ routePolicy:
       candidates:
         - id: official
           url: 'https://github.com/ScoopInstaller/Main.git'
+          zipUrl: 'https://github.com/ScoopInstaller/Main/archive/master.zip'
           official: true
+        - id: gh-proxy
+          url: 'https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git'
+          zipUrl: 'https://gh-proxy.com/https://github.com/ScoopInstaller/Main/archive/master.zip'
         - id: cernet
           url: 'https://mirrors.cernet.edu.cn/scoop/main.git'
         - id: gitee-main
           url: 'https://gitee.com/scoop-installer/Main'
-          zipUrl: 'https://gitee.com/scoop-installer/Main/repository/archive/master.zip'
 phases:
   - phase: 0
     name: 'P0 运行库'
@@ -1590,20 +1596,22 @@ items:
     version: latest
     category: 开发
     group: 开发工具
-    description: 极速 Python 包与工具管理器（astral-sh/uv，Rust 编写，MIT/Apache-2.0）；经 winget 安装（astral-sh.uv），为 ww-climanager 等 uv tool 组件提供 uv 命令。
+    description: 极速 Python 包与工具管理器（astral-sh/uv，Rust 编写，MIT/Apache-2.0）；经 GitHub Release 多源选路下载官方 zip，解压 uv.exe/uvx.exe 到 %USERPROFILE%\.local\bin 并写入用户 PATH，为 ww-climanager 等 uv tool 组件提供 uv 命令。
     phase: 6
     order: 145
     isDeveloperTool: true
     defaultSelected: false
     requiresAdmin: false
+    note: 回滚：删除 %USERPROFILE%\.local\bin\uv.exe 与 uvx.exe，并从用户 PATH 移除该目录。
     detect:
       filePaths: ['%USERPROFILE%\.local\bin\uv.exe', '%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe']
     download:
-      type: winget
-      packageId: astral-sh.uv
+      type: githubRelease
+      repo: astral-sh/uv
+      assetRegex: 'uv-x86_64-pc-windows-msvc\.zip$'
     install:
-      kind: winget
-      successExitCodes: [0, 3010]
+      kind: userBinZip
+      successExitCodes: [0]
       timeoutMinutes: 20
   # ---------- P6 依赖收尾（开发大包装完后再装） ----------
   - id: ww-climanager
@@ -1618,7 +1626,7 @@ items:
     dependsOn: [python, uv, haiyu]
     autoSelectWith: [haiyu]
     requiresAdmin: false
-    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 winget 安装）；随后在 P6 执行 uv tool install ww-manager 并用 uv tool list 验证。
+    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 GitHub Release 多源选路下载并解压到用户 bin 目录）；随后在 P6 执行 uv tool install ww-manager 并用 uv tool list 验证。
     download:
       type: command
       command: uv

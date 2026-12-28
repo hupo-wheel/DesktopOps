@@ -42,9 +42,10 @@ public sealed class SoftwareCatalogTests
         var uv = document.Items.Single(item => item.Id == "uv");
         uv.Phase.Should().Be(6);
         uv.IsDeveloperTool.Should().BeTrue();
-        uv.Download!.Type.Should().Be("winget");
-        uv.Download.PackageId.Should().Be("astral-sh.uv");
-        uv.Install!.Kind.Should().Be("winget");
+        uv.Download!.Type.Should().Be("githubRelease");
+        uv.Download.Repo.Should().Be("astral-sh/uv");
+        uv.Download.AssetRegex.Should().Contain("uv-x86_64-pc-windows-msvc");
+        uv.Install!.Kind.Should().Be("userBinZip");
         uv.Detect!.FilePaths.Should().Contain(path => path.EndsWith("uv.exe", StringComparison.OrdinalIgnoreCase));
 
         var ensp = document.Items.Single(item => item.Id == "ensp");

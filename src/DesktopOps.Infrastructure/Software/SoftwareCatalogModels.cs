@@ -275,7 +275,7 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle", "scoop"
+        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "userBinZip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle", "scoop"
     };
 
     private static readonly Regex ConfigKeyRegex = new("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", RegexOptions.Compiled);
@@ -283,8 +283,8 @@ public static class SoftwareCatalogManifestLoader
     /// <summary>download.type 与 install.kind 的兼容白名单（fail-closed：未知组合一律拒绝）。</summary>
     private static readonly Dictionary<string, HashSet<string>> CompatibleInstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "powershellBundle", "manualDownload", "manualImport" },
-        ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "powershellBundle", "manualDownload", "manualImport", "command", "scoop" },
+        ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport" },
+        ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport", "command", "scoop" },
         ["winget"] = new(StringComparer.OrdinalIgnoreCase) { "winget" },
         ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool" },
         ["manual"] = new(StringComparer.OrdinalIgnoreCase) { "manual", "interactive" },

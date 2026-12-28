@@ -40,6 +40,56 @@ public sealed class SourceMirrorSelectorTests
     }
 
     [Fact]
+    public async Task Select_Probes_Zip_Url_When_Candidate_Has_One()
+    {
+        var policy = new RoutePolicySection
+        {
+            LatencyWeight = 0.6,
+            ThroughputWeight = 0.4,
+            CacheMinutes = 0,
+            SourceMirrorGroups =
+            [
+                new SourceMirrorGroupDefinition
+                {
+                    Id = "g1",
+                    Kind = "gitRepo",
+                    Candidates =
+                    [
+                        new SourceMirrorCandidateDefinition
+                        {
+                            Id = "official",
+                            Url = "https://github.com/acme/repo.git",
+                            ZipUrl = "https://github.com/acme/repo/archive/master.zip",
+                            Official = true
+                        },
+                        new SourceMirrorCandidateDefinition
+                        {
+                            Id = "gh-proxy",
+                            Url = "https://gh-proxy.com/https://github.com/acme/repo.git",
+                            ZipUrl = "https://gh-proxy.com/https://github.com/acme/repo/archive/master.zip"
+                        }
+                    ]
+                }
+            ]
+        };
+        var probedUris = new List<string>();
+        var probe = new FakeProbe(candidate =>
+        {
+            probedUris.Add(candidate.Uri.AbsoluteUri);
+            var healthy = candidate.Id == "gh-proxy";
+            return new DownloadRouteProbeResult(candidate.Id, candidate.Uri, healthy, TimeSpan.FromMilliseconds(50), 1_000_000, healthy ? null : "timeout");
+        });
+        var selector = new SourceMirrorSelector(policy, new DownloadRouteSelector(probe));
+
+        var choice = await selector.SelectAsync("g1");
+
+        choice.Best.Id.Should().Be("gh-proxy");
+        probedUris.Should().Contain("https://gh-proxy.com/https://github.com/acme/repo/archive/master.zip");
+        probedUris.Should().Contain("https://github.com/acme/repo/archive/master.zip");
+        probedUris.Should().NotContain("https://gh-proxy.com/https://github.com/acme/repo.git");
+    }
+
+    [Fact]
     public async Task Select_Throws_For_Unknown_Group()
     {
         var selector = new SourceMirrorSelector(CreatePolicy(), new DownloadRouteSelector(new FakeProbe(_ => throw new InvalidOperationException())));

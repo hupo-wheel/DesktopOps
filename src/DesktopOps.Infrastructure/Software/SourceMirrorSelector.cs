@@ -52,10 +52,12 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
 
         var official = GetOfficialCandidate(group);
         var byId = group.Candidates.ToDictionary(candidate => candidate.Id!, candidate => candidate, StringComparer.Ordinal);
+        // 带 zipUrl 的候选（gh-proxy 等代理或官方 zip）按实际安装产物 zip 探测健康度：
+        // 代理对 git 智能 HTTP 的 HEAD 请求常返回 405/跨域跳转，直接测 zip 才反映真实可用性。
         var candidates = group.Candidates
             .Select(candidate => new DownloadCandidate(
                 candidate.Id!,
-                new Uri(candidate.Url!, UriKind.Absolute),
+                new Uri(string.IsNullOrWhiteSpace(candidate.ZipUrl) ? candidate.Url! : candidate.ZipUrl!, UriKind.Absolute),
                 IsMirror: candidate.Official != true))
             .ToList();
         var choice = await _routeSelector.SelectAsync(candidates, _policy, cancellationToken).ConfigureAwait(false);

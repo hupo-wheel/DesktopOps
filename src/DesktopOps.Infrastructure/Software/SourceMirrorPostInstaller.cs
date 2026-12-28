@@ -133,8 +133,13 @@ public sealed class SourceMirrorPostInstaller
             var bucketDirectory = Path.Combine(_scoopRoot, "buckets", bucket);
             if (Directory.Exists(bucketDirectory))
             {
-                var remote = await RunAsync("git", ["-C", bucketDirectory, "remote", "get-url", "origin"], cancellationToken).ConfigureAwait(false);
-                if (remote.ExitCode == 0 && string.Equals(remote.StandardOutput.Trim(), url, StringComparison.OrdinalIgnoreCase))
+                if (!Directory.Exists(Path.Combine(bucketDirectory, ".git")))
+                {
+                    return $"{bucket} bucket 为 zip 解压安装（无 .git），保留安装时镜像源";
+                }
+
+                var remote = ReadBucketRemoteUrl(Path.Combine(bucketDirectory, ".git", "config"));
+                if (string.Equals(remote, url, StringComparison.OrdinalIgnoreCase))
                 {
                     return $"{bucket} bucket 已是当前最优源（{winnerId}）";
                 }
@@ -152,6 +157,22 @@ public sealed class SourceMirrorPostInstaller
         {
             return $"{bucket} bucket 切换失败：{exception.Message}";
         }
+    }
+
+    /// <summary>直接读取 bucket 的 .git/config 中 origin 远程地址（不依赖 git 可执行文件）。</summary>
+    private static string? ReadBucketRemoteUrl(string gitConfigPath)
+    {
+        if (!File.Exists(gitConfigPath))
+        {
+            return null;
+        }
+
+        var text = File.ReadAllText(gitConfigPath);
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"\[remote ""origin""\][^\[]*?url\s*=\s*(\S+)",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        return match.Success ? match.Groups[1].Value : null;
     }
 
     private Task<ProcessResult> RunAsync(List<string> arguments, CancellationToken cancellationToken)

@@ -545,6 +545,8 @@ public sealed class SoftwareDownloadAndInstallTests
     public async Task InstallService_Installs_Ww_CliManager_After_Development_Phase()
     {
         using var workspace = new TestWorkspace();
+        var userBin = workspace.CreateDirectory("userbin");
+        var appendedPaths = new List<string>();
         var downloader = new FakeDownloader(workspace.Root);
         var runner = new FakeProcessRunner(request =>
         {
@@ -558,25 +560,61 @@ public sealed class SoftwareDownloadAndInstallTests
             return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
         });
         var service = new SoftwareInstallService(
-            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            userBinDirectory: userBin,
+            userPathAppender: appendedPaths.Add);
 
         var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["haiyu"], DryRun: false));
 
         result.Succeeded.Should().BeTrue();
         var calls = runner.Requests;
         var haiyuIndex = calls.FindIndex(request => request.FileName.EndsWith("haiyu.exe", StringComparison.OrdinalIgnoreCase));
-        var wingetUvIndex = calls.FindIndex(request => request.FileName == "winget" && request.Arguments.Contains("astral-sh.uv"));
         var uvInstallIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("install"));
         var uvListIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("list"));
         haiyuIndex.Should().BeGreaterThanOrEqualTo(0);
-        wingetUvIndex.Should().BeGreaterThan(haiyuIndex, "uv 走 winget 在 P5 安装，晚于 P2 的 haiyu");
-        uvInstallIndex.Should().BeGreaterThanOrEqualTo(0);
+        uvInstallIndex.Should().BeGreaterThan(haiyuIndex, "uv 在 P5 解压安装，晚于 P3.5 的 haiyu");
         uvListIndex.Should().BeGreaterThan(uvInstallIndex);
+        calls[uvInstallIndex].FileName.Should().Be(Path.Combine(userBin, "uv.exe"));
         calls[uvInstallIndex].Arguments.Should().ContainInOrder("tool", "install", "ww-manager");
+        File.Exists(Path.Combine(userBin, "uv.exe")).Should().BeTrue();
+        appendedPaths.Should().ContainSingle(path => path == userBin);
         var wwStep = result.Steps.Single(step => step.PackageId == "ww-climanager");
         wwStep.Succeeded.Should().BeTrue();
         wwStep.Message.Should().Contain("uv tool list");
-        result.Steps.Single(step => step.PackageId == "uv").Succeeded.Should().BeTrue();
+        var uvStep = result.Steps.Single(step => step.PackageId == "uv");
+        uvStep.Succeeded.Should().BeTrue();
+        uvStep.Message.Should().Contain("已解压");
+    }
+
+    [Fact]
+    public async Task InstallService_UserBinZip_Strips_Single_Root_And_Is_Idempotent()
+    {
+        using var workspace = new TestWorkspace();
+        var userBin = workspace.CreateDirectory("userbin");
+        var appendedPaths = new List<string>();
+        var downloader = new FakeDownloader(workspace.Root, userBinZipEntries: ["uv-x86_64/uv.exe", "uv-x86_64/uvx.exe"]);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            userBinDirectory: userBin,
+            userPathAppender: appendedPaths.Add);
+
+        var first = await service.InstallPackageAsync("uv");
+        var second = await service.InstallPackageAsync("uv");
+
+        first.Succeeded.Should().BeTrue();
+        first.Message.Should().Contain("已解压 2 个文件");
+        second.Succeeded.Should().BeTrue(second.Message);
+        File.Exists(Path.Combine(userBin, "uv.exe")).Should().BeTrue();
+        File.Exists(Path.Combine(userBin, "uvx.exe")).Should().BeTrue();
+        Directory.Exists(Path.Combine(userBin, "uv-x86_64")).Should().BeFalse("单一顶层目录应被去掉");
+        appendedPaths.Should().HaveCount(2).And.OnlyContain(path => path == userBin);
     }
 
     [Fact]
@@ -883,14 +921,52 @@ public sealed class SoftwareDownloadAndInstallTests
         downloader.Requests.Should().ContainSingle(request => request.Id == "scoop");
         var bootstrap = runner.Requests.Should().ContainSingle(request => request.FileName == "powershell.exe").Subject;
         bootstrap.Arguments.Should().Contain("-File");
-        bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://mirrors.cernet.edu.cn/scoop/scoop.git");
-        bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://mirrors.cernet.edu.cn/scoop/main.git");
-        bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://github.com/ScoopInstaller/Scoop/archive/master.zip");
-        var scoopConfigArgs = new[] { "config", "SCOOP_REPO", "https://mirrors.cernet.edu.cn/scoop/scoop.git" };
-        var scoopBucketAddArgs = new[] { "bucket", "add", "main", "https://mirrors.cernet.edu.cn/scoop/main.git" };
+        bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git");
+        bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop/archive/master.zip");
+        var bootstrapArgs = bootstrap.Arguments.ToList();
+        var bootstrapPath = bootstrapArgs[bootstrapArgs.IndexOf("-File") + 1];
+        var bootstrapBytes = File.ReadAllBytes(bootstrapPath);
+        bootstrapBytes.Should().HaveCountGreaterThanOrEqualTo(3, "Windows PowerShell 5.1 需要 UTF-8 BOM 才能正确解析含中文注释的脚本");
+        bootstrapBytes.Take(3).Should().Equal([0xEF, 0xBB, 0xBF]);
+        var scoopConfigArgs = new[] { "config", "SCOOP_REPO", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git" };
+        var scoopBucketAddArgs = new[] { "bucket", "add", "main", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git" };
         runner.Requests.Should().Contain(request => request.FileName == "scoop" && request.Arguments.SequenceEqual(scoopConfigArgs));
         runner.Requests.Should().Contain(request => request.FileName == "scoop" && request.Arguments.SequenceEqual(scoopBucketAddArgs));
         result.Steps.Should().ContainSingle().Which.Message.Should().Contain("软件源镜像");
+    }
+
+    [Fact]
+    public async Task InstallService_Scoop_Uses_Zip_Mirror_When_Git_Is_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.FileName == "git")
+            {
+                throw new System.ComponentModel.Win32Exception("The system cannot find the file specified");
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        });
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            routeSelector: new FixedSelector(preferMirror: true),
+            scoopShimProbePath: Path.Combine(workspace.Root, "not-installed", "scoop.cmd"),
+            scoopRootDirectory: Path.Combine(workspace.Root, "scoop-root"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["scoop"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        var bootstrap = runner.Requests.Should().ContainSingle(request => request.FileName == "powershell.exe").Subject;
+        bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop/archive/master.zip");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketZipUrl", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main/archive/master.zip");
+        bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git");
     }
 
     [Fact]
@@ -976,8 +1052,13 @@ public sealed class SoftwareDownloadAndInstallTests
     private sealed class FakeDownloader : ISoftwarePackageDownloader
     {
         private readonly string _root;
+        private readonly IReadOnlyList<string>? _userBinZipEntries;
 
-        public FakeDownloader(string root) => _root = root;
+        public FakeDownloader(string root, IReadOnlyList<string>? userBinZipEntries = null)
+        {
+            _root = root;
+            _userBinZipEntries = userBinZipEntries;
+        }
 
         public List<SoftwareItemDefinition> Requests { get; } = [];
 
@@ -990,6 +1071,27 @@ public sealed class SoftwareDownloadAndInstallTests
             Requests.Add(item);
             var directory = Path.Combine(_root, "downloads");
             Directory.CreateDirectory(directory);
+            if (string.Equals(item.Install?.Kind, "userBinZip", StringComparison.OrdinalIgnoreCase))
+            {
+                var userBinZipPath = Path.Combine(directory, item.Id + ".zip");
+                if (File.Exists(userBinZipPath))
+                {
+                    File.Delete(userBinZipPath);
+                }
+
+                using (var archive = ZipFile.Open(userBinZipPath, ZipArchiveMode.Create))
+                {
+                    foreach (var name in _userBinZipEntries ?? ["uv.exe", "uvx.exe"])
+                    {
+                        var entry = archive.CreateEntry(name);
+                        using var entryStream = entry.Open();
+                        entryStream.Write([0x4D, 0x5A]);
+                    }
+                }
+
+                return Task.FromResult(new SoftwareDownloadOutcome(item.Id!, userBinZipPath, "fake", "test", false));
+            }
+
             if (string.Equals(item.Install?.Kind, "powershellBundle", StringComparison.OrdinalIgnoreCase))
             {
                 var zipPath = Path.Combine(directory, item.Id + ".zip");

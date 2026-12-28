@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Software;
 using DesktopOps.Infrastructure.Processes;
+using Microsoft.Win32;
+using Win32Registry = Microsoft.Win32.Registry;
 
 namespace DesktopOps.Infrastructure.Software;
 
@@ -19,6 +21,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     private readonly IDownloadRouteSelector? _routeSelector;
     private readonly string? _scoopShimProbePath;
     private readonly string? _scoopRootDirectory;
+    private readonly string? _userBinDirectory;
+    private readonly Action<string> _userPathAppender;
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建安装服务。</summary>
@@ -32,7 +36,9 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         IReadOnlyList<string>? desktopDirectories = null,
         IDownloadRouteSelector? routeSelector = null,
         string? scoopShimProbePath = null,
-        string? scoopRootDirectory = null)
+        string? scoopRootDirectory = null,
+        string? userBinDirectory = null,
+        Action<string>? userPathAppender = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         ArgumentNullException.ThrowIfNull(downloader);
@@ -50,6 +56,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         _routeSelector = routeSelector;
         _scoopShimProbePath = scoopShimProbePath;
         _scoopRootDirectory = scoopRootDirectory;
+        _userBinDirectory = string.IsNullOrWhiteSpace(userBinDirectory) ? null : Path.GetFullPath(userBinDirectory);
+        _userPathAppender = userPathAppender ?? AppendUserPath;
         _logger = logger;
     }
 
@@ -661,6 +669,11 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             return ExtractZip(item, outcome.FilePath, progress);
         }
 
+        if (installKind == "userbinzip")
+        {
+            return ExtractUserBinZip(item, outcome.FilePath, progress);
+        }
+
         ProcessResult processResult;
         if (installKind == "msi")
         {
@@ -795,12 +808,13 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             ? args[2]
             : null;
 
-    private static string ResolveUvExecutable()
+    private string ResolveUvExecutable()
     {
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var candidates = new[]
         {
+            _userBinDirectory is null ? string.Empty : Path.Combine(_userBinDirectory, "uv.exe"),
             string.IsNullOrWhiteSpace(userProfile) ? string.Empty : Path.Combine(userProfile, ".local", "bin", "uv.exe"),
             string.IsNullOrWhiteSpace(localAppData) ? string.Empty : Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "uv.exe")
         };
@@ -909,17 +923,19 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
         var scoopChoice = choices.Count > 0 ? choices[0] : null;
         var bucketChoice = choices.Count > 1 ? choices[1] : null;
+        var gitAvailable = await IsGitAvailableAsync(cancellationToken).ConfigureAwait(false);
+        var scoopBest = PickEffectiveCandidate(scoopChoice, gitAvailable);
+        var bucketBest = PickEffectiveCandidate(bucketChoice, gitAvailable);
         const string officialScoopGit = "https://github.com/ScoopInstaller/Scoop.git";
         const string officialScoopZip = "https://github.com/ScoopInstaller/Scoop/archive/master.zip";
         const string officialMainGit = "https://github.com/ScoopInstaller/Main.git";
         const string officialMainZip = "https://github.com/ScoopInstaller/Main/archive/master.zip";
-        var packageGit = scoopChoice?.Best.Url ?? officialScoopGit;
-        var packageZip = string.IsNullOrWhiteSpace(scoopChoice?.Best.ZipUrl) ? officialScoopZip : scoopChoice!.Best.ZipUrl!;
-        var mainBucketGit = bucketChoice?.Best.Url ?? officialMainGit;
-        var mainBucketZip = string.IsNullOrWhiteSpace(bucketChoice?.Best.ZipUrl) ? officialMainZip : bucketChoice!.Best.ZipUrl!;
-        var scoopWinner = scoopChoice?.Best.Id ?? "official";
-        var bucketWinner = bucketChoice?.Best.Id ?? "official";
-
+        var packageGit = scoopBest?.Url ?? officialScoopGit;
+        var packageZip = string.IsNullOrWhiteSpace(scoopBest?.ZipUrl) ? officialScoopZip : scoopBest!.ZipUrl!;
+        var mainBucketGit = bucketBest?.Url ?? officialMainGit;
+        var mainBucketZip = string.IsNullOrWhiteSpace(bucketBest?.ZipUrl) ? officialMainZip : bucketBest!.ZipUrl!;
+        var scoopWinner = scoopBest?.Id ?? "official";
+        var bucketWinner = bucketBest?.Id ?? "official";
         var bootstrapPath = ExtractScoopBootstrapScript();
         var arguments = new List<string>
         {
@@ -931,7 +947,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             "-MainBucketGitRepo", mainBucketGit,
             "-MainBucketZipUrl", mainBucketZip
         };
-        progress?.Report(new SoftwareInstallProgress(id, name, "选路", null, $"镜像实测选优：本体 {scoopWinner}、main bucket {bucketWinner}"));
+        var transportNote = gitAvailable ? string.Empty : "（未检测到 git，按 zip 镜像安装）";
+        progress?.Report(new SoftwareInstallProgress(id, name, "选路", null, $"镜像实测选优：本体 {scoopWinner}、main bucket {bucketWinner}{transportNote}"));
         progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, "正在执行官方 install.ps1（已注入选优镜像源）…"));
         await LogAsync(LogLevel.Information, "software.install.scoopBootstrap", new Dictionary<string, object?>
         {
@@ -953,8 +970,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             : step;
     }
 
-    private static async Task<MirrorGroupChoice> SelectMirrorGroupAsync(
-        SourceMirrorSelector? selector,
+    private static async Task<MirrorGroupChoice> SelectMirrorGroupAsync(        SourceMirrorSelector? selector,
         RoutePolicySection? routePolicy,
         string groupId,
         CancellationToken cancellationToken)
@@ -980,6 +996,46 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         return new MirrorGroupChoice(groupId, official, [official], FellBackToOfficial: true, "未配置选路器，直接使用官方源。");
     }
 
+    /// <summary>按本机是否有 git 选出生效候选：无 git 时官方 install.ps1 走 zip 分支，优先取带 zipUrl 的候选。</summary>
+    private static SourceMirrorCandidateDefinition? PickEffectiveCandidate(MirrorGroupChoice? choice, bool gitAvailable)
+    {
+        if (choice is null)
+        {
+            return null;
+        }
+
+        if (gitAvailable || !string.IsNullOrWhiteSpace(choice.Best.ZipUrl))
+        {
+            return choice.Best;
+        }
+
+        return choice.Ranked.FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate.ZipUrl)) ?? choice.Best;
+    }
+
+    private async Task<bool> IsGitAvailableAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "git",
+                    Arguments = ["--version"],
+                    Timeout = TimeSpan.FromSeconds(15)
+                },
+                cancellationToken).ConfigureAwait(false);
+            return !result.TimedOut && result.ExitCode == 0;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            return false;
+        }
+    }
+
     private static string ExtractScoopBootstrapScript()
     {
         var directory = Path.Combine(Path.GetTempPath(), "DesktopOps");
@@ -988,9 +1044,114 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         var assembly = typeof(SoftwareInstallService).Assembly;
         using var stream = assembly.GetManifestResourceStream("DesktopOps.Infrastructure.Software.Scripts.install-scoop.ps1")
             ?? throw new InvalidOperationException("缺少内置脚本资源：install-scoop.ps1");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var bytes = buffer.ToArray();
         using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        stream.CopyTo(file);
+        var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        if (!hasBom)
+        {
+            // Windows PowerShell 5.1 会把无 BOM 的 .ps1 按 ANSI 代码页解析，脚本内的中文注释会破坏语法；统一写 UTF-8 BOM。
+            file.Write([0xEF, 0xBB, 0xBF]);
+        }
+
+        file.Write(bytes);
         return path;
+    }
+
+    /// <summary>把便携 zip 解压到当前用户 bin 目录（默认 %USERPROFILE%\.local\bin）并写入用户 PATH。</summary>
+    private SoftwareStepResult ExtractUserBinZip(
+        SoftwareItemDefinition item,
+        string archivePath,
+        IProgress<SoftwareInstallProgress>? progress)
+    {
+        var id = item.Id!;
+        var name = item.Name!;
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var target = _userBinDirectory ?? Path.Combine(userProfile, ".local", "bin");
+        var targetFull = Path.GetFullPath(target);
+        progress?.Report(new SoftwareInstallProgress(id, name, "解压", 0, $"解压到 {targetFull}…"));
+
+        using var archive = ZipFile.OpenRead(archivePath);
+        var fileEntries = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name)).ToList();
+        if (fileEntries.Count == 0)
+        {
+            return new SoftwareStepResult(id, name, false, false, false, "压缩包为空，无法解压。");
+        }
+
+        var relativeNames = fileEntries.Select(entry => entry.FullName.Replace('\\', '/')).ToList();
+        var stripRoot = relativeNames.All(relative => relative.Contains('/'))
+            && relativeNames.Select(relative => relative[..relative.IndexOf('/')]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
+        Directory.CreateDirectory(targetFull);
+        var extracted = 0;
+        var prefix = targetFull.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        foreach (var entry in fileEntries)
+        {
+            var relative = entry.FullName.Replace('\\', '/');
+            if (stripRoot)
+            {
+                relative = relative[(relative.IndexOf('/') + 1)..];
+            }
+
+            if (string.IsNullOrWhiteSpace(relative))
+            {
+                continue;
+            }
+
+            var destination = Path.GetFullPath(Path.Combine(targetFull, relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("压缩包条目越界：" + entry.FullName);
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            entry.ExtractToFile(destination, overwrite: true);
+            extracted++;
+        }
+
+        if (extracted == 0)
+        {
+            return new SoftwareStepResult(id, name, false, false, false, "压缩包内未找到可解压文件。");
+        }
+
+        _userPathAppender(targetFull);
+        var currentPath = Environment.GetEnvironmentVariable("Path") ?? string.Empty;
+        var segments = currentPath.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!segments.Any(segment => string.Equals(segment.TrimEnd('\\'), targetFull.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.SetEnvironmentVariable("Path", currentPath.Length == 0 ? targetFull : currentPath.TrimEnd(';') + ";" + targetFull);
+        }
+
+        return new SoftwareStepResult(id, name, true, false, false, $"已解压 {extracted} 个文件到 {targetFull}，并写入用户 PATH。");
+    }
+
+    /// <summary>把目录追加到 HKCU\Environment\Path（保留原值类型，已存在时不重复写入）。</summary>
+    private static void AppendUserPath(string directory)
+    {
+        var normalized = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
+        using var key = Win32Registry.CurrentUser.CreateSubKey("Environment");
+        var current = key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? string.Empty;
+        var segments = current.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Any(segment => string.Equals(segment.TrimEnd('\\'), normalized, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var kind = RegistryValueKind.ExpandString;
+        try
+        {
+            if (key.GetValueKind("Path") == RegistryValueKind.String)
+            {
+                kind = RegistryValueKind.String;
+            }
+        }
+        catch (IOException)
+        {
+            // Path 尚不存在时按 REG_EXPAND_SZ 创建。
+        }
+
+        var updated = segments.Length == 0 ? normalized : current.TrimEnd(';') + ";" + normalized;
+        key.SetValue("Path", updated, kind);
     }
 
     private async Task<SoftwareStepResult?> TryInstallWingetWithRoutingAsync(
