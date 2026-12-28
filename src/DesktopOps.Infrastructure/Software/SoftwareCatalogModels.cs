@@ -63,16 +63,46 @@ public sealed class RoutePolicySection
 
     public List<GitHubMirrorDefinition> GithubMirrors { get; set; } = [];
 
-    /// <summary>通用镜像前缀（适用于 direct/winget 安装包地址，按“前缀 + 原地址”拼接）。</summary>
+    /// <summary>通用镜像前缀（按“前缀 + 原地址”拼接）；hosts 非空时仅对匹配主机的地址生成候选。</summary>
     public List<GitHubMirrorDefinition> Mirrors { get; set; } = [];
+
+    /// <summary>软件源镜像组（rate-mirrors 思路）：每组候选按实测延迟/吞吐排序选优，official 候选兜底。</summary>
+    public List<SourceMirrorGroupDefinition> SourceMirrorGroups { get; set; } = [];
 }
 
-/// <summary>GitHub 下载线路定义：空前缀表示直连 GitHub。</summary>
+/// <summary>软件源镜像组（如 Scoop 本体源、main bucket 源）。</summary>
+public sealed class SourceMirrorGroupDefinition
+{
+    public string? Id { get; set; }
+
+    /// <summary>镜像类型（目前仅 gitRepo：候选提供 Git 仓库地址，可选 zip 归档地址）。</summary>
+    public string? Kind { get; set; }
+
+    public List<SourceMirrorCandidateDefinition> Candidates { get; set; } = [];
+}
+
+/// <summary>软件源镜像候选：每组恰有一个 official 兜底候选。</summary>
+public sealed class SourceMirrorCandidateDefinition
+{
+    public string? Id { get; set; }
+
+    public string? Url { get; set; }
+
+    /// <summary>无 Git 时的 zip 归档镜像地址（可选；缺省回退官方 archive）。</summary>
+    public string? ZipUrl { get; set; }
+
+    public bool? Official { get; set; }
+}
+
+/// <summary>下载线路定义：githubMirrors 中空前缀表示直连 GitHub；mirrors 可声明 hosts 过滤。</summary>
 public sealed class GitHubMirrorDefinition
 {
     public string? Id { get; set; }
 
     public string? Prefix { get; set; }
+
+    /// <summary>仅用于 mirrors：允许拼接前缀的源站主机（为空表示不限制）。</summary>
+    public List<string> Hosts { get; set; } = [];
 }
 
 /// <summary>安装阶段定义。</summary>
@@ -138,6 +168,9 @@ public sealed class SoftwareDetectionDefinition
 
     /// <summary>MSIX/Appx 包名（如 Microsoft.PowerShell）。</summary>
     public string? AppxName { get; set; }
+
+    /// <summary>CLI 工具安装产物路径（支持 %USERPROFILE% 等环境变量；任一存在即视为已安装）。</summary>
+    public List<string> FilePaths { get; set; } = [];
 }
 
 /// <summary>安装后处理定义（清单驱动）。</summary>
@@ -145,6 +178,21 @@ public sealed class PostInstallDefinition
 {
     /// <summary>将桌面快捷方式文件名中的指定文字替换为另一文字。</summary>
     public List<DesktopShortcutRenameDefinition> DesktopShortcutRenames { get; set; } = [];
+
+    /// <summary>安装后按实测速率选优并写入的软件源镜像（如 scoop config / bucket 源）。</summary>
+    public List<SourceMirrorPostInstallDefinition> SourceMirrors { get; set; } = [];
+}
+
+/// <summary>安装后软件源镜像写入规则：选优 group 的胜者写入 scoop configKey 或 bucket 源。</summary>
+public sealed class SourceMirrorPostInstallDefinition
+{
+    public string? Group { get; set; }
+
+    /// <summary>scoop config 键（如 SCOOP_REPO）。</summary>
+    public string? ConfigKey { get; set; }
+
+    /// <summary>scoop bucket 名称（如 main）。</summary>
+    public string? Bucket { get; set; }
 }
 
 /// <summary>桌面快捷方式重命名规则：文件名中出现 From 时替换为 To。</summary>
@@ -189,7 +237,7 @@ public sealed class DownloadDefinition
 /// <summary>安装器定义。</summary>
 public sealed class InstallDefinition
 {
-    /// <summary>exe / msi / msix / winget / command / uvTool / zip / manual / interactive / manualDownload / manualImport / powershellBundle。</summary>
+    /// <summary>exe / msi / msix / winget / command / uvTool / zip / manual / interactive / manualDownload / manualImport / powershellBundle / scoop。</summary>
     public string? Kind { get; set; }
 
     public string? Args { get; set; }
@@ -202,6 +250,9 @@ public sealed class InstallDefinition
 
     /// <summary>powershellBundle 依次执行的包内脚本。</summary>
     public List<BundleScriptDefinition> Scripts { get; set; } = [];
+
+    /// <summary>scoop：依次为 [本体源, main bucket 源] 引用的镜像组，安装时实测选优。</summary>
+    public List<string> SourceMirrorGroups { get; set; } = [];
 }
 
 /// <summary>压缩包内 PowerShell 脚本执行定义。</summary>
@@ -224,7 +275,20 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle"
+        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle", "scoop"
+    };
+
+    private static readonly Regex ConfigKeyRegex = new("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", RegexOptions.Compiled);
+
+    /// <summary>download.type 与 install.kind 的兼容白名单（fail-closed：未知组合一律拒绝）。</summary>
+    private static readonly Dictionary<string, HashSet<string>> CompatibleInstallKinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "powershellBundle", "manualDownload", "manualImport" },
+        ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "powershellBundle", "manualDownload", "manualImport", "command", "scoop" },
+        ["winget"] = new(StringComparer.OrdinalIgnoreCase) { "winget" },
+        ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool" },
+        ["manual"] = new(StringComparer.OrdinalIgnoreCase) { "manual", "interactive" },
+        ["local"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "zip", "manualDownload", "manualImport" }
     };
 
     /// <summary>加载并校验清单。</summary>
@@ -269,6 +333,7 @@ public static class SoftwareCatalogManifestLoader
         Require(document.Metadata.RequiresApproval == true, "metadata.requiresApproval 必须为 true。");
         Require(document.Items.Count > 0, "items 不能为空。");
 
+        var mirrorGroupIds = new HashSet<string>(StringComparer.Ordinal);
         if (document.RoutePolicy is { } policy)
         {
             Require(policy.ProbeTimeoutMilliseconds is > 100 and <= 60000, "routePolicy.probeTimeoutMilliseconds 必须在 101-60000。");
@@ -300,6 +365,46 @@ public static class SoftwareCatalogManifestLoader
                 Require(!string.IsNullOrWhiteSpace(mirror.Prefix), "routePolicy.mirrors.prefix 不能为空：" + mirror.Id);
                 Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
                     "routePolicy.mirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
+                foreach (var host in mirror.Hosts)
+                {
+                    Require(!string.IsNullOrWhiteSpace(host) && !host.Contains('/') && !host.Contains(':'),
+                        "routePolicy.mirrors.hosts 必须为主机名：" + mirror.Id);
+                }
+            }
+
+            foreach (var group in policy.SourceMirrorGroups)
+            {
+                Require(IsId(group.Id), "routePolicy.sourceMirrorGroups.id 非法：" + group.Id);
+                Require(mirrorGroupIds.Add(group.Id!), "routePolicy.sourceMirrorGroups.id 重复：" + group.Id);
+                Require(!string.IsNullOrWhiteSpace(group.Kind), "routePolicy.sourceMirrorGroups.kind 不能为空：" + group.Id);
+                Require(group.Candidates.Count > 0, "routePolicy.sourceMirrorGroups.candidates 不能为空：" + group.Id);
+                var candidateIds = new HashSet<string>(StringComparer.Ordinal);
+                var officialCount = 0;
+                var mirrorCount = 0;
+                foreach (var candidate in group.Candidates)
+                {
+                    Require(IsId(candidate.Id), "sourceMirrorGroups.candidates.id 非法：" + candidate.Id);
+                    Require(candidateIds.Add(candidate.Id!), "sourceMirrorGroups.candidates.id 重复：" + group.Id + "/" + candidate.Id);
+                    Require(Uri.TryCreate(candidate.Url, UriKind.Absolute, out var candidateUri) && candidateUri.Scheme == Uri.UriSchemeHttps,
+                        $"sourceMirrorGroups 候选 url 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                    if (!string.IsNullOrWhiteSpace(candidate.ZipUrl))
+                    {
+                        Require(Uri.TryCreate(candidate.ZipUrl, UriKind.Absolute, out var zipUri) && zipUri.Scheme == Uri.UriSchemeHttps,
+                            $"sourceMirrorGroups 候选 zipUrl 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                    }
+
+                    if (candidate.Official == true)
+                    {
+                        officialCount++;
+                    }
+                    else
+                    {
+                        mirrorCount++;
+                    }
+                }
+
+                Require(officialCount == 1, "routePolicy.sourceMirrorGroups 每组必须恰有一个 official: true 兜底候选：" + group.Id);
+                Require(mirrorCount >= 1, "routePolicy.sourceMirrorGroups 每组至少需要一个非官方镜像候选：" + group.Id);
             }
         }
 
@@ -324,8 +429,8 @@ public static class SoftwareCatalogManifestLoader
                 Require(item.DefaultSelected != true, "开发工具不能默认勾选：" + item.Id);
             }
 
-            ValidateDownload(item);
-            ValidatePostInstall(item);
+            ValidateDownload(item, mirrorGroupIds);
+            ValidatePostInstall(item, mirrorGroupIds);
             ValidateDetect(item);
         }
 
@@ -348,7 +453,7 @@ public static class SoftwareCatalogManifestLoader
         ValidateAcyclic(document.Items, byId);
     }
 
-    private static void ValidateDownload(SoftwareItemDefinition item)
+    private static void ValidateDownload(SoftwareItemDefinition item, HashSet<string> mirrorGroupIds)
     {
         var download = item.Download;
         Require(download is not null && download.Type is not null && DownloadTypes.Contains(download.Type),
@@ -369,6 +474,20 @@ public static class SoftwareCatalogManifestLoader
                     throw new SoftwareCatalogException("githubRelease.assetRegex 非法：" + item.Id);
                 }
 
+                foreach (var template in download.Urls)
+                {
+                    Require(template.Contains("{tag}", StringComparison.Ordinal)
+                        || template.Contains("{asset}", StringComparison.Ordinal),
+                        "githubRelease.urls 模板必须至少包含 {tag} 或 {asset} 占位符：" + item.Id);
+                    var sample = template
+                        .Replace("{tag}", "1.0.0", StringComparison.Ordinal)
+                        .Replace("{asset}", "asset.exe", StringComparison.Ordinal);
+                    Require(sample.IndexOfAny(['{', '}']) < 0,
+                        "githubRelease.urls 模板包含不支持的占位符：" + item.Id);
+                    Require(Uri.TryCreate(sample, UriKind.Absolute, out var templateUri) && templateUri.Scheme == Uri.UriSchemeHttps,
+                        "githubRelease.urls 模板必须为 HTTPS 绝对地址：" + item.Id);
+                }
+
                 break;
             case "direct":
                 var urls = new List<string>();
@@ -381,6 +500,7 @@ public static class SoftwareCatalogManifestLoader
                 Require(urls.Count > 0, "direct 来源至少需要一个 url：" + item.Id);
                 foreach (var url in urls)
                 {
+                    Require(url.IndexOfAny(['{', '}']) < 0, "direct 来源 url 不能包含占位符：" + item.Id);
                     Require(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
                         "direct 来源 url 必须为 HTTPS：" + item.Id);
                 }
@@ -418,6 +538,9 @@ public static class SoftwareCatalogManifestLoader
         var install = item.Install;
         Require(install is not null && install.Kind is not null && InstallKinds.Contains(install.Kind),
             "items.install.kind 非法：" + item.Id);
+        Require(CompatibleInstallKinds.TryGetValue(type, out var compatibleKinds)
+            && compatibleKinds.Contains(install!.Kind!),
+            $"items.download.type 与 install.kind 不兼容：{item.Id}（{type} -> {install!.Kind}）");
         Require(install!.SuccessExitCodes.Count > 0, "items.install.successExitCodes 不能为空：" + item.Id);
         Require(install.SuccessExitCodes.All(code => code is >= 0 and <= 2_147_483_647),
             "items.install.successExitCodes 非法：" + item.Id);
@@ -434,9 +557,23 @@ public static class SoftwareCatalogManifestLoader
                     "powershellBundle.scripts.file 必须为包内相对 .ps1 路径：" + item.Id);
             }
         }
+
+        if (string.Equals(install.Kind, "scoop", StringComparison.OrdinalIgnoreCase))
+        {
+            Require(string.Equals(item.Download?.Type, "direct", StringComparison.OrdinalIgnoreCase),
+                "scoop kind 需搭配 download.type: direct 的官方 install.ps1：" + item.Id);
+            Require(install.SourceMirrorGroups.Count == 2,
+                "scoop kind 需要两个 sourceMirrorGroups（依次为 [本体源, main bucket 源]）：" + item.Id);
+        }
+
+        foreach (var groupId in install.SourceMirrorGroups)
+        {
+            Require(mirrorGroupIds.Contains(groupId),
+                $"items.install.sourceMirrorGroups 引用了不存在的镜像组：{item.Id} -> {groupId}");
+        }
     }
 
-    private static void ValidatePostInstall(SoftwareItemDefinition item)
+    private static void ValidatePostInstall(SoftwareItemDefinition item, HashSet<string> mirrorGroupIds)
     {
         if (item.PostInstall is not { } postInstall)
         {
@@ -452,6 +589,23 @@ public static class SoftwareCatalogManifestLoader
             Require(!rename.From!.Contains('\\') && !rename.From.Contains('/') && !rename.From.Contains(':')
                 && !rename.To!.Contains('\\') && !rename.To.Contains('/') && !rename.To.Contains(':'),
                 "items.postInstall.desktopShortcutRenames 不能包含路径分隔符：" + item.Id);
+        }
+
+        foreach (var mirror in postInstall.SourceMirrors)
+        {
+            Require(!string.IsNullOrWhiteSpace(mirror.Group) && mirrorGroupIds.Contains(mirror.Group!),
+                $"items.postInstall.sourceMirrors 引用了不存在的镜像组：{item.Id} -> {mirror.Group}");
+            Require(!string.IsNullOrWhiteSpace(mirror.ConfigKey) || !string.IsNullOrWhiteSpace(mirror.Bucket),
+                "items.postInstall.sourceMirrors 至少需要 configKey 或 bucket：" + item.Id);
+            if (!string.IsNullOrWhiteSpace(mirror.ConfigKey))
+            {
+                Require(ConfigKeyRegex.IsMatch(mirror.ConfigKey!), "items.postInstall.sourceMirrors.configKey 非法：" + item.Id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(mirror.Bucket))
+            {
+                Require(IsId(mirror.Bucket), "items.postInstall.sourceMirrors.bucket 非法：" + item.Id);
+            }
         }
     }
 
@@ -476,6 +630,11 @@ public static class SoftwareCatalogManifestLoader
         }
 
         Require(detect.AppxName is null or { Length: > 0 }, "items.detect.appxName 不能为空：" + item.Id);
+        foreach (var path in detect.FilePaths)
+        {
+            Require(!string.IsNullOrWhiteSpace(path) && !path!.Split('/', '\\').Contains(".."),
+                "items.detect.filePaths 不能为空且不能包含上级路径：" + item.Id);
+        }
     }
 
     private static void RequireRelationsPhaseOrder(

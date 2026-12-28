@@ -1,0 +1,100 @@
+using DesktopOps.Infrastructure.Software;
+using FluentAssertions;
+
+namespace DesktopOps.Infrastructure.Tests.Software;
+
+public sealed class SourceMirrorSelectorTests
+{
+    [Fact]
+    public async Task Select_Ranks_Healthy_Mirrors_By_Latency_And_Throughput()
+    {
+        var policy = CreatePolicy();
+        var probe = new FakeProbe(candidate => candidate.Id switch
+        {
+            "fast" => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(20), 9_000_000, null),
+            "slow" => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(200), 100_000, null),
+            _ => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(500), 10_000, null)
+        });
+        var selector = new SourceMirrorSelector(policy, new DownloadRouteSelector(probe));
+
+        var choice = await selector.SelectAsync("g1");
+
+        choice.Best.Id.Should().Be("fast");
+        choice.FellBackToOfficial.Should().BeFalse();
+        choice.Ranked.Select(candidate => candidate.Id).Should().Equal("fast", "slow", "official");
+    }
+
+    [Fact]
+    public async Task Select_Falls_Back_To_Official_When_All_Candidates_Unhealthy()
+    {
+        var policy = CreatePolicy();
+        var probe = new FakeProbe(candidate => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, false, TimeSpan.Zero, 0, "timeout"));
+        var selector = new SourceMirrorSelector(policy, new DownloadRouteSelector(probe));
+
+        var choice = await selector.SelectAsync("g1");
+
+        choice.Best.Id.Should().Be("official");
+        choice.Best.Official.Should().BeTrue();
+        choice.FellBackToOfficial.Should().BeTrue();
+        choice.Reason.Should().Contain("官方");
+    }
+
+    [Fact]
+    public async Task Select_Throws_For_Unknown_Group()
+    {
+        var selector = new SourceMirrorSelector(CreatePolicy(), new DownloadRouteSelector(new FakeProbe(_ => throw new InvalidOperationException())));
+
+        var act = () => selector.SelectAsync("missing");
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*镜像组*");
+    }
+
+    [Fact]
+    public void MatchFilePaths_Detects_Existing_File_And_Ignores_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var existing = workspace.CreateFile(Path.Combine("scoop", "shims", "scoop.cmd"), "shim");
+        var missing = Path.Combine(workspace.Root, "not-there", "scoop.cmd");
+
+        SoftwareInstallationMatcher.MatchFilePaths([existing]).Should().BeTrue();
+        SoftwareInstallationMatcher.MatchFilePaths([missing]).Should().BeFalse();
+        SoftwareInstallationMatcher.MatchFilePaths([missing, existing]).Should().BeTrue();
+        SoftwareInstallationMatcher.MatchFilePaths([]).Should().BeFalse();
+        SoftwareInstallationMatcher.MatchFilePaths(["relative/path/scoop.cmd"]).Should().BeFalse();
+    }
+
+    private static RoutePolicySection CreatePolicy()
+        => new()
+        {
+            LatencyWeight = 0.6,
+            ThroughputWeight = 0.4,
+            CacheMinutes = 0,
+            SourceMirrorGroups =
+            [
+                new SourceMirrorGroupDefinition
+                {
+                    Id = "g1",
+                    Kind = "gitRepo",
+                    Candidates =
+                    [
+                        new SourceMirrorCandidateDefinition { Id = "official", Url = "https://github.com/acme/repo.git", Official = true },
+                        new SourceMirrorCandidateDefinition { Id = "fast", Url = "https://fast.example/repo.git" },
+                        new SourceMirrorCandidateDefinition { Id = "slow", Url = "https://slow.example/repo.git" }
+                    ]
+                }
+            ]
+        };
+
+    private sealed class FakeProbe : IDownloadRouteProbe
+    {
+        private readonly Func<DownloadCandidate, DownloadRouteProbeResult> _func;
+
+        public FakeProbe(Func<DownloadCandidate, DownloadRouteProbeResult> func) => _func = func;
+
+        public Task<DownloadRouteProbeResult> ProbeAsync(
+            DownloadCandidate candidate,
+            RoutePolicySection policy,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(_func(candidate));
+    }
+}

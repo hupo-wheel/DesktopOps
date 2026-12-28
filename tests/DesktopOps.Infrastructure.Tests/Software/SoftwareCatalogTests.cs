@@ -18,7 +18,7 @@ public sealed class SoftwareCatalogTests
              "physx-runtime", "dotnet-desktop-runtime-8", "windows-app-runtime", "virtualbox", "wireshark",
              "winpcap", "7zip", "vutron-music", "splayer-next", "piliplus", "mydouyin", "watt-toolkit",
              "starward", "haiyu", "ww-climanager", "steam", "ensp", "ensp-vbox-shim", "python", "vscode",
-             "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt"]);
+             "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv"]);
         document.Items.Select(item => item.Id).Should().NotContain("grlpackage");
 
         var defaults = document.Items.Where(item => item.DefaultSelected == true).Select(item => item.Id).ToList();
@@ -32,12 +32,20 @@ public sealed class SoftwareCatalogTests
         var devTools = document.Items.Where(item => item.IsDeveloperTool == true).ToList();
         devTools.Should().NotBeEmpty();
         devTools.Should().OnlyContain(item => item.Phase >= 6 && item.DefaultSelected != true);
-        devTools.Select(item => item.Id).Should().Contain(["python", "vscode", "visual-studio-2026-community", "jetbrains", "nodejs", "coreutils", "powershell-7", "clink", "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt"]);
+        devTools.Select(item => item.Id).Should().Contain(["python", "vscode", "visual-studio-2026-community", "jetbrains", "nodejs", "coreutils", "powershell-7", "clink", "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv"]);
 
         var ww = document.Items.Single(item => item.Id == "ww-climanager");
         ww.Phase.Should().Be(7);
-        ww.DependsOn.Should().Contain(["python", "haiyu"]);
+        ww.DependsOn.Should().Contain(["python", "uv", "haiyu"]);
         ww.AutoSelectWith.Should().Contain("haiyu");
+
+        var uv = document.Items.Single(item => item.Id == "uv");
+        uv.Phase.Should().Be(6);
+        uv.IsDeveloperTool.Should().BeTrue();
+        uv.Download!.Type.Should().Be("winget");
+        uv.Download.PackageId.Should().Be("astral-sh.uv");
+        uv.Install!.Kind.Should().Be("winget");
+        uv.Detect!.FilePaths.Should().Contain(path => path.EndsWith("uv.exe", StringComparison.OrdinalIgnoreCase));
 
         var ensp = document.Items.Single(item => item.Id == "ensp");
         ensp.Phase.Should().Be(5);
@@ -46,9 +54,36 @@ public sealed class SoftwareCatalogTests
         document.RoutePolicy!.GithubMirrors.Should().Contain(mirror => mirror.Id == "direct" && mirror.Prefix == string.Empty);
         document.RoutePolicy.GithubMirrors.Should().HaveCountGreaterThanOrEqualTo(2);
         document.RoutePolicy.Mirrors.Should().NotBeEmpty("BGP 选路需要通用镜像候选");
+        document.RoutePolicy.Mirrors.Should().OnlyContain(mirror => mirror.Hosts.Contains("github.com"),
+            "前缀镜像只应对 GitHub 系地址生成候选");
+
+        var watt = document.Items.Single(item => item.Id == "watt-toolkit");
+        watt.Download!.AssetRegex.Should().Be(".*_win_x64_aot\\.exe$");
+        watt.Download.Urls.Should().ContainSingle()
+            .Which.Should().Be("https://gitee.com/rmbgame/SteamTools/releases/download/{tag}/Steam%20%20_v{tag}_win_x64_aot.exe");
+        var starward = document.Items.Single(item => item.Id == "starward");
+        starward.Download!.AssetRegex.Should().Be("Starward_Setup_.*_x64\\.exe$");
+        starward.Download.Urls.Should().Contain("https://starward-static.scighost.com/release/package/Starward_Setup_{tag}_x64.exe");
+        document.Items.Single(item => item.Id == "python").Download!.Urls.Should().Contain([
+            "https://mirrors.huaweicloud.com/python/3.15.3/python-3.15.3-amd64.exe",
+            "https://mirrors.aliyun.com/python-release/windows/python-3.15.3-amd64.exe"]);
+        document.Items.Single(item => item.Id == "nodejs").Download!.Urls.Should().Contain(
+            "https://cdn.npmmirror.com/binaries/node/v26.15.1/node-v26.15.1-x64.msi");
+        document.Items.Single(item => item.Id == "adb-platform-tools").Download!.Urls.Should().Contain(
+            "https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools-latest-windows.zip");
         document.Items.Single(item => item.Id == "ensp-vbox-shim").Install!.Kind.Should().Be("powershellBundle");
         document.Items.Single(item => item.Id == "nte-official").PostInstall!.DesktopShortcutRenames
             .Should().ContainSingle(rename => rename.From == "异环" && rename.To == "異環");
+
+        var scoop = document.Items.Single(item => item.Id == "scoop");
+        scoop.Install!.Kind.Should().Be("scoop");
+        scoop.Install.SourceMirrorGroups.Should().Equal("scoop-source", "scoop-main-bucket");
+        scoop.Detect!.FilePaths.Should().Contain("%USERPROFILE%\\scoop\\shims\\scoop.cmd");
+        scoop.PostInstall!.SourceMirrors.Should().ContainSingle(mirror => mirror.ConfigKey == "SCOOP_REPO");
+        scoop.PostInstall.SourceMirrors.Should().ContainSingle(mirror => mirror.Bucket == "main");
+        document.RoutePolicy!.SourceMirrorGroups.Select(group => group.Id).Should().Equal("scoop-source", "scoop-main-bucket");
+        document.RoutePolicy.SourceMirrorGroups.Should().OnlyContain(group =>
+            group.Candidates.Count(candidate => candidate.Official == true) == 1 && group.Candidates.Count > 1);
     }
 
     [Fact]
@@ -92,11 +127,14 @@ public sealed class SoftwareCatalogTests
 
         plan.Valid.Should().BeTrue();
         var ids = plan.Steps.Select(step => step.PackageId).ToList();
-        ids.Should().Contain(["haiyu", "python", "ww-climanager"]);
+        ids.Should().Contain(["haiyu", "python", "uv", "ww-climanager"]);
         ids.IndexOf("haiyu").Should().BeLessThan(ids.IndexOf("python"));
         ids.IndexOf("python").Should().BeLessThan(ids.IndexOf("ww-climanager"));
+        ids.IndexOf("uv").Should().BeLessThan(ids.IndexOf("ww-climanager"));
         plan.Steps.Single(step => step.PackageId == "python").Phase.Should().Be(6);
+        plan.Steps.Single(step => step.PackageId == "uv").Phase.Should().Be(6);
         plan.Steps.Single(step => step.PackageId == "ww-climanager").Phase.Should().Be(7);
+        plan.Warnings.Should().Contain(warning => warning.Contains("P6 依赖收尾"));
     }
 
     [Fact]
@@ -165,6 +203,307 @@ public sealed class SoftwareCatalogTests
         var act = () => SoftwareCatalogManifestLoader.Load(path);
 
         act.Should().Throw<SoftwareCatalogException>().WithMessage("*默认勾选*");
+    }
+
+    [Fact]
+    public void Loader_Accepts_GitHubRelease_Template_Urls_With_Tag_Only()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: templated
+                name: Templated
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: githubRelease
+                  repo: acme/demo
+                  assetRegex: '.*_x64\.exe$'
+                  urls:
+                    - 'https://gitee.com/acme/demo/releases/download/{tag}/Demo%20%20_v{tag}_x64.exe'
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """));
+
+        var document = SoftwareCatalogManifestLoader.Load(path);
+
+        document.Items.Single().Download!.Urls.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("'https://cdn.example/Demo_x64.exe'", "缺占位符")]
+    [InlineData("'https://cdn.example/Demo_{version}_x64.exe'", "未知占位符")]
+    [InlineData("'http://cdn.example/Demo_{tag}_x64.exe'", "非 HTTPS")]
+    public void Loader_Rejects_Invalid_GitHubRelease_Template(string template, string reason)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            $$"""
+              - id: templated
+                name: Templated
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: githubRelease
+                  repo: acme/demo
+                  assetRegex: '.*_x64\.exe$'
+                  urls:
+                    - {{template}}
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>($"模板{reason}应被拒绝");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Direct_Url_With_Placeholder()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: directph
+                name: Direct
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: direct
+                  urls:
+                    - 'https://example.test/App_{tag}.exe'
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*占位符*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Mirror_With_Invalid_Host()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", $$"""
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            routePolicy:
+              probeTimeoutMilliseconds: 2500
+              latencyWeight: 0.6
+              throughputWeight: 0.4
+              mirrors:
+                - id: proxy
+                  prefix: 'https://mirror.example/'
+                  hosts: ['https://github.com/']
+            items:
+              - id: manualtool
+                name: Manual
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: manual
+                install:
+                  kind: manual
+                  successExitCodes: [0]
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*hosts*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_SourceMirror_Group_Without_Official_Candidate()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", $$"""
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            routePolicy:
+              probeTimeoutMilliseconds: 2500
+              latencyWeight: 0.6
+              throughputWeight: 0.4
+              sourceMirrorGroups:
+                - id: g1
+                  kind: gitRepo
+                  candidates:
+                    - id: only-mirror
+                      url: 'https://a.example/repo.git'
+            items:
+              - id: manualtool
+                name: Manual
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: manual
+                install:
+                  kind: manual
+                  successExitCodes: [0]
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*official*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_SourceMirror_Group_With_NonHttps_Candidate()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", $$"""
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            routePolicy:
+              probeTimeoutMilliseconds: 2500
+              latencyWeight: 0.6
+              throughputWeight: 0.4
+              sourceMirrorGroups:
+                - id: g1
+                  kind: gitRepo
+                  candidates:
+                    - id: official
+                      url: 'https://a.example/repo.git'
+                      official: true
+                    - id: bad
+                      url: 'http://insecure.example/repo.git'
+            items:
+              - id: manualtool
+                name: Manual
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: manual
+                install:
+                  kind: manual
+                  successExitCodes: [0]
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*HTTPS*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Scoop_With_Unknown_Mirror_Group()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", $$"""
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            routePolicy:
+              probeTimeoutMilliseconds: 2500
+              latencyWeight: 0.6
+              throughputWeight: 0.4
+              sourceMirrorGroups:
+                - id: g1
+                  kind: gitRepo
+                  candidates:
+                    - id: official
+                      url: 'https://a.example/repo.git'
+                      official: true
+                    - id: mirror
+                      url: 'https://b.example/repo.git'
+            items:
+              - id: scoop
+                name: Scoop
+                publisher: Test
+                version: latest
+                category: 开发
+                phase: 6
+                isDeveloperTool: true
+                download:
+                  type: direct
+                  url: 'https://a.example/install.ps1'
+                  fileName: install.ps1
+                install:
+                  kind: scoop
+                  sourceMirrorGroups: [g1, missing-group]
+                  successExitCodes: [0]
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*镜像组*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Detect_FilePaths_With_Parent_Traversal()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: clitool
+                name: CLI Tool
+                publisher: Test
+                version: latest
+                category: 开发
+                phase: 6
+                isDeveloperTool: true
+                detect:
+                  filePaths: ['%USERPROFILE%\scoop\..\evil\scoop.cmd']
+                download:
+                  type: manual
+                install:
+                  kind: manual
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*filePaths*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Incompatible_Download_And_Install_Kind()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: badcombo
+                name: Bad Combo
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: winget
+                  packageId: acme.tool
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*不兼容*");
     }
 
     private static string MinimalCatalog(string items)

@@ -1,0 +1,180 @@
+using System.ComponentModel;
+using DesktopOps.Core.Logging;
+using DesktopOps.Infrastructure.Processes;
+
+namespace DesktopOps.Infrastructure.Software;
+
+/// <summary>单条软件源镜像写入结果。</summary>
+public sealed record SourceMirrorPostInstallOutcome(
+    string GroupId,
+    string Message,
+    bool FellBackToOfficial,
+    IReadOnlyList<string> Commands);
+
+/// <summary>安装后软件源镜像配置器：按实测选优结果幂等写入 scoop config / bucket 源。</summary>
+public sealed class SourceMirrorPostInstaller
+{
+    private readonly IProcessRunner _processRunner;
+    private readonly ISourceMirrorSelector _selector;
+    private readonly string _scoopRoot;
+    private readonly string _scoopExecutable;
+    private readonly IStructuredLogger? _logger;
+
+    /// <summary>创建配置器。</summary>
+    public SourceMirrorPostInstaller(
+        IProcessRunner processRunner,
+        ISourceMirrorSelector selector,
+        string? scoopRoot = null,
+        IStructuredLogger? logger = null)
+    {
+        _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
+        _selector = selector ?? throw new ArgumentNullException(nameof(selector));
+        _scoopRoot = string.IsNullOrWhiteSpace(scoopRoot)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop")
+            : scoopRoot!;
+        var shim = Path.Combine(_scoopRoot, "shims", "scoop.cmd");
+        _scoopExecutable = File.Exists(shim) ? shim : "scoop";
+        _logger = logger;
+    }
+
+    /// <summary>逐条选优并写入；失败只降级为告警文案，不抛出。</summary>
+    public async Task<IReadOnlyList<SourceMirrorPostInstallOutcome>> ApplyAsync(
+        IReadOnlyList<SourceMirrorPostInstallDefinition> entries,
+        CancellationToken cancellationToken = default)
+    {
+        var outcomes = new List<SourceMirrorPostInstallOutcome>();
+        foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var groupId = entry.Group ?? string.Empty;
+            MirrorGroupChoice choice;
+            try
+            {
+                choice = await _selector.SelectAsync(groupId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException exception)
+            {
+                outcomes.Add(new SourceMirrorPostInstallOutcome(groupId, "跳过：" + exception.Message, false, []));
+                continue;
+            }
+
+            var url = choice.Best.Url!;
+            var winnerId = choice.Best.Id ?? groupId;
+            var notes = new List<string>();
+            var commands = new List<string>();
+            if (!string.IsNullOrWhiteSpace(entry.ConfigKey))
+            {
+                notes.Add(await ApplyConfigAsync(entry.ConfigKey!, url, winnerId, commands, cancellationToken).ConfigureAwait(false));
+            }
+
+            if (!string.IsNullOrWhiteSpace(entry.Bucket))
+            {
+                notes.Add(await ApplyBucketAsync(entry.Bucket!, url, winnerId, commands, cancellationToken).ConfigureAwait(false));
+            }
+
+            if (choice.FellBackToOfficial)
+            {
+                notes.Add("（" + choice.Reason + "）");
+            }
+
+            await LogAsync(LogLevel.Information, "software.install.sourceMirrorConfig", new Dictionary<string, object?>
+            {
+                ["group"] = groupId,
+                ["winner"] = winnerId,
+                ["fellBack"] = choice.FellBackToOfficial,
+                ["commands"] = commands
+            }).ConfigureAwait(false);
+            outcomes.Add(new SourceMirrorPostInstallOutcome(
+                groupId,
+                string.Join("；", notes.Where(note => note.Length > 0)),
+                choice.FellBackToOfficial,
+                commands));
+        }
+
+        return outcomes;
+    }
+
+    private async Task<string> ApplyConfigAsync(
+        string key,
+        string url,
+        string winnerId,
+        List<string> commands,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var current = await RunAsync(_scoopExecutable, ["config", key], cancellationToken).ConfigureAwait(false);
+            if (current.ExitCode == 0 && string.Equals(current.StandardOutput.Trim(), url, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{key} 已是当前最优源（{winnerId}）";
+            }
+
+            var set = await RunAsync(_scoopExecutable, ["config", key, url], cancellationToken).ConfigureAwait(false);
+            commands.Add($"scoop config {key} {url}");
+            return set.ExitCode == 0
+                ? $"已配置 {key} → {winnerId}"
+                : $"{key} 写入失败（退出码 {set.ExitCode}），保留现值";
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            return $"{key} 配置失败：{exception.Message}";
+        }
+    }
+
+    private async Task<string> ApplyBucketAsync(
+        string bucket,
+        string url,
+        string winnerId,
+        List<string> commands,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var bucketDirectory = Path.Combine(_scoopRoot, "buckets", bucket);
+            if (Directory.Exists(bucketDirectory))
+            {
+                var remote = await RunAsync("git", ["-C", bucketDirectory, "remote", "get-url", "origin"], cancellationToken).ConfigureAwait(false);
+                if (remote.ExitCode == 0 && string.Equals(remote.StandardOutput.Trim(), url, StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"{bucket} bucket 已是当前最优源（{winnerId}）";
+                }
+            }
+
+            await RunAsync(_scoopExecutable, ["bucket", "rm", bucket], cancellationToken).ConfigureAwait(false);
+            var add = await RunAsync(_scoopExecutable, ["bucket", "add", bucket, url], cancellationToken).ConfigureAwait(false);
+            commands.Add($"scoop bucket rm {bucket}");
+            commands.Add($"scoop bucket add {bucket} {url}");
+            return add.ExitCode == 0
+                ? $"已将 {bucket} bucket 指向 {winnerId}"
+                : $"{bucket} bucket 切换失败（退出码 {add.ExitCode}），保留现值";
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            return $"{bucket} bucket 切换失败：{exception.Message}";
+        }
+    }
+
+    private Task<ProcessResult> RunAsync(List<string> arguments, CancellationToken cancellationToken)
+        => _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = _scoopExecutable,
+                Arguments = arguments,
+                Timeout = TimeSpan.FromMinutes(1)
+            },
+            cancellationToken);
+
+    private Task<ProcessResult> RunAsync(string fileName, List<string> arguments, CancellationToken cancellationToken)
+        => _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                Timeout = TimeSpan.FromMinutes(1)
+            },
+            cancellationToken);
+
+    private Task LogAsync(LogLevel level, string message, IReadOnlyDictionary<string, object?> properties)
+        => _logger?.LogAsync(LogEntry.Create(level, message, null, properties), CancellationToken.None)
+            ?? Task.CompletedTask;
+}

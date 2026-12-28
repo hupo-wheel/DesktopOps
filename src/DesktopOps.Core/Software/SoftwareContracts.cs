@@ -96,6 +96,9 @@ public sealed record SoftwareCatalogItem(
 
     /// <summary>MSIX/Appx 包名（清单 detect.appxName）。</summary>
     public string DetectionAppxName { get; init; } = string.Empty;
+
+    /// <summary>CLI 工具安装产物路径（清单 detect.filePaths，支持环境变量）。</summary>
+    public IReadOnlyList<string> DetectionFilePaths { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>软件目录查询结果。</summary>

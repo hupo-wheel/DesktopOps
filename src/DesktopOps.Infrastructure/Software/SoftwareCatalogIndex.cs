@@ -77,7 +77,8 @@ internal sealed class SoftwareCatalogIndex
             DownloadUrl = item.Download?.Url ?? string.Empty,
             DetectionDisplayNamePatterns = item.Detect?.DisplayNamePatterns.ToArray() ?? Array.Empty<string>(),
             DetectionPublisherPatterns = item.Detect?.PublisherPatterns.ToArray() ?? Array.Empty<string>(),
-            DetectionAppxName = item.Detect?.AppxName ?? string.Empty
+            DetectionAppxName = item.Detect?.AppxName ?? string.Empty,
+            DetectionFilePaths = item.Detect?.FilePaths.ToArray() ?? Array.Empty<string>()
         };
     }
 
@@ -89,6 +90,11 @@ internal sealed class SoftwareCatalogIndex
 
     public static string DescribeSource(SoftwareItemDefinition item)
     {
+        if (string.Equals(item.Install?.Kind, "scoop", StringComparison.OrdinalIgnoreCase))
+        {
+            return "官方 install.ps1 + 源镜像测速选优（rate-mirrors 思路）";
+        }
+
         var download = item.Download;
         if (download is null)
         {

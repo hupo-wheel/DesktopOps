@@ -97,7 +97,7 @@ public sealed class SoftwareDownloadAndInstallTests
         first.FilePath.Should().EndWith("setup.exe");
         File.ReadAllBytes(first.FilePath).Should().Equal(payload);
         second.FromCache.Should().BeTrue();
-        selector.Candidates.Should().ContainSingle(candidate => candidate.Id == "official");
+        selector.Candidates.Should().ContainSingle(candidate => candidate.Id == "official-example.test");
     }
 
     [Fact]
@@ -232,6 +232,197 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task Downloader_Injects_GitHubRelease_Template_Candidates_Before_Direct()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("official-cdn-bytes");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload));
+        var releaseJson = $$"""
+            [
+              {
+                "tag_name": "v2.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Tool_2.0.0_win_x64.exe", "browser_download_url": "https://github.com/acme/tool/releases/download/v2.0.0/Tool_2.0.0_win_x64.exe", "digest": "sha256:{{digest}}" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "api.github.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (uri.Host == "gitee.example")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(payload)
+                };
+            }
+
+            throw new InvalidOperationException("unexpected url " + uri);
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector(preferMirror: true);
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var policy = new RoutePolicySection
+        {
+            GithubMirrors =
+            [
+                new GitHubMirrorDefinition { Id = "direct", Prefix = string.Empty },
+                new GitHubMirrorDefinition { Id = "ghproxy", Prefix = "https://mirror.example/" }
+            ]
+        };
+        var item = new SoftwareItemDefinition
+        {
+            Id = "tool",
+            Name = "Tool",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/tool",
+                AssetRegex = "Tool_.*_win_x64\\.exe$",
+                Urls =
+                [
+                    "https://gitee.example/Tool/releases/download/{tag}/Tool%20%20_v{tag}_x64.exe",
+                    "https://cdn.example/{tag}/{asset}"
+                ]
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, policy, null);
+
+        selector.Candidates.Select(candidate => candidate.Id).Should().Equal(
+            "mirror-gitee.example", "mirror-cdn.example", "github-direct", "mirror-ghproxy");
+        selector.Candidates[0].Uri.AbsoluteUri
+            .Should().Be("https://gitee.example/Tool/releases/download/v2.0.0/Tool%20%20_vv2.0.0_x64.exe");
+        selector.Candidates[1].Uri.AbsoluteUri
+            .Should().Be("https://cdn.example/v2.0.0/Tool_2.0.0_win_x64.exe");
+        selector.Candidates[0].IsMirror.Should().BeTrue();
+        selector.Candidates[2].IsMirror.Should().BeFalse();
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        outcome.Message.Should().Contain("mirror-gitee.example");
+    }
+
+    [Fact]
+    public async Task Downloader_Fails_Over_When_Template_Candidate_Fails_Digest()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("github-direct-bytes");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload));
+        var releaseJson = $$"""
+            [
+              {
+                "tag_name": "0.19.6",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Star_Setup_0.19.6_x64.exe", "browser_download_url": "https://github.com/acme/app/releases/download/0.19.6/Star_Setup_0.19.6_x64.exe", "digest": "sha256:{{digest}}" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "api.github.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (uri.Host == "cdn.example")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(Encoding.UTF8.GetBytes("tampered-bytes"))
+                };
+            }
+
+            uri.AbsoluteUri.Should().Be("https://github.com/acme/app/releases/download/0.19.6/Star_Setup_0.19.6_x64.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector(preferMirror: true);
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "Star_Setup_.*_x64\\.exe$",
+                Urls = ["https://cdn.example/Star_Setup_{tag}_x64.exe"]
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        selector.Candidates.Select(candidate => candidate.Id).Should().Equal("mirror-cdn.example", "github-direct");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        outcome.Message.Should().Contain("github-direct");
+    }
+
+    [Fact]
+    public async Task Downloader_Direct_Candidates_Are_Named_By_Host_And_Mirrors_Filtered_By_Hosts()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("direct-bytes");
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var policy = new RoutePolicySection
+        {
+            Mirrors =
+            [
+                new GitHubMirrorDefinition { Id = "proxy", Prefix = "https://mirror.example/", Hosts = ["github.com"] }
+            ]
+        };
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo",
+            Name = "Demo",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://github.com/acme/demo/releases/download/v1/demo.exe",
+                Urls = ["https://mirrors.huaweicloud.com/demo/demo.exe"],
+                FileName = "demo.exe"
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        await downloader.DownloadAsync(item, policy, null);
+
+        selector.Candidates.Select(candidate => candidate.Id).Should().Equal(
+            "official-github.com", "mirror-proxy-github.com", "official-mirrors.huaweicloud.com");
+        selector.Candidates.Single(candidate => candidate.Id == "mirror-proxy-github.com")
+            .Uri.AbsoluteUri.Should()
+            .Be("https://mirror.example/https://github.com/acme/demo/releases/download/v1/demo.exe");
+    }
+
+    [Fact]
     public async Task InstallService_DryRun_Never_Downloads_Or_Runs()
     {
         using var workspace = new TestWorkspace();
@@ -355,9 +546,17 @@ public sealed class SoftwareDownloadAndInstallTests
     {
         using var workspace = new TestWorkspace();
         var downloader = new FakeDownloader(workspace.Root);
-        var runner = new FakeProcessRunner(request => request.FileName == "uv"
-            ? new ProcessResult(0, "installed", string.Empty, TimeSpan.FromSeconds(1))
-            : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (IsUvRequest(request))
+            {
+                return request.Arguments.Contains("list")
+                    ? new ProcessResult(0, "ww-manager v0.1.0\n- ww", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, "installed", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        });
         var service = new SoftwareInstallService(
             SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
 
@@ -366,12 +565,64 @@ public sealed class SoftwareDownloadAndInstallTests
         result.Succeeded.Should().BeTrue();
         var calls = runner.Requests;
         var haiyuIndex = calls.FindIndex(request => request.FileName.EndsWith("haiyu.exe", StringComparison.OrdinalIgnoreCase));
-        var uvIndex = calls.FindIndex(request => request.FileName == "uv");
+        var wingetUvIndex = calls.FindIndex(request => request.FileName == "winget" && request.Arguments.Contains("astral-sh.uv"));
+        var uvInstallIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("install"));
+        var uvListIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("list"));
         haiyuIndex.Should().BeGreaterThanOrEqualTo(0);
-        uvIndex.Should().BeGreaterThan(haiyuIndex);
-        calls[uvIndex].Arguments.Should().ContainInOrder("tool", "install", "ww-manager");
-        result.Steps.Single(step => step.PackageId == "ww-climanager").Succeeded.Should().BeTrue();
+        wingetUvIndex.Should().BeGreaterThan(haiyuIndex, "uv 走 winget 在 P5 安装，晚于 P2 的 haiyu");
+        uvInstallIndex.Should().BeGreaterThanOrEqualTo(0);
+        uvListIndex.Should().BeGreaterThan(uvInstallIndex);
+        calls[uvInstallIndex].Arguments.Should().ContainInOrder("tool", "install", "ww-manager");
+        var wwStep = result.Steps.Single(step => step.PackageId == "ww-climanager");
+        wwStep.Succeeded.Should().BeTrue();
+        wwStep.Message.Should().Contain("uv tool list");
+        result.Steps.Single(step => step.PackageId == "uv").Succeeded.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task InstallService_UvTool_Reports_Clear_Error_When_Uv_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request => IsUvRequest(request)
+            ? throw new System.ComponentModel.Win32Exception("The system cannot find the file specified")
+            : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var step = await service.InstallPackageAsync("ww-climanager");
+
+        step.Succeeded.Should().BeFalse();
+        step.Message.Should().Contain("uv");
+    }
+
+    [Fact]
+    public async Task InstallService_UvTool_Fails_When_Tool_List_Misses_Package()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (IsUvRequest(request))
+            {
+                return request.Arguments.Contains("list")
+                    ? new ProcessResult(0, "No tools installed", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, "installed", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        });
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var step = await service.InstallPackageAsync("ww-climanager");
+
+        step.Succeeded.Should().BeFalse();
+        step.Message.Should().Contain("uv tool list");
+    }
+
+    private static bool IsUvRequest(ProcessRequest request)
+        => request.FileName == "uv" || request.FileName.EndsWith("uv.exe", StringComparison.OrdinalIgnoreCase);
 
     [Fact]
     public async Task InstallService_Uses_User_Provided_EspNet_Path()
@@ -609,6 +860,62 @@ public sealed class SoftwareDownloadAndInstallTests
         scriptCalls[2].EndsWith("diag.ps1", StringComparison.OrdinalIgnoreCase).Should().BeTrue();
         var diagCall = runner.Requests.Last(call => call.FileName == "powershell.exe" && call.Arguments.Any(arg => arg.EndsWith("diag.ps1", StringComparison.OrdinalIgnoreCase)));
         diagCall.Arguments.Should().ContainInOrder("-Fix", "all", "-Yes");
+    }
+
+    [Fact]
+    public async Task InstallService_Scoop_Installs_With_Rated_Mirror_And_Configures_Source()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            routeSelector: new FixedSelector(preferMirror: true),
+            scoopShimProbePath: Path.Combine(workspace.Root, "not-installed", "scoop.cmd"),
+            scoopRootDirectory: Path.Combine(workspace.Root, "scoop-root"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["scoop"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        downloader.Requests.Should().ContainSingle(request => request.Id == "scoop");
+        var bootstrap = runner.Requests.Should().ContainSingle(request => request.FileName == "powershell.exe").Subject;
+        bootstrap.Arguments.Should().Contain("-File");
+        bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://mirrors.cernet.edu.cn/scoop/scoop.git");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://mirrors.cernet.edu.cn/scoop/main.git");
+        bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://github.com/ScoopInstaller/Scoop/archive/master.zip");
+        var scoopConfigArgs = new[] { "config", "SCOOP_REPO", "https://mirrors.cernet.edu.cn/scoop/scoop.git" };
+        var scoopBucketAddArgs = new[] { "bucket", "add", "main", "https://mirrors.cernet.edu.cn/scoop/main.git" };
+        runner.Requests.Should().Contain(request => request.FileName == "scoop" && request.Arguments.SequenceEqual(scoopConfigArgs));
+        runner.Requests.Should().Contain(request => request.FileName == "scoop" && request.Arguments.SequenceEqual(scoopBucketAddArgs));
+        result.Steps.Should().ContainSingle().Which.Message.Should().Contain("软件源镜像");
+    }
+
+    [Fact]
+    public async Task InstallService_Scoop_Skips_Install_When_Already_Installed_But_Still_Configures_Source()
+    {
+        using var workspace = new TestWorkspace();
+        var shim = workspace.CreateFile(Path.Combine("scoop-root", "shims", "scoop.cmd"), "shim");
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            routeSelector: new FixedSelector(preferMirror: true),
+            scoopShimProbePath: shim,
+            scoopRootDirectory: Path.Combine(workspace.Root, "scoop-root"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["scoop"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        downloader.Requests.Should().BeEmpty("已安装时不应重新下载 install.ps1");
+        runner.Requests.Should().NotContain(request => request.FileName == "powershell.exe");
+        runner.Requests.Should().Contain(request => request.FileName.EndsWith("scoop.cmd", StringComparison.OrdinalIgnoreCase)
+            && request.Arguments.Contains("SCOOP_REPO"));
     }
 
     private sealed class FakeProbe : IDownloadRouteProbe

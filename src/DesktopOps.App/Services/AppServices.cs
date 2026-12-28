@@ -152,7 +152,8 @@ public sealed class AppServices : IDisposable
             ProcessRunner,
             Paths.SoftwareToolsDirectory,
             Logger,
-            Paths.InboxDirectory);
+            Paths.InboxDirectory,
+            routeSelector: routeSelector);
         SoftwareStatus = new SoftwareStatusService(
             softwareCatalogPath,
             _httpClient,

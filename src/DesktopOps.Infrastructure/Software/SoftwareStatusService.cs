@@ -304,6 +304,45 @@ public static class SoftwareInstallationMatcher
     public static IReadOnlyList<string> BuildDefaultDisplayPatterns(SoftwareCatalogItem item)
         => BuildDefaultDisplayPatterns(item, includeSkipped: true);
 
+    /// <summary>按清单 detect.filePaths 判定 CLI 工具是否已安装（支持环境变量展开）。</summary>
+    public static bool MatchFilePaths(IReadOnlyList<string>? filePaths)
+    {
+        if (filePaths is null || filePaths.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var raw in filePaths)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            string expanded;
+            try
+            {
+                expanded = Environment.ExpandEnvironmentVariables(raw.Trim());
+            }
+            catch (Exception exception) when (exception is ArgumentException or PlatformNotSupportedException)
+            {
+                continue;
+            }
+
+            if (!Path.IsPathRooted(expanded))
+            {
+                continue;
+            }
+
+            if (File.Exists(expanded) || Directory.Exists(expanded))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static List<string> BuildDefaultDisplayPatterns(SoftwareCatalogItem item, bool includeSkipped)
     {
         if (!includeSkipped && SkipDetectionInstallKinds.Contains(item.InstallKind, StringComparer.OrdinalIgnoreCase))
@@ -726,12 +765,13 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
             foreach (var item in items)
             {
                 var match = SoftwareInstallationMatcher.FindMatch(item, entries);
+                var fileHit = match is null && SoftwareInstallationMatcher.MatchFilePaths(item.DetectionFilePaths);
                 statuses.Add(new SoftwarePackageStatus(
                     item.Id,
-                    match is not null,
+                    match is not null || fileHit,
                     match?.Version,
                     latestByItem.GetValueOrDefault(item.Id),
-                    match?.DisplayName));
+                    match?.DisplayName ?? (fileHit ? item.Name : null)));
             }
 
             var installedCount = statuses.Count(status => status.IsInstalled);

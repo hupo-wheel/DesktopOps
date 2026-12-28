@@ -17,5 +17,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Optimization\Assets\blank.ico"
                       LogicalName="DesktopOps.Infrastructure.Optimization.Assets.blank.ico" />
+    <EmbeddedResource Include="Software\Scripts\install-scoop.ps1"
+                      LogicalName="DesktopOps.Infrastructure.Software.Scripts.install-scoop.ps1" />
   </ItemGroup>
 </Project>

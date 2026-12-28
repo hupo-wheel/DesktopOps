@@ -195,14 +195,13 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
 
         urls.AddRange(download.Urls);
         var candidates = new List<DownloadCandidate>();
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
         var mirrors = policy?.Mirrors ?? [];
         for (var index = 0; index < urls.Count; index++)
         {
-            var suffix = index == 0 ? string.Empty : "-" + (index + 1);
-            candidates.Add(new DownloadCandidate(
-                "official" + suffix,
-                new Uri(urls[index], UriKind.Absolute),
-                IsMirror: false));
+            var uri = new Uri(urls[index], UriKind.Absolute);
+            var host = uri.Host;
+            candidates.Add(new DownloadCandidate(NextCandidateId(usedIds, "official-" + host), uri, IsMirror: false));
             foreach (var mirror in mirrors)
             {
                 if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
@@ -210,10 +209,19 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                     continue;
                 }
 
+                if (mirror.Hosts.Count > 0
+                    && !mirror.Hosts.Any(allowed => string.Equals(allowed, host, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
                 var prefix = mirror.Prefix!.EndsWith('/') ? mirror.Prefix : mirror.Prefix + "/";
                 if (Uri.TryCreate(prefix + urls[index], UriKind.Absolute, out var mirrorUri))
                 {
-                    candidates.Add(new DownloadCandidate("mirror-" + mirror.Id + suffix, mirrorUri, IsMirror: true));
+                    candidates.Add(new DownloadCandidate(
+                        NextCandidateId(usedIds, "mirror-" + mirror.Id + "-" + host),
+                        mirrorUri,
+                        IsMirror: true));
                 }
             }
         }
@@ -338,7 +346,8 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 }
 
                 var original = new Uri(url!, UriKind.Absolute);
-                var candidates = BuildGitHubCandidates(original, policy);
+                var tagName = release.TryGetProperty("tag_name", out var tagElement) ? tagElement.GetString() : null;
+                var candidates = BuildGitHubCandidates(original, download, tagName, name, policy);
 
                 await LogAsync(LogLevel.Information, "software.download.resolved", new Dictionary<string, object?>
                 {
@@ -409,7 +418,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 continue;
             }
 
-            var candidates = BuildGitHubCandidates(original, policy);
+            var candidates = BuildGitHubCandidates(original, download, tag, assetName, policy);
             await LogAsync(LogLevel.Information, "software.download.resolvedViaHtml", new Dictionary<string, object?>
             {
                 ["packageId"] = item.Id,
@@ -425,12 +434,45 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             $"GitHub Release 未找到匹配资源（{repo}，assetRegex={download.AssetRegex}）。");
     }
 
-    private static List<DownloadCandidate> BuildGitHubCandidates(Uri original, RoutePolicySection? policy)
+    private static List<DownloadCandidate> BuildGitHubCandidates(
+        Uri original,
+        DownloadDefinition download,
+        string? tag,
+        string? assetName,
+        RoutePolicySection? policy)
     {
-        var candidates = new List<DownloadCandidate>
+        var candidates = new List<DownloadCandidate>();
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var template in download.Urls)
         {
-            new("github-direct", original, IsMirror: false)
-        };
+            if (string.IsNullOrWhiteSpace(template))
+            {
+                continue;
+            }
+
+            if (template.Contains("{tag}", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(tag))
+            {
+                continue;
+            }
+
+            if (template.Contains("{asset}", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(assetName))
+            {
+                continue;
+            }
+
+            var url = template
+                .Replace("{tag}", Uri.EscapeDataString(tag ?? string.Empty), StringComparison.Ordinal)
+                .Replace("{asset}", Uri.EscapeDataString(assetName ?? string.Empty), StringComparison.Ordinal);
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var templateUri))
+            {
+                continue;
+            }
+
+            var baseId = "mirror-" + templateUri.Host;
+            candidates.Add(new DownloadCandidate(NextCandidateId(usedIds, baseId), templateUri, IsMirror: true));
+        }
+
+        candidates.Add(new DownloadCandidate("github-direct", original, IsMirror: false));
         var mirrors = policy?.GithubMirrors ?? [];
         foreach (var mirror in mirrors)
         {
@@ -447,6 +489,18 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         }
 
         return candidates;
+    }
+
+    private static string NextCandidateId(HashSet<string> usedIds, string baseId)
+    {
+        var id = baseId;
+        var counter = 2;
+        while (!usedIds.Add(id))
+        {
+            id = baseId + "-" + counter++;
+        }
+
+        return id;
     }
 
     private async Task DownloadCandidateAsync(

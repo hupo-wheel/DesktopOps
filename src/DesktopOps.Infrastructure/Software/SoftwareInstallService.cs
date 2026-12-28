@@ -16,6 +16,9 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     private readonly string _toolsDirectory;
     private readonly string _inboxDirectory;
     private readonly IReadOnlyList<string>? _desktopDirectories;
+    private readonly IDownloadRouteSelector? _routeSelector;
+    private readonly string? _scoopShimProbePath;
+    private readonly string? _scoopRootDirectory;
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建安装服务。</summary>
@@ -26,7 +29,10 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         string toolsDirectory,
         IStructuredLogger? logger = null,
         string? inboxDirectory = null,
-        IReadOnlyList<string>? desktopDirectories = null)
+        IReadOnlyList<string>? desktopDirectories = null,
+        IDownloadRouteSelector? routeSelector = null,
+        string? scoopShimProbePath = null,
+        string? scoopRootDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         ArgumentNullException.ThrowIfNull(downloader);
@@ -41,6 +47,9 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             ? Path.Combine(string.IsNullOrWhiteSpace(defaultRoot) ? Path.GetTempPath() : defaultRoot, "DesktopOps", "inbox")
             : inboxDirectory);
         _desktopDirectories = desktopDirectories;
+        _routeSelector = routeSelector;
+        _scoopShimProbePath = scoopShimProbePath;
+        _scoopRootDirectory = scoopRootDirectory;
         _logger = logger;
     }
 
@@ -366,48 +375,105 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             preDownloadedPath,
             userConfirmed).ConfigureAwait(false);
         if (!result.Succeeded || result.Skipped
-            || item.PostInstall is not { DesktopShortcutRenames.Count: > 0 } postInstall)
+            || item.PostInstall is not { } postInstall
+            || (postInstall.DesktopShortcutRenames.Count == 0 && postInstall.SourceMirrors.Count == 0))
         {
             return result;
         }
 
-        var outcomes = _desktopDirectories is null
-            ? DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames)
-            : DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames, _desktopDirectories);
-        var renamed = outcomes
-            .Where(outcome => outcome.Renamed && !string.IsNullOrWhiteSpace(outcome.DestinationPath))
-            .Select(outcome => Path.GetFileName(outcome.DestinationPath!))
-            .ToArray();
-        var failed = outcomes.Where(outcome => !outcome.Renamed).ToArray();
-        if (failed.Length > 0)
+        if (postInstall.DesktopShortcutRenames.Count > 0)
         {
-            await LogAsync(LogLevel.Warning, "software.install.postInstallFailed", new Dictionary<string, object?>
+            var outcomes = _desktopDirectories is null
+                ? DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames)
+                : DesktopShortcutRenamer.Apply(postInstall.DesktopShortcutRenames, _desktopDirectories);
+            var renamed = outcomes
+                .Where(outcome => outcome.Renamed && !string.IsNullOrWhiteSpace(outcome.DestinationPath))
+                .Select(outcome => Path.GetFileName(outcome.DestinationPath!))
+                .ToArray();
+            var failed = outcomes.Where(outcome => !outcome.Renamed).ToArray();
+            if (failed.Length > 0)
             {
-                ["packageId"] = item.Id,
-                ["errors"] = failed.Select(outcome => outcome.Error).ToArray()
-            }).ConfigureAwait(false);
-            return result with
+                await LogAsync(LogLevel.Warning, "software.install.postInstallFailed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["errors"] = failed.Select(outcome => outcome.Error).ToArray()
+                }).ConfigureAwait(false);
+                return result with
+                {
+                    Message = result.Message + " 桌面快捷方式重命名失败："
+                        + string.Join("；", failed.Select(outcome => Path.GetFileName(outcome.SourcePath) + "（" + outcome.Error + "）"))
+                };
+            }
+
+            if (renamed.Length > 0)
             {
-                Message = result.Message + " 桌面快捷方式重命名失败："
-                    + string.Join("；", failed.Select(outcome => Path.GetFileName(outcome.SourcePath) + "（" + outcome.Error + "）"))
-            };
+                progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "收尾", 100, "已重命名桌面快捷方式：" + string.Join("、", renamed)));
+                await LogAsync(LogLevel.Information, "software.install.postInstallRenamed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["shortcuts"] = renamed
+                }).ConfigureAwait(false);
+                result = result with
+                {
+                    Message = result.Message + " 桌面快捷方式已重命名为：" + string.Join("、", renamed) + "。"
+                };
+            }
         }
 
-        if (renamed.Length > 0)
+        if (postInstall.SourceMirrors.Count > 0)
         {
-            progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "收尾", 100, "已重命名桌面快捷方式：" + string.Join("、", renamed)));
-            await LogAsync(LogLevel.Information, "software.install.postInstallRenamed", new Dictionary<string, object?>
-            {
-                ["packageId"] = item.Id,
-                ["shortcuts"] = renamed
-            }).ConfigureAwait(false);
-            return result with
-            {
-                Message = result.Message + " 桌面快捷方式已重命名为：" + string.Join("、", renamed) + "。"
-            };
+            result = await ApplySourceMirrorsAsync(item, routePolicy, postInstall, progress, result, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         return result;
+    }
+
+    private async Task<SoftwareStepResult> ApplySourceMirrorsAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        PostInstallDefinition postInstall,
+        IProgress<SoftwareInstallProgress>? progress,
+        SoftwareStepResult result,
+        CancellationToken cancellationToken)
+    {
+        if (_routeSelector is null)
+        {
+            return result with { Message = result.Message + " 未配置选路器，跳过国内源配置。" };
+        }
+
+        try
+        {
+            var selector = new SourceMirrorSelector(routePolicy, _routeSelector);
+            var installer = new SourceMirrorPostInstaller(_processRunner, selector, _scoopRootDirectory, _logger);
+            var outcomes = await installer.ApplyAsync(postInstall.SourceMirrors, cancellationToken).ConfigureAwait(false);
+            var messages = outcomes.Select(outcome => outcome.Message).Where(message => message.Length > 0).ToArray();
+            if (outcomes.Any(outcome => outcome.FellBackToOfficial))
+            {
+                await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFallback", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["messages"] = messages
+                }).ConfigureAwait(false);
+            }
+
+            progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "配源", 100, string.Join("；", messages)));
+            return result with
+            {
+                Message = messages.Length == 0
+                    ? result.Message
+                    : result.Message + " 软件源镜像：" + string.Join("；", messages) + "。"
+            };
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFailed", new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["error"] = exception.Message
+            }).ConfigureAwait(false);
+            return result with { Message = result.Message + " 国内源配置失败（不影响安装）：" + exception.Message };
+        }
     }
 
     private async Task<SoftwareStepResult> ExecuteStepCoreAsync(
@@ -476,7 +542,19 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             return ToResult(item, result, successCodes);
         }
 
-        if (downloadKind == "command" || installKind is "command" or "uvtool")
+        if (installKind == "scoop")
+        {
+            return await ExecuteScoopAsync(item, routePolicy, timeout, successCodes, progress, preDownloadedPath, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (installKind == "uvtool")
+        {
+            return await ExecuteUvToolAsync(item, timeout, successCodes, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (downloadKind == "command" || installKind == "command")
         {
             return await ExecuteCommandAsync(item, routePolicy, timeout, successCodes, progress, cancellationToken)
                 .ConfigureAwait(false);
@@ -629,6 +707,114 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         return installed;
     }
 
+    private async Task<SoftwareStepResult> ExecuteUvToolAsync(
+        SoftwareItemDefinition item,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var id = item.Id!;
+        var name = item.Name!;
+        var args = item.Download!.Args.Count > 0 ? item.Download.Args : (item.Install?.Arguments ?? []);
+        var uvExecutable = ResolveUvExecutable();
+        progress?.Report(new SoftwareInstallProgress(id, name, "执行", 0, $"uv {string.Join(' ', args)}"));
+        ProcessResult result;
+        try
+        {
+            result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = uvExecutable,
+                    Arguments = args,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return new SoftwareStepResult(
+                id,
+                name,
+                false,
+                false,
+                false,
+                "未找到 uv 可执行文件（请先安装 P5 开发大类的 uv 条目，或确认 uv 在 PATH / %USERPROFILE%\\.local\\bin）：" + exception.Message);
+        }
+
+        var step = ToResult(item, result, successCodes);
+        if (!step.Succeeded)
+        {
+            return step;
+        }
+
+        var toolName = ExtractUvToolName(args);
+        if (toolName is null)
+        {
+            return step;
+        }
+
+        try
+        {
+            var list = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = uvExecutable,
+                    Arguments = ["tool", "list"],
+                    Timeout = TimeSpan.FromMinutes(1)
+                },
+                cancellationToken).ConfigureAwait(false);
+            if (list.ExitCode != 0)
+            {
+                return step with { Message = step.Message + " （uv tool list 校验未执行，退出码 " + list.ExitCode + "）" };
+            }
+
+            if (!list.StandardOutput.Contains(toolName, StringComparison.OrdinalIgnoreCase))
+            {
+                return new SoftwareStepResult(
+                    id,
+                    name,
+                    false,
+                    false,
+                    false,
+                    $"uv tool install 退出码 0，但 uv tool list 未发现工具 {toolName}。");
+            }
+
+            return step with { Message = step.Message + $" 已通过 uv tool list 验证：{toolName}。" };
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            return step with { Message = step.Message + " （uv tool list 校验未执行：" + exception.Message + "）" };
+        }
+    }
+
+    private static string? ExtractUvToolName(List<string> args)
+        => args.Count >= 3
+            && string.Equals(args[0], "tool", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(args[1], "install", StringComparison.OrdinalIgnoreCase)
+            ? args[2]
+            : null;
+
+    private static string ResolveUvExecutable()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var candidates = new[]
+        {
+            string.IsNullOrWhiteSpace(userProfile) ? string.Empty : Path.Combine(userProfile, ".local", "bin", "uv.exe"),
+            string.IsNullOrWhiteSpace(localAppData) ? string.Empty : Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "uv.exe")
+        };
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return "uv";
+    }
+
     private async Task<SoftwareStepResult> ExecuteCommandAsync(
         SoftwareItemDefinition item,
         RoutePolicySection? routePolicy,
@@ -681,6 +867,130 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
 
         return ToResult(item, result, successCodes);
+    }
+
+    private async Task<SoftwareStepResult> ExecuteScoopAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        string? preDownloadedPath,
+        CancellationToken cancellationToken)
+    {
+        var id = item.Id!;
+        var name = item.Name!;
+        var scoopRoot = string.IsNullOrWhiteSpace(_scoopRootDirectory)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "scoop")
+            : _scoopRootDirectory!;
+        var shimProbe = string.IsNullOrWhiteSpace(_scoopShimProbePath)
+            ? Path.Combine(scoopRoot, "shims", "scoop.cmd")
+            : _scoopShimProbePath!;
+        if (File.Exists(shimProbe))
+        {
+            progress?.Report(new SoftwareInstallProgress(id, name, "跳过安装", 100, "检测到已安装的 Scoop，跳过安装并继续配置国内源。"));
+            return new SoftwareStepResult(id, name, Succeeded: true, Skipped: false, RebootRequired: false, "Scoop 已安装，跳过安装（幂等）。");
+        }
+
+        var installScriptPath = preDownloadedPath;
+        if (string.IsNullOrWhiteSpace(installScriptPath))
+        {
+            var outcome = await _downloader.DownloadAsync(item, routePolicy, progress, cancellationToken).ConfigureAwait(false);
+            installScriptPath = outcome.FilePath;
+        }
+
+        var groups = item.Install?.SourceMirrorGroups ?? [];
+        var selector = _routeSelector is null ? null : new SourceMirrorSelector(routePolicy, _routeSelector);
+        var choices = new List<MirrorGroupChoice>();
+        foreach (var groupId in groups)
+        {
+            choices.Add(await SelectMirrorGroupAsync(selector, routePolicy, groupId, cancellationToken).ConfigureAwait(false));
+        }
+
+        var scoopChoice = choices.Count > 0 ? choices[0] : null;
+        var bucketChoice = choices.Count > 1 ? choices[1] : null;
+        const string officialScoopGit = "https://github.com/ScoopInstaller/Scoop.git";
+        const string officialScoopZip = "https://github.com/ScoopInstaller/Scoop/archive/master.zip";
+        const string officialMainGit = "https://github.com/ScoopInstaller/Main.git";
+        const string officialMainZip = "https://github.com/ScoopInstaller/Main/archive/master.zip";
+        var packageGit = scoopChoice?.Best.Url ?? officialScoopGit;
+        var packageZip = string.IsNullOrWhiteSpace(scoopChoice?.Best.ZipUrl) ? officialScoopZip : scoopChoice!.Best.ZipUrl!;
+        var mainBucketGit = bucketChoice?.Best.Url ?? officialMainGit;
+        var mainBucketZip = string.IsNullOrWhiteSpace(bucketChoice?.Best.ZipUrl) ? officialMainZip : bucketChoice!.Best.ZipUrl!;
+        var scoopWinner = scoopChoice?.Best.Id ?? "official";
+        var bucketWinner = bucketChoice?.Best.Id ?? "official";
+
+        var bootstrapPath = ExtractScoopBootstrapScript();
+        var arguments = new List<string>
+        {
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", bootstrapPath,
+            "-InstallScript", Path.GetFullPath(installScriptPath!),
+            "-ScoopDir", scoopRoot,
+            "-PackageGitRepo", packageGit,
+            "-PackageZipUrl", packageZip,
+            "-MainBucketGitRepo", mainBucketGit,
+            "-MainBucketZipUrl", mainBucketZip
+        };
+        progress?.Report(new SoftwareInstallProgress(id, name, "选路", null, $"镜像实测选优：本体 {scoopWinner}、main bucket {bucketWinner}"));
+        progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, "正在执行官方 install.ps1（已注入选优镜像源）…"));
+        await LogAsync(LogLevel.Information, "software.install.scoopBootstrap", new Dictionary<string, object?>
+        {
+            ["packageId"] = id,
+            ["scoopSource"] = scoopWinner,
+            ["mainBucket"] = bucketWinner
+        }).ConfigureAwait(false);
+        var result = await _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = "powershell.exe",
+                Arguments = arguments,
+                Timeout = timeout
+            },
+            cancellationToken).ConfigureAwait(false);
+        var step = ToResult(item, result, successCodes);
+        return step.Succeeded
+            ? step with { Message = step.Message + $" 镜像源：本体 {scoopWinner}、main bucket {bucketWinner}。" }
+            : step;
+    }
+
+    private static async Task<MirrorGroupChoice> SelectMirrorGroupAsync(
+        SourceMirrorSelector? selector,
+        RoutePolicySection? routePolicy,
+        string groupId,
+        CancellationToken cancellationToken)
+    {
+        if (selector is not null)
+        {
+            try
+            {
+                return await selector.SelectAsync(groupId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        var group = routePolicy?.SourceMirrorGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+        if (group is null || group.Candidates.Count == 0)
+        {
+            throw new InvalidOperationException("未找到软件源镜像组：" + groupId);
+        }
+
+        var official = SourceMirrorSelector.GetOfficialCandidate(group);
+        return new MirrorGroupChoice(groupId, official, [official], FellBackToOfficial: true, "未配置选路器，直接使用官方源。");
+    }
+
+    private static string ExtractScoopBootstrapScript()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "DesktopOps");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "install-scoop.ps1");
+        var assembly = typeof(SoftwareInstallService).Assembly;
+        using var stream = assembly.GetManifestResourceStream("DesktopOps.Infrastructure.Software.Scripts.install-scoop.ps1")
+            ?? throw new InvalidOperationException("缺少内置脚本资源：install-scoop.ps1");
+        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        stream.CopyTo(file);
+        return path;
     }
 
     private async Task<SoftwareStepResult?> TryInstallWingetWithRoutingAsync(

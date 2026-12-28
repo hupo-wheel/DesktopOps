@@ -24,8 +24,37 @@ routePolicy:
   mirrors:
     - id: proxy-ghproxy
       prefix: 'https://gh-proxy.com/'
+      hosts: [github.com, objects.githubusercontent.com, media.githubusercontent.com]
     - id: proxy-ghfast
       prefix: 'https://ghfast.top/'
+      hosts: [github.com, objects.githubusercontent.com, media.githubusercontent.com]
+  # 软件源镜像组（rate-mirrors 思路）：安装/配源时实测延迟与吞吐选优，official 兜底；全部失败回退官方源。
+  # URL 已于 2026-12-28 实测（git smart HTTP 200）：cernet、nju、gitee 三站可用；USTC 404 未收录。
+  sourceMirrorGroups:
+    - id: scoop-source
+      kind: gitRepo
+      candidates:
+        - id: official
+          url: 'https://github.com/ScoopInstaller/Scoop.git'
+          official: true
+        - id: cernet
+          url: 'https://mirrors.cernet.edu.cn/scoop/scoop.git'
+        - id: gitee-scoop-installer
+          url: 'https://gitee.com/scoop-installer/scoop'
+          zipUrl: 'https://gitee.com/scoop-installer/scoop/repository/archive/master.zip'
+        - id: nju
+          url: 'https://mirror.nju.edu.cn/git/scoop/scoop.git'
+    - id: scoop-main-bucket
+      kind: gitRepo
+      candidates:
+        - id: official
+          url: 'https://github.com/ScoopInstaller/Main.git'
+          official: true
+        - id: cernet
+          url: 'https://mirrors.cernet.edu.cn/scoop/main.git'
+        - id: gitee-main
+          url: 'https://gitee.com/scoop-installer/Main'
+          zipUrl: 'https://gitee.com/scoop-installer/Main/repository/archive/master.zip'
 phases:
   - phase: 0
     name: 'P0 运行库'
@@ -862,7 +891,10 @@ items:
     download:
       type: githubRelease
       repo: BeyondDimension/SteamTools
-      assetRegex: '.*(win|windows).*\.(exe|zip)$'
+      assetRegex: '.*_win_x64_aot\.exe$'
+      # 作者官方 Gitee 镜像（gitee.com/rmbgame/SteamTools，RMBGAME 本人）；Gitee 上 "++" 被转为两个空格，只能用 {tag} 拼名；SHA256 仍按 GitHub digest 校验。
+      urls:
+        - 'https://gitee.com/rmbgame/SteamTools/releases/download/{tag}/Steam%20%20_v{tag}_win_x64_aot.exe'
     install:
       kind: exe
       args: '/S'
@@ -970,7 +1002,10 @@ items:
     download:
       type: githubRelease
       repo: Scighost/Starward
-      assetRegex: 'Starward.*\.exe$'
+      assetRegex: 'Starward_Setup_.*_x64\.exe$'
+      # 官网自有静态 CDN 直链（https://starward.scighost.com/zh/），版本与 GitHub tag 一致；SHA256 仍按 GitHub digest 校验。
+      urls:
+        - 'https://starward-static.scighost.com/release/package/Starward_Setup_{tag}_x64.exe'
     install:
       kind: exe
       args: '/S'
@@ -1263,6 +1298,9 @@ items:
     download:
       type: direct
       url: 'https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe'
+      urls:
+        - 'https://mirrors.huaweicloud.com/python/3.15.3/python-3.15.3-amd64.exe'
+        - 'https://mirrors.aliyun.com/python-release/windows/python-3.15.3-amd64.exe'
       fileName: python-3.15.3-amd64.exe
     install:
       kind: exe
@@ -1348,6 +1386,8 @@ items:
     download:
       type: direct
       url: 'https://nodejs.org/dist/v26.15.1/node-v26.15.1-x64.msi'
+      urls:
+        - 'https://cdn.npmmirror.com/binaries/node/v26.15.1/node-v26.15.1-x64.msi'
       fileName: node-v26.15.1-x64.msi
     install:
       kind: msi
@@ -1430,6 +1470,8 @@ items:
     download:
       type: direct
       url: 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip'
+      urls:
+        - 'https://mirrors.cloud.tencent.com/AndroidSDK/platform-tools-latest-windows.zip'
       fileName: 'platform-tools.zip'
     install:
       kind: zip
@@ -1511,6 +1553,58 @@ items:
       kind: manual
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+  # ---------- P5 包管理器（镜像测速选优国内源） ----------
+  - id: scoop
+    name: Scoop（Windows 命令行包管理器）
+    publisher: ScoopInstaller
+    version: latest
+    category: 开发
+    group: 包管理器
+    description: Windows 原生开源命令行包管理器（类似 Homebrew）；装入当前登录用户 %USERPROFILE%\scoop，官方 install.ps1 经镜像选路下载，安装时对本体与 main bucket 候选镜像实测延迟/吞吐选优（rate-mirrors 思路），装后自动写入 scoop config 与 bucket 源，失败回退官方源。
+    phase: 6
+    order: 140
+    isDeveloperTool: true
+    defaultSelected: false
+    requiresAdmin: true
+    note: 装入当前登录用户 %USERPROFILE%\scoop（PATH 写 HKCU）；bucket 内二进制安装包不走镜像（仍取 GitHub/官方 CDN）。回滚换源：scoop config SCOOP_REPO https://github.com/ScoopInstaller/Scoop；scoop bucket rm main；scoop bucket add main https://github.com/ScoopInstaller/Main.git。
+    detect:
+      filePaths: ['%USERPROFILE%\scoop\shims\scoop.cmd']
+    download:
+      type: direct
+      url: 'https://raw.githubusercontent.com/ScoopInstaller/Install/master/install.ps1'
+      fileName: install.ps1
+    install:
+      kind: scoop
+      sourceMirrorGroups: [scoop-source, scoop-main-bucket]
+      successExitCodes: [0]
+      timeoutMinutes: 30
+    postInstall:
+      sourceMirrors:
+        - group: scoop-source
+          configKey: SCOOP_REPO
+        - group: scoop-main-bucket
+          bucket: main
+  - id: uv
+    name: uv
+    publisher: Astral Software
+    version: latest
+    category: 开发
+    group: 开发工具
+    description: 极速 Python 包与工具管理器（astral-sh/uv，Rust 编写，MIT/Apache-2.0）；经 winget 安装（astral-sh.uv），为 ww-climanager 等 uv tool 组件提供 uv 命令。
+    phase: 6
+    order: 145
+    isDeveloperTool: true
+    defaultSelected: false
+    requiresAdmin: false
+    detect:
+      filePaths: ['%USERPROFILE%\.local\bin\uv.exe', '%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe']
+    download:
+      type: winget
+      packageId: astral-sh.uv
+    install:
+      kind: winget
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
   # ---------- P6 依赖收尾（开发大包装完后再装） ----------
   - id: ww-climanager
     name: ww-climanager 命令行版鸣潮管理器
@@ -1521,10 +1615,10 @@ items:
     description: 开源命令行鸣潮管理器（PyPI ww-manager，MIT），依赖 Python 3.9+ 与 uv；随鸣潮启动器 Haiyu 默认勾选，可取消；等待开发大包装完后再安装。
     phase: 7
     order: 10
-    dependsOn: [python, haiyu]
+    dependsOn: [python, uv, haiyu]
     autoSelectWith: [haiyu]
     requiresAdmin: false
-    note: 需先完成 P5 开发大类（Python）安装；随后在 P6 安装/使用 uv 并执行 uv tool install ww-manager。
+    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 winget 安装）；随后在 P6 执行 uv tool install ww-manager 并用 uv tool list 验证。
     download:
       type: command
       command: uv

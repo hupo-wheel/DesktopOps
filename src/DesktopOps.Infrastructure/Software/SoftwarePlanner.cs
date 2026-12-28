@@ -167,9 +167,10 @@ public sealed class SoftwarePlanner : ISoftwarePlanner
             warnings.Add($"其中 {manualCount} 项需从官方入口手动下载（不内置安装包）。");
         }
 
-        if (steps.Any(step => step.PackageId == "ww-climanager"))
+        var dependencyTail = steps.Where(step => step.Phase == SoftwarePhases.DependencyTail).ToList();
+        if (dependencyTail.Count > 0)
         {
-            warnings.Add("ww-climanager 依赖 Python 与 uv，将在 P5 开发大类安装完成后于 P6 执行。");
+            warnings.Add($"P6 依赖收尾包含 {dependencyTail.Count} 项（{string.Join("、", dependencyTail.Select(step => step.Name))}），将在 P5 开发大类安装完成后执行。");
         }
 
         var devCount = steps.Count(step => step.IsDeveloperTool);
