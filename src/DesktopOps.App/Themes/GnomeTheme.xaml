@@ -714,15 +714,17 @@
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
-    <!-- 字体栈：英文 JetBrains Mono NF，中文 BlueakaBetaGBK，Segoe UI 兜底 -->
-    <FontFamily x:Key="ContentControlThemeFontFamily">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <!-- 字体栈：英文 JetBrains Mono NF，中文 BlueakaBetaGBK，Segoe UI 兜底。
+         WinUI 3 / DirectWrite 按字体内部排版族名（name ID 16）匹配，不能写 GDI 旧式族名（如 BlueakaBetaGBK DemiBold）。 -->
+    <FontFamily x:Key="ContentControlThemeFontFamily">JetBrainsMono NF, BlueakaBetaGBK, Segoe UI Variable Text, Segoe UI</FontFamily>
     <!-- GNOME 形态圆角：控件 8、卡片 12（颜色仍由 MD3 调色板驱动） -->
     <CornerRadius x:Key="Gnome.Shape.Control">8</CornerRadius>
     <CornerRadius x:Key="Gnome.Shape.Card">12</CornerRadius>
 
-    <FontFamily x:Key="Gnome.DisplayFont">JetBrainsMono NF, BlueakaBetaGBK DemiBold, Segoe UI Variable Display, Segoe UI</FontFamily>
-    <!-- 终端字体栈：英文与图标用 JetBrains Mono Nerd Font 全套（随包注册），中文回退文鼎方新书（随包注册） -->
-    <FontFamily x:Key="Gnome.TerminalFont">JetBrainsMono NF, 文鼎方新书H7GBK_H</FontFamily>
+    <FontFamily x:Key="Gnome.DisplayFont">JetBrainsMono NF, BlueakaBetaGBK, Segoe UI Variable Display, Segoe UI</FontFamily>
+    <!-- 终端字体栈：英文与图标用 JetBrains Mono Nerd Font 全套（随包注册），中文回退文鼎方新书（随包注册）；
+         DirectWrite 族名为 AR FangXinShuH7GBK / 文鼎方新书H7GBK，GDI 旧式族名“文鼎方新书H7GBK_H”在 WinUI 中不生效。 -->
+    <FontFamily x:Key="Gnome.TerminalFont">JetBrainsMono NF, AR FangXinShuH7GBK, 文鼎方新书H7GBK, Segoe UI</FontFamily>
 
     <!-- kitty 终端默认调色板（固定深色，不随应用主题切换） -->
     <SolidColorBrush x:Key="Terminal.BackgroundBrush" Color="#FF0E0E10" />
@@ -762,6 +764,7 @@
         x:Key="BodyStrongTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="LineHeight" Value="20" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -770,6 +773,7 @@
         x:Key="BodyTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="LineHeight" Value="20" />
     </Style>
@@ -777,6 +781,7 @@
         x:Key="CaptionTextBlockStyle"
         BasedOn="{StaticResource BaseTextBlockStyle}"
         TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource Gnome.DisplayFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="LineHeight" Value="16" />
         <Setter Property="CharacterSpacing" Value="15" />
