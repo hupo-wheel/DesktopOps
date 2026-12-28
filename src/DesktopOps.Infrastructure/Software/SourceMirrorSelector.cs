@@ -52,12 +52,16 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
 
         var official = GetOfficialCandidate(group);
         var byId = group.Candidates.ToDictionary(candidate => candidate.Id!, candidate => candidate, StringComparer.Ordinal);
-        // 带 zipUrl 的候选（gh-proxy 等代理或官方 zip）按实际安装产物 zip 探测健康度：
-        // 代理对 git 智能 HTTP 的 HEAD 请求常返回 405/跨域跳转，直接测 zip 才反映真实可用性。
+        // 探测地址优先级：probeUrl（如 PyPI /simple/uv/）> zipUrl（无 git 时的实际安装产物）> url。
+        // 代理对 git 智能 HTTP 的 HEAD 请求常返回 405/跨域跳转，直接测实际下载产物才反映真实可用性。
         var candidates = group.Candidates
             .Select(candidate => new DownloadCandidate(
                 candidate.Id!,
-                new Uri(string.IsNullOrWhiteSpace(candidate.ZipUrl) ? candidate.Url! : candidate.ZipUrl!, UriKind.Absolute),
+                new Uri(
+                    !string.IsNullOrWhiteSpace(candidate.ProbeUrl)
+                        ? candidate.ProbeUrl!
+                        : string.IsNullOrWhiteSpace(candidate.ZipUrl) ? candidate.Url! : candidate.ZipUrl!,
+                    UriKind.Absolute),
                 IsMirror: candidate.Official != true))
             .ToList();
         var choice = await _routeSelector.SelectAsync(candidates, _policy, cancellationToken).ConfigureAwait(false);
@@ -70,12 +74,34 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
             ranked = [.. group.Candidates];
         }
 
-        var anyHealthy = choice.Probes.Count == 0 || choice.Probes.Any(probe => probe.Healthy);
-        if (!anyHealthy)
+        if (choice.Probes.Count == 0)
         {
-            return new MirrorGroupChoice(groupId!, official, ranked, FellBackToOfficial: true, "全部镜像探测失败，回退官方源。");
+            // 无探测结果（降级选路）：信任选路器排序，仅把非官方候选排在前面。
+            var orderedFallback = ranked.Where(candidate => candidate.Official != true)
+                .Concat(ranked.Where(candidate => candidate.Official == true))
+                .ToList();
+            return new MirrorGroupChoice(groupId!, orderedFallback[0], orderedFallback, FellBackToOfficial: false, choice.Reason);
         }
 
-        return new MirrorGroupChoice(groupId!, ranked[0], ranked, FellBackToOfficial: false, choice.Reason);
+        var healthyIds = choice.Probes
+            .Where(probe => probe.Healthy)
+            .Select(probe => probe.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var healthyNonOfficial = ranked
+            .Where(candidate => candidate.Official != true && healthyIds.Contains(candidate.Id!))
+            .ToList();
+        if (healthyNonOfficial.Count == 0)
+        {
+            var fallbackRanked = new List<SourceMirrorCandidateDefinition> { official };
+            fallbackRanked.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, official)));
+            return new MirrorGroupChoice(groupId!, official, fallbackRanked, FellBackToOfficial: true, "全部镜像探测失败，回退官方源。");
+        }
+
+        // CN 优先：只要存在健康的非官方镜像，official 不参与 Best 选取并排在非官方之后。
+        var best = healthyNonOfficial[0];
+        var ordered = new List<SourceMirrorCandidateDefinition> { best };
+        ordered.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, best) && candidate.Official != true));
+        ordered.AddRange(ranked.Where(candidate => candidate.Official == true));
+        return new MirrorGroupChoice(groupId!, best, ordered, FellBackToOfficial: false, choice.Reason);
     }
 }

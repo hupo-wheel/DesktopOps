@@ -42,11 +42,29 @@ public sealed class SoftwareCatalogTests
         var uv = document.Items.Single(item => item.Id == "uv");
         uv.Phase.Should().Be(6);
         uv.IsDeveloperTool.Should().BeTrue();
-        uv.Download!.Type.Should().Be("githubRelease");
-        uv.Download.Repo.Should().Be("astral-sh/uv");
-        uv.Download.AssetRegex.Should().Contain("uv-x86_64-pc-windows-msvc");
-        uv.Install!.Kind.Should().Be("userBinZip");
+        uv.DependsOn.Should().Contain("python");
+        uv.Download!.Type.Should().Be("command");
+        uv.Download.Command.Should().Be("python");
+        uv.Download.Args.Should().ContainInOrder("-m", "pip", "install");
+        uv.Download.Args.Should().Contain("uv");
+        uv.Install!.Kind.Should().Be("pip");
+        uv.Install.SourceMirrorGroups.Should().Contain("pip-index");
+        uv.PostInstall!.PwshCompletion.Should().NotBeNull();
+        uv.PostInstall!.PwshCompletion!.Tools.Should().Contain("uv");
         uv.Detect!.FilePaths.Should().Contain(path => path.EndsWith("uv.exe", StringComparison.OrdinalIgnoreCase));
+
+        var python = document.Items.Single(item => item.Id == "python");
+        python.PostInstall!.SourceMirrors.Should().Contain(mirror => mirror.PipConfigKey == "global.index-url" && mirror.Group == "pip-index");
+        python.PostInstall.PwshCompletion!.Tools.Should().Contain("pip");
+        document.Items.Single(item => item.Id == "clink").PostInstall!.PwshCompletion!.ZshStyle.Should().BeTrue();
+        document.Items.Single(item => item.Id == "powershell-7").PostInstall!.PwshCompletion!.ZshStyle.Should().BeTrue();
+        ww.Install!.SourceMirrorGroups.Should().Contain("pip-index");
+        ww.PostInstall!.PwshCompletion!.Tools.Should().Contain("ww");
+
+        var pipGroup = document.RoutePolicy!.SourceMirrorGroups.Single(group => group.Id == "pip-index");
+        pipGroup.Candidates.Should().ContainSingle(candidate => candidate.Official == true);
+        pipGroup.Candidates.Count(candidate => candidate.Official != true).Should().BeGreaterThanOrEqualTo(3);
+        pipGroup.Candidates.Should().OnlyContain(candidate => candidate.ProbeUrl != null && candidate.ProbeUrl.StartsWith("https://", StringComparison.Ordinal));
 
         var ensp = document.Items.Single(item => item.Id == "ensp");
         ensp.Phase.Should().Be(5);
@@ -82,7 +100,7 @@ public sealed class SoftwareCatalogTests
         scoop.Detect!.FilePaths.Should().Contain("%USERPROFILE%\\scoop\\shims\\scoop.cmd");
         scoop.PostInstall!.SourceMirrors.Should().ContainSingle(mirror => mirror.ConfigKey == "SCOOP_REPO");
         scoop.PostInstall.SourceMirrors.Should().ContainSingle(mirror => mirror.Bucket == "main");
-        document.RoutePolicy!.SourceMirrorGroups.Select(group => group.Id).Should().Equal("scoop-source", "scoop-main-bucket");
+        document.RoutePolicy!.SourceMirrorGroups.Select(group => group.Id).Should().Equal("scoop-source", "scoop-main-bucket", "pip-index");
         document.RoutePolicy.SourceMirrorGroups.Should().OnlyContain(group =>
             group.Candidates.Count(candidate => candidate.Official == true) == 1 && group.Candidates.Count > 1);
     }
@@ -505,6 +523,111 @@ public sealed class SoftwareCatalogTests
         var act = () => SoftwareCatalogManifestLoader.Load(path);
 
         act.Should().Throw<SoftwareCatalogException>().WithMessage("*不兼容*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Unknown_PwshCompletion_Tool()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: badpwsh
+                name: Bad Pwsh
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: direct
+                  url: 'https://example.com/tool.zip'
+                  fileName: tool.zip
+                install:
+                  kind: zip
+                  successExitCodes: [0]
+                postInstall:
+                  pwshCompletion:
+                    tools: [unknown-shell]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*pwshCompletion*tools*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Pip_Kind_Without_Source_Mirror_Groups()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: badpip
+                name: Bad Pip
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: command
+                  command: python
+                  args: ['-m', 'pip', 'install', 'demo']
+                install:
+                  kind: pip
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*pip kind*sourceMirrorGroups*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Invalid_Pip_Config_Key()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", """
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            routePolicy:
+              probeTimeoutMilliseconds: 2500
+              probeBytes: 65536
+              latencyWeight: 0.6
+              throughputWeight: 0.4
+              cacheMinutes: 0
+              sourceMirrorGroups:
+                - id: pip-index
+                  kind: pypiIndex
+                  candidates:
+                    - id: official
+                      url: 'https://pypi.org/simple'
+                      official: true
+                    - id: tuna
+                      url: 'https://pypi.tuna.tsinghua.edu.cn/simple'
+            items:
+              - id: badpipconfig
+                name: Bad Pip Config
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: direct
+                  url: 'https://example.com/tool.zip'
+                  fileName: tool.zip
+                install:
+                  kind: zip
+                  successExitCodes: [0]
+                postInstall:
+                  sourceMirrors:
+                    - group: pip-index
+                      pipConfigKey: index-url
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*pipConfigKey*");
     }
 
     private static string MinimalCatalog(string items)

@@ -90,6 +90,74 @@ public sealed class SourceMirrorSelectorTests
     }
 
     [Fact]
+    public async Task Select_Probes_Probe_Url_Over_Zip_Url_And_Url()
+    {
+        var policy = new RoutePolicySection
+        {
+            LatencyWeight = 0.6,
+            ThroughputWeight = 0.4,
+            CacheMinutes = 0,
+            SourceMirrorGroups =
+            [
+                new SourceMirrorGroupDefinition
+                {
+                    Id = "pip-index",
+                    Kind = "pypiIndex",
+                    Candidates =
+                    [
+                        new SourceMirrorCandidateDefinition
+                        {
+                            Id = "official",
+                            Url = "https://pypi.org/simple",
+                            ProbeUrl = "https://pypi.org/simple/uv/",
+                            Official = true
+                        },
+                        new SourceMirrorCandidateDefinition
+                        {
+                            Id = "tuna",
+                            Url = "https://pypi.tuna.tsinghua.edu.cn/simple",
+                            ProbeUrl = "https://pypi.tuna.tsinghua.edu.cn/simple/uv/"
+                        }
+                    ]
+                }
+            ]
+        };
+        var probedUris = new List<string>();
+        var probe = new FakeProbe(candidate =>
+        {
+            probedUris.Add(candidate.Uri.AbsoluteUri);
+            var healthy = candidate.Id == "tuna";
+            return new DownloadRouteProbeResult(candidate.Id, candidate.Uri, healthy, TimeSpan.FromMilliseconds(50), 1_000_000, healthy ? null : "timeout");
+        });
+        var selector = new SourceMirrorSelector(policy, new DownloadRouteSelector(probe));
+
+        var choice = await selector.SelectAsync("pip-index");
+
+        choice.Best.Id.Should().Be("tuna");
+        probedUris.Should().OnlyContain(uri => uri.EndsWith("/simple/uv/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Select_Prefers_Healthy_Non_Official_Even_When_Official_Is_Faster()
+    {
+        var policy = CreatePolicy();
+        var probe = new FakeProbe(candidate => candidate.Id switch
+        {
+            "official" => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(5), 20_000_000, null),
+            "fast" => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(80), 2_000_000, null),
+            "slow" => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(300), 100_000, null),
+            _ => new DownloadRouteProbeResult(candidate.Id, candidate.Uri, false, TimeSpan.Zero, 0, "timeout")
+        });
+        var selector = new SourceMirrorSelector(policy, new DownloadRouteSelector(probe));
+
+        var choice = await selector.SelectAsync("g1");
+
+        choice.Best.Id.Should().Be("fast", "CN 镜像健康时即使官方更快也应走非官方镜像");
+        choice.FellBackToOfficial.Should().BeFalse();
+        choice.Ranked.Select(candidate => candidate.Id).Should().Equal("fast", "slow", "official");
+    }
+
+    [Fact]
     public async Task Select_Throws_For_Unknown_Group()
     {
         var selector = new SourceMirrorSelector(CreatePolicy(), new DownloadRouteSelector(new FakeProbe(_ => throw new InvalidOperationException())));

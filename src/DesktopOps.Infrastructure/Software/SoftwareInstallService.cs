@@ -23,6 +23,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     private readonly string? _scoopRootDirectory;
     private readonly string? _userBinDirectory;
     private readonly Action<string> _userPathAppender;
+    private readonly string? _pythonExecutablePath;
+    private readonly string? _pwshProfileDirectory;
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建安装服务。</summary>
@@ -38,7 +40,9 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         string? scoopShimProbePath = null,
         string? scoopRootDirectory = null,
         string? userBinDirectory = null,
-        Action<string>? userPathAppender = null)
+        Action<string>? userPathAppender = null,
+        string? pythonExecutablePath = null,
+        string? pwshProfileDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(manifestPath);
         ArgumentNullException.ThrowIfNull(downloader);
@@ -58,6 +62,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         _scoopRootDirectory = scoopRootDirectory;
         _userBinDirectory = string.IsNullOrWhiteSpace(userBinDirectory) ? null : Path.GetFullPath(userBinDirectory);
         _userPathAppender = userPathAppender ?? AppendUserPath;
+        _pythonExecutablePath = string.IsNullOrWhiteSpace(pythonExecutablePath) ? null : Path.GetFullPath(pythonExecutablePath);
+        _pwshProfileDirectory = string.IsNullOrWhiteSpace(pwshProfileDirectory) ? null : Path.GetFullPath(pwshProfileDirectory);
         _logger = logger;
     }
 
@@ -384,7 +390,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             userConfirmed).ConfigureAwait(false);
         if (!result.Succeeded || result.Skipped
             || item.PostInstall is not { } postInstall
-            || (postInstall.DesktopShortcutRenames.Count == 0 && postInstall.SourceMirrors.Count == 0))
+            || (postInstall.DesktopShortcutRenames.Count == 0 && postInstall.SourceMirrors.Count == 0 && postInstall.PwshCompletion is null))
         {
             return result;
         }
@@ -434,6 +440,29 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 .ConfigureAwait(false);
         }
 
+        if (postInstall.PwshCompletion is { } pwshCompletion)
+        {
+            try
+            {
+                var shellInstaller = new ShellCompletionPostInstaller(_processRunner, _pwshProfileDirectory, _pythonExecutablePath, _logger);
+                var outcome = await shellInstaller.ApplyAsync(pwshCompletion, cancellationToken).ConfigureAwait(false);
+                progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "补全", 100, outcome.Message));
+                result = result with
+                {
+                    Message = result.Message + " PowerShell 补全：" + outcome.Message + "。"
+                };
+            }
+            catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                await LogAsync(LogLevel.Warning, "software.install.pwshCompletionFailed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["error"] = exception.Message
+                }).ConfigureAwait(false);
+                result = result with { Message = result.Message + " PowerShell 补全配置失败（不影响安装）：" + exception.Message };
+            }
+        }
+
         return result;
     }
 
@@ -453,7 +482,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         try
         {
             var selector = new SourceMirrorSelector(routePolicy, _routeSelector);
-            var installer = new SourceMirrorPostInstaller(_processRunner, selector, _scoopRootDirectory, _logger);
+            var installer = new SourceMirrorPostInstaller(_processRunner, selector, _scoopRootDirectory, _logger, _pythonExecutablePath);
             var outcomes = await installer.ApplyAsync(postInstall.SourceMirrors, cancellationToken).ConfigureAwait(false);
             var messages = outcomes.Select(outcome => outcome.Message).Where(message => message.Length > 0).ToArray();
             if (outcomes.Any(outcome => outcome.FellBackToOfficial))
@@ -558,7 +587,13 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
         if (installKind == "uvtool")
         {
-            return await ExecuteUvToolAsync(item, timeout, successCodes, progress, cancellationToken)
+            return await ExecuteUvToolAsync(item, routePolicy, timeout, successCodes, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (installKind == "pip")
+        {
+            return await ExecutePipAsync(item, routePolicy, timeout, successCodes, progress, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -722,6 +757,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
     private async Task<SoftwareStepResult> ExecuteUvToolAsync(
         SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
         TimeSpan timeout,
         IReadOnlyList<int> successCodes,
         IProgress<SoftwareInstallProgress>? progress,
@@ -729,7 +765,34 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     {
         var id = item.Id!;
         var name = item.Name!;
-        var args = item.Download!.Args.Count > 0 ? item.Download.Args : (item.Install?.Arguments ?? []);
+        var args = new List<string>(item.Download!.Args.Count > 0 ? item.Download.Args : (item.Install?.Arguments ?? []));
+        var mirrorNote = string.Empty;
+        if (_routeSelector is not null && item.Install?.SourceMirrorGroups.Count > 0)
+        {
+            try
+            {
+                var selector = new SourceMirrorSelector(routePolicy, _routeSelector);
+                var groupId = item.Install.SourceMirrorGroups[0];
+                var choice = await selector.SelectAsync(groupId, cancellationToken).ConfigureAwait(false);
+                args.Add("--default-index");
+                args.Add(choice.Best.Url!);
+                mirrorNote = $" 默认索引：{choice.Best.Id ?? groupId}" + (choice.FellBackToOfficial ? "（" + choice.Reason + "）" : string.Empty);
+                if (choice.FellBackToOfficial)
+                {
+                    await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFallback", new Dictionary<string, object?>
+                    {
+                        ["packageId"] = id,
+                        ["group"] = groupId,
+                        ["reason"] = choice.Reason
+                    }).ConfigureAwait(false);
+                }
+            }
+            catch (InvalidOperationException exception)
+            {
+                mirrorNote = " 索引镜像选优跳过：" + exception.Message;
+            }
+        }
+
         var uvExecutable = ResolveUvExecutable();
         progress?.Report(new SoftwareInstallProgress(id, name, "执行", 0, $"uv {string.Join(' ', args)}"));
         ProcessResult result;
@@ -764,6 +827,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         var toolName = ExtractUvToolName(args);
         if (toolName is null)
         {
+            await EnsureUvToolBinOnUserPathAsync(cancellationToken).ConfigureAwait(false);
             return step;
         }
 
@@ -793,7 +857,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                     $"uv tool install 退出码 0，但 uv tool list 未发现工具 {toolName}。");
             }
 
-            return step with { Message = step.Message + $" 已通过 uv tool list 验证：{toolName}。" };
+            await EnsureUvToolBinOnUserPathAsync(cancellationToken).ConfigureAwait(false);
+            return step with { Message = step.Message + $" 已通过 uv tool list 验证：{toolName}。" + mirrorNote };
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
         {
@@ -809,24 +874,109 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             : null;
 
     private string ResolveUvExecutable()
+        => SoftwareExecutableResolver.ResolveUvExecutable(_pythonExecutablePath, _userBinDirectory);
+
+    private async Task EnsureUvToolBinOnUserPathAsync(CancellationToken cancellationToken)
     {
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var candidates = new[]
+        if (string.IsNullOrWhiteSpace(userProfile))
         {
-            _userBinDirectory is null ? string.Empty : Path.Combine(_userBinDirectory, "uv.exe"),
-            string.IsNullOrWhiteSpace(userProfile) ? string.Empty : Path.Combine(userProfile, ".local", "bin", "uv.exe"),
-            string.IsNullOrWhiteSpace(localAppData) ? string.Empty : Path.Combine(localAppData, "Microsoft", "WinGet", "Links", "uv.exe")
-        };
-        foreach (var candidate in candidates)
-        {
-            if (!string.IsNullOrWhiteSpace(candidate) && File.Exists(candidate))
-            {
-                return candidate;
-            }
+            return;
         }
 
-        return "uv";
+        var toolBin = Path.Combine(userProfile, ".local", "bin");
+        try
+        {
+            _userPathAppender(toolBin);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            await LogAsync(LogLevel.Warning, "software.install.toolPathAppendFailed", new Dictionary<string, object?>
+            {
+                ["directory"] = toolBin,
+                ["error"] = exception.Message
+            }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>解析命令可执行文件（当前进程 PATH → 注册表刷新后的机器/用户 PATH，解决装完 Python 后当前进程 PATH 过旧）。</summary>
+    private string ResolveExecutablePath(string command)
+        => SoftwareExecutableResolver.ResolveExecutablePath(command, _pythonExecutablePath);
+
+    private string ResolvePythonExecutable()
+        => SoftwareExecutableResolver.ResolvePythonExecutable(_pythonExecutablePath);
+
+    private async Task<SoftwareStepResult> ExecutePipAsync(
+        SoftwareItemDefinition item,
+        RoutePolicySection? routePolicy,
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var id = item.Id!;
+        var name = item.Name!;
+        var download = item.Download!;
+        var command = download.Command ?? throw new InvalidOperationException("缺少命令。");
+        var args = download.Args.Count > 0 ? download.Args : (item.Install?.Arguments ?? []);
+        var mirrorNotes = new List<string>();
+        if (_routeSelector is not null && item.Install?.SourceMirrorGroups.Count > 0)
+        {
+            try
+            {
+                var selector = new SourceMirrorSelector(routePolicy, _routeSelector);
+                var installer = new SourceMirrorPostInstaller(_processRunner, selector, _scoopRootDirectory, _logger, _pythonExecutablePath);
+                var entries = item.Install.SourceMirrorGroups
+                    .Select(group => new SourceMirrorPostInstallDefinition { Group = group, PipConfigKey = "global.index-url" })
+                    .ToList();
+                progress?.Report(new SoftwareInstallProgress(id, name, "配源", 0, "pip 索引测速选优中…"));
+                var outcomes = await installer.ApplyAsync(entries, cancellationToken).ConfigureAwait(false);
+                mirrorNotes.AddRange(outcomes.Select(outcome => outcome.Message).Where(message => message.Length > 0));
+                if (outcomes.Any(outcome => outcome.FellBackToOfficial))
+                {
+                    await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFallback", new Dictionary<string, object?>
+                    {
+                        ["packageId"] = id,
+                        ["messages"] = mirrorNotes.ToArray()
+                    }).ConfigureAwait(false);
+                }
+            }
+            catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+            {
+                await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFailed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = id,
+                    ["error"] = exception.Message
+                }).ConfigureAwait(false);
+                mirrorNotes.Add("pip 源配置失败（不影响安装）：" + exception.Message);
+            }
+        }
+        else if (item.Install?.SourceMirrorGroups.Count > 0)
+        {
+            mirrorNotes.Add("未配置选路器，跳过 pip 源配置");
+        }
+
+        progress?.Report(new SoftwareInstallProgress(id, name, "执行", 0, $"{command} {string.Join(' ', args)}"));
+        var result = await _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = ResolveExecutablePath(command),
+                Arguments = args,
+                Timeout = timeout
+            },
+            cancellationToken).ConfigureAwait(false);
+        var step = ToResult(item, result, successCodes);
+        if (mirrorNotes.Count > 0)
+        {
+            step = step with { Message = step.Message + " 软件源镜像：" + string.Join("；", mirrorNotes) + "。" };
+        }
+
+        if (step.Succeeded && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIP_INDEX_URL")))
+        {
+            step = step with { Message = step.Message + " 检测到环境变量 PIP_INDEX_URL，pip 会优先采用该环境变量而非本次写入的配置。" };
+        }
+
+        return step;
     }
 
     private async Task<SoftwareStepResult> ExecuteCommandAsync(
@@ -847,7 +997,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             result = await _processRunner.RunAsync(
                 new ProcessRequest
                 {
-                    FileName = command,
+                    FileName = ResolveExecutablePath(command),
                     Arguments = args,
                     Timeout = timeout
                 },
@@ -873,7 +1023,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             result = await _processRunner.RunAsync(
                 new ProcessRequest
                 {
-                    FileName = fallback,
+                    FileName = ResolveExecutablePath(fallback),
                     Arguments = fallbackArgs,
                     Timeout = timeout
                 },

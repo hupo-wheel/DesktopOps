@@ -91,6 +91,9 @@ public sealed class SourceMirrorCandidateDefinition
     /// <summary>无 Git 时的 zip 归档镜像地址（可选；缺省回退官方 archive）。</summary>
     public string? ZipUrl { get; set; }
 
+    /// <summary>健康探测专用地址（可选；缺省依次回退 zipUrl、url），如 PyPI 镜像用 /simple/&lt;pkg&gt;/ 探测。</summary>
+    public string? ProbeUrl { get; set; }
+
     public bool? Official { get; set; }
 }
 
@@ -179,11 +182,24 @@ public sealed class PostInstallDefinition
     /// <summary>将桌面快捷方式文件名中的指定文字替换为另一文字。</summary>
     public List<DesktopShortcutRenameDefinition> DesktopShortcutRenames { get; set; } = [];
 
-    /// <summary>安装后按实测速率选优并写入的软件源镜像（如 scoop config / bucket 源）。</summary>
+    /// <summary>安装后按实测速率选优并写入的软件源镜像（如 scoop config / bucket 源、pip 索引）。</summary>
     public List<SourceMirrorPostInstallDefinition> SourceMirrors { get; set; } = [];
+
+    /// <summary>安装后配置 PowerShell 7（pwsh）zsh 风格补全体验（PSReadLine + 工具补全脚本）。</summary>
+    public PwshCompletionDefinition? PwshCompletion { get; set; }
 }
 
-/// <summary>安装后软件源镜像写入规则：选优 group 的胜者写入 scoop configKey 或 bucket 源。</summary>
+/// <summary>PowerShell 补全配置：zsh 风格 PSReadLine 交互与工具级补全脚本。</summary>
+public sealed class PwshCompletionDefinition
+{
+    /// <summary>是否写入 PSReadLine 的 zsh 风格交互配置（菜单补全、历史前缀搜索、列表预测）。</summary>
+    public bool? ZshStyle { get; set; }
+
+    /// <summary>生成 PowerShell 补全脚本的工具白名单：uv / pip / ww。</summary>
+    public List<string> Tools { get; set; } = [];
+}
+
+/// <summary>安装后软件源镜像写入规则：选优 group 的胜者写入 scoop configKey / bucket 源或 pip 配置键。</summary>
 public sealed class SourceMirrorPostInstallDefinition
 {
     public string? Group { get; set; }
@@ -193,6 +209,9 @@ public sealed class SourceMirrorPostInstallDefinition
 
     /// <summary>scoop bucket 名称（如 main）。</summary>
     public string? Bucket { get; set; }
+
+    /// <summary>pip config 键（section.option 形式，如 global.index-url）。</summary>
+    public string? PipConfigKey { get; set; }
 }
 
 /// <summary>桌面快捷方式重命名规则：文件名中出现 From 时替换为 To。</summary>
@@ -275,10 +294,14 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "exe", "msi", "msix", "winget", "command", "uvTool", "zip", "userBinZip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle", "scoop"
+        "exe", "msi", "msix", "winget", "command", "uvTool", "pip", "zip", "userBinZip", "manual", "interactive", "manualDownload", "manualImport", "powershellBundle", "scoop"
     };
 
     private static readonly Regex ConfigKeyRegex = new("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", RegexOptions.Compiled);
+
+    private static readonly Regex PipConfigKeyRegex = new(@"^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]{1,63}$", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> PwshCompletionTools = new(StringComparer.OrdinalIgnoreCase) { "uv", "pip", "ww" };
 
     /// <summary>download.type 与 install.kind 的兼容白名单（fail-closed：未知组合一律拒绝）。</summary>
     private static readonly Dictionary<string, HashSet<string>> CompatibleInstallKinds = new(StringComparer.OrdinalIgnoreCase)
@@ -286,7 +309,7 @@ public static class SoftwareCatalogManifestLoader
         ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport" },
         ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport", "command", "scoop" },
         ["winget"] = new(StringComparer.OrdinalIgnoreCase) { "winget" },
-        ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool" },
+        ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool", "pip" },
         ["manual"] = new(StringComparer.OrdinalIgnoreCase) { "manual", "interactive" },
         ["local"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "zip", "manualDownload", "manualImport" }
     };
@@ -391,6 +414,12 @@ public static class SoftwareCatalogManifestLoader
                     {
                         Require(Uri.TryCreate(candidate.ZipUrl, UriKind.Absolute, out var zipUri) && zipUri.Scheme == Uri.UriSchemeHttps,
                             $"sourceMirrorGroups 候选 zipUrl 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(candidate.ProbeUrl))
+                    {
+                        Require(Uri.TryCreate(candidate.ProbeUrl, UriKind.Absolute, out var probeUri) && probeUri.Scheme == Uri.UriSchemeHttps,
+                            $"sourceMirrorGroups 候选 probeUrl 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
                     }
 
                     if (candidate.Official == true)
@@ -566,6 +595,14 @@ public static class SoftwareCatalogManifestLoader
                 "scoop kind 需要两个 sourceMirrorGroups（依次为 [本体源, main bucket 源]）：" + item.Id);
         }
 
+        if (string.Equals(install.Kind, "pip", StringComparison.OrdinalIgnoreCase))
+        {
+            Require(string.Equals(item.Download?.Type, "command", StringComparison.OrdinalIgnoreCase),
+                "pip kind 需搭配 download.type: command 的 pip 命令：" + item.Id);
+            Require(install.SourceMirrorGroups.Count > 0,
+                "pip kind 至少需要一个 sourceMirrorGroups（pip 索引镜像组）：" + item.Id);
+        }
+
         foreach (var groupId in install.SourceMirrorGroups)
         {
             Require(mirrorGroupIds.Contains(groupId),
@@ -595,8 +632,8 @@ public static class SoftwareCatalogManifestLoader
         {
             Require(!string.IsNullOrWhiteSpace(mirror.Group) && mirrorGroupIds.Contains(mirror.Group!),
                 $"items.postInstall.sourceMirrors 引用了不存在的镜像组：{item.Id} -> {mirror.Group}");
-            Require(!string.IsNullOrWhiteSpace(mirror.ConfigKey) || !string.IsNullOrWhiteSpace(mirror.Bucket),
-                "items.postInstall.sourceMirrors 至少需要 configKey 或 bucket：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(mirror.ConfigKey) || !string.IsNullOrWhiteSpace(mirror.Bucket) || !string.IsNullOrWhiteSpace(mirror.PipConfigKey),
+                "items.postInstall.sourceMirrors 至少需要 configKey、bucket 或 pipConfigKey：" + item.Id);
             if (!string.IsNullOrWhiteSpace(mirror.ConfigKey))
             {
                 Require(ConfigKeyRegex.IsMatch(mirror.ConfigKey!), "items.postInstall.sourceMirrors.configKey 非法：" + item.Id);
@@ -605,6 +642,22 @@ public static class SoftwareCatalogManifestLoader
             if (!string.IsNullOrWhiteSpace(mirror.Bucket))
             {
                 Require(IsId(mirror.Bucket), "items.postInstall.sourceMirrors.bucket 非法：" + item.Id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(mirror.PipConfigKey))
+            {
+                Require(PipConfigKeyRegex.IsMatch(mirror.PipConfigKey!), "items.postInstall.sourceMirrors.pipConfigKey 需为 section.option 形式：" + item.Id);
+            }
+        }
+
+        if (postInstall.PwshCompletion is { } pwsh)
+        {
+            Require(pwsh.ZshStyle == true || pwsh.Tools.Count > 0,
+                "items.postInstall.pwshCompletion 至少需要 zshStyle 或 tools：" + item.Id);
+            foreach (var tool in pwsh.Tools)
+            {
+                Require(!string.IsNullOrWhiteSpace(tool) && PwshCompletionTools.Contains(tool),
+                    $"items.postInstall.pwshCompletion.tools 仅支持 uv/pip/ww：{item.Id} -> {tool}");
             }
         }
     }

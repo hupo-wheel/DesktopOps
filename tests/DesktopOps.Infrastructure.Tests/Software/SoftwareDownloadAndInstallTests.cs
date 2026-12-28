@@ -545,16 +545,48 @@ public sealed class SoftwareDownloadAndInstallTests
     public async Task InstallService_Installs_Ww_CliManager_After_Development_Phase()
     {
         using var workspace = new TestWorkspace();
-        var userBin = workspace.CreateDirectory("userbin");
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var pythonScriptsUv = workspace.CreateFile(Path.Combine("python", "Scripts", "uv.exe"), "fake");
+        var pwshProfile = workspace.CreateDirectory("pwsh-profile");
         var appendedPaths = new List<string>();
         var downloader = new FakeDownloader(workspace.Root);
         var runner = new FakeProcessRunner(request =>
         {
+            if (request.Arguments.SequenceEqual(ExecutionPolicyProbeArgs))
+            {
+                return new ProcessResult(0, "RemoteSigned", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            if (IsPythonRequest(request) && request.Arguments.Contains("config"))
+            {
+                return request.Arguments.Contains("get")
+                    ? new ProcessResult(1, string.Empty, "No such key", TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            if (IsPythonRequest(request) && request.Arguments.Contains("completion"))
+            {
+                return new ProcessResult(0, "# pip powershell completion start", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            if (request.Arguments.Contains("--show-completion"))
+            {
+                return new ProcessResult(0, "Register-ArgumentCompleter -Native -CommandName 'ww' { }", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
             if (IsUvRequest(request))
             {
-                return request.Arguments.Contains("list")
-                    ? new ProcessResult(0, "ww-manager v0.1.0\n- ww", string.Empty, TimeSpan.FromSeconds(1))
-                    : new ProcessResult(0, "installed", string.Empty, TimeSpan.FromSeconds(1));
+                if (request.Arguments.Contains("generate-shell-completion"))
+                {
+                    return new ProcessResult(0, "Register-ArgumentCompleter -Native -CommandName 'uv' { }", string.Empty, TimeSpan.FromSeconds(1));
+                }
+
+                if (request.Arguments.Contains("list"))
+                {
+                    return new ProcessResult(0, "ww-manager v0.1.0\n- ww", string.Empty, TimeSpan.FromSeconds(1));
+                }
+
+                return new ProcessResult(0, "installed", string.Empty, TimeSpan.FromSeconds(1));
             }
 
             return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
@@ -564,29 +596,48 @@ public sealed class SoftwareDownloadAndInstallTests
             downloader,
             runner,
             Path.Combine(workspace.Root, "tools"),
-            userBinDirectory: userBin,
-            userPathAppender: appendedPaths.Add);
+            routeSelector: CreatePipRouteSelector(),
+            userPathAppender: appendedPaths.Add,
+            pythonExecutablePath: python,
+            pwshProfileDirectory: pwshProfile);
 
         var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["haiyu"], DryRun: false));
 
         result.Succeeded.Should().BeTrue();
         var calls = runner.Requests;
         var haiyuIndex = calls.FindIndex(request => request.FileName.EndsWith("haiyu.exe", StringComparison.OrdinalIgnoreCase));
-        var uvInstallIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("install"));
+        var pipConfigSetIndex = calls.FindIndex(request => IsPythonRequest(request) && request.Arguments.Contains("config") && request.Arguments.Contains("set"));
+        var pipInstallIndex = calls.FindIndex(request => IsPythonRequest(request) && request.Arguments.Contains("install"));
+        var uvInstallIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("tool") && request.Arguments.Contains("install"));
         var uvListIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("list"));
         haiyuIndex.Should().BeGreaterThanOrEqualTo(0);
-        uvInstallIndex.Should().BeGreaterThan(haiyuIndex, "uv 在 P5 解压安装，晚于 P3.5 的 haiyu");
+        pipConfigSetIndex.Should().BeGreaterThan(haiyuIndex, "uv 的 pip 源配置在 P5 执行，晚于 P3.5 的 haiyu");
+        pipInstallIndex.Should().BeGreaterThan(pipConfigSetIndex, "先写入测速选优的 pip 源，再执行 pip install");
+        uvInstallIndex.Should().BeGreaterThan(pipInstallIndex);
         uvListIndex.Should().BeGreaterThan(uvInstallIndex);
-        calls[uvInstallIndex].FileName.Should().Be(Path.Combine(userBin, "uv.exe"));
+
+        calls[pipConfigSetIndex].FileName.Should().Be(Path.GetFullPath(python));
+        calls[pipConfigSetIndex].Arguments.Should().Equal("-m", "pip", "config", "set", "global.index-url", "https://pypi.tuna.tsinghua.edu.cn/simple");
+        calls[pipInstallIndex].FileName.Should().Be(Path.GetFullPath(python));
+        calls[pipInstallIndex].Arguments.Should().ContainInOrder("-m", "pip", "install");
+        calls[pipInstallIndex].Arguments.Should().Contain(["uv", "--upgrade"]);
+        calls[uvInstallIndex].FileName.Should().Be(Path.GetFullPath(pythonScriptsUv), "uvTool 应能从 Python 同级 Scripts 目录定位 pip 安装的 uv.exe");
         calls[uvInstallIndex].Arguments.Should().ContainInOrder("tool", "install", "ww-manager");
-        File.Exists(Path.Combine(userBin, "uv.exe")).Should().BeTrue();
-        appendedPaths.Should().ContainSingle(path => path == userBin);
+        calls[uvInstallIndex].Arguments.Should().ContainInOrder("--default-index", "https://pypi.tuna.tsinghua.edu.cn/simple");
+
+        appendedPaths.Should().ContainSingle(path => path == Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"));
+        result.Steps.Single(step => step.PackageId == "python").Message.Should().Contain("PowerShell 补全");
+        var uvStep = result.Steps.Single(step => step.PackageId == "uv");
+        uvStep.Succeeded.Should().BeTrue();
+        uvStep.Message.Should().Contain("已配置 global.index-url → tuna");
         var wwStep = result.Steps.Single(step => step.PackageId == "ww-climanager");
         wwStep.Succeeded.Should().BeTrue();
         wwStep.Message.Should().Contain("uv tool list");
-        var uvStep = result.Steps.Single(step => step.PackageId == "uv");
-        uvStep.Succeeded.Should().BeTrue();
-        uvStep.Message.Should().Contain("已解压");
+        wwStep.Message.Should().Contain("默认索引：tuna");
+        File.Exists(Path.Combine(pwshProfile, "completions", "uv.ps1")).Should().BeTrue();
+        File.Exists(Path.Combine(pwshProfile, "completions", "pip.ps1")).Should().BeTrue();
+        File.Exists(Path.Combine(pwshProfile, "completions", "ww.ps1")).Should().BeTrue();
+        File.ReadAllText(Path.Combine(pwshProfile, "Profile.ps1")).Should().Contain(ShellCompletionPostInstaller.ManagedBlockStart);
     }
 
     [Fact]
@@ -595,25 +646,46 @@ public sealed class SoftwareDownloadAndInstallTests
         using var workspace = new TestWorkspace();
         var userBin = workspace.CreateDirectory("userbin");
         var appendedPaths = new List<string>();
-        var downloader = new FakeDownloader(workspace.Root, userBinZipEntries: ["uv-x86_64/uv.exe", "uv-x86_64/uvx.exe"]);
+        var manifest = workspace.CreateFile("catalog.yaml", """
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            items:
+              - id: portablesample
+                name: Portable Sample
+                publisher: Test
+                version: latest
+                category: 开发
+                phase: 6
+                download:
+                  type: direct
+                  url: 'https://example.com/portable.zip'
+                  fileName: portable.zip
+                install:
+                  kind: userBinZip
+                  successExitCodes: [0]
+            """);
+        var downloader = new FakeDownloader(workspace.Root, userBinZipEntries: ["portable-x64/tool.exe", "portable-x64/toolx.exe"]);
         var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
         var service = new SoftwareInstallService(
-            SoftwareCatalogTests.FindCatalogPath(),
+            manifest,
             downloader,
             runner,
             Path.Combine(workspace.Root, "tools"),
             userBinDirectory: userBin,
             userPathAppender: appendedPaths.Add);
 
-        var first = await service.InstallPackageAsync("uv");
-        var second = await service.InstallPackageAsync("uv");
+        var first = await service.InstallPackageAsync("portablesample");
+        var second = await service.InstallPackageAsync("portablesample");
 
         first.Succeeded.Should().BeTrue();
         first.Message.Should().Contain("已解压 2 个文件");
         second.Succeeded.Should().BeTrue(second.Message);
-        File.Exists(Path.Combine(userBin, "uv.exe")).Should().BeTrue();
-        File.Exists(Path.Combine(userBin, "uvx.exe")).Should().BeTrue();
-        Directory.Exists(Path.Combine(userBin, "uv-x86_64")).Should().BeFalse("单一顶层目录应被去掉");
+        File.Exists(Path.Combine(userBin, "tool.exe")).Should().BeTrue();
+        File.Exists(Path.Combine(userBin, "toolx.exe")).Should().BeTrue();
+        Directory.Exists(Path.Combine(userBin, "portable-x64")).Should().BeFalse("单一顶层目录应被去掉");
         appendedPaths.Should().HaveCount(2).And.OnlyContain(path => path == userBin);
     }
 
@@ -661,6 +733,27 @@ public sealed class SoftwareDownloadAndInstallTests
 
     private static bool IsUvRequest(ProcessRequest request)
         => request.FileName == "uv" || request.FileName.EndsWith("uv.exe", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPythonRequest(ProcessRequest request)
+        => Path.GetFileNameWithoutExtension(request.FileName).Equals("python", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly string[] ExecutionPolicyProbeArgs = ["-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy"];
+
+    private static DownloadRouteSelector CreatePipRouteSelector()
+        => new DownloadRouteSelector(new FakeProbe(candidate =>
+        {
+            if (candidate.Id == "tuna")
+            {
+                return new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(20), 5_000_000, null);
+            }
+
+            if (candidate.Id == "official")
+            {
+                return new DownloadRouteProbeResult(candidate.Id, candidate.Uri, true, TimeSpan.FromMilliseconds(50), 2_000_000, null);
+            }
+
+            return new DownloadRouteProbeResult(candidate.Id, candidate.Uri, false, TimeSpan.Zero, 0, "timeout");
+        }));
 
     [Fact]
     public async Task InstallService_Uses_User_Provided_EspNet_Path()
@@ -843,22 +936,31 @@ public sealed class SoftwareDownloadAndInstallTests
     public async Task InstallService_Msix_Installs_With_AddAppxPackage_Without_Launching()
     {
         using var workspace = new TestWorkspace();
+        var pwshProfile = workspace.CreateDirectory("pwsh-profile");
         var downloader = new FakeDownloader(workspace.Root);
-        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Contains("Get-ExecutionPolicy")
+                ? new ProcessResult(0, "RemoteSigned", string.Empty, TimeSpan.FromSeconds(1))
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
         var service = new SoftwareInstallService(
-            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            pwshProfileDirectory: pwshProfile);
 
         var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["powershell-7"], DryRun: false));
 
         result.Succeeded.Should().BeTrue();
         downloader.Requests.Should().ContainSingle(request => request.Id == "powershell-7");
-        var call = runner.Requests.Should().ContainSingle().Subject;
-        call.FileName.Should().Be("powershell.exe");
+        var call = runner.Requests.Should().ContainSingle(request => request.FileName == "powershell.exe").Subject;
         call.Arguments.Should().Contain("-NoProfile");
         call.Arguments.Should().Contain("-NonInteractive");
         call.Arguments.Should().Contain(argument => argument.Contains("Add-AppxPackage", StringComparison.Ordinal)
             && argument.Contains("powershell-7.msixbundle", StringComparison.OrdinalIgnoreCase)
             && argument.Contains("-ForceApplicationShutdown", StringComparison.Ordinal));
+        result.Steps.Single().Message.Should().Contain("PowerShell 补全");
+        File.ReadAllText(Path.Combine(pwshProfile, "Profile.ps1")).Should().Contain("Set-PSReadLineOption -PredictionSource History");
     }
 
     [Fact]

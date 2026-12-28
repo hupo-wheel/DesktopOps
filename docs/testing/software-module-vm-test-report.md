@@ -83,3 +83,45 @@
 - `ww-climanager` 的“已安装”状态检测（无注册表卸载项）不在本次范围。
 - 证据：`artifacts/software-vm-test/evidence/{win10-22h2,win11-26h2}/`（`probe-result.json`、`probe.log`、`app.png`、`app-probe.json`、`post-state.json`、`provision.log`、`run-probe.log`）。
 - 工作区：产品改动（未提交）涉及 `docs/manifests-schema.md`、`manifests/software/catalog.yaml`、`SoftwareCatalogModels.cs`、`SoftwareInstallService.cs`、`SourceMirrorPostInstaller.cs`、`SourceMirrorSelector.cs` 及对应 4 个测试文件；`artifacts/` 已被 .gitignore 忽略。两台 VM 已回滚到各自 `*-verified` 快照并关机。
+
+---
+
+# 第二轮回归：pip CN 源测速选优 + uv 走 pip + pwsh 补全（2026-12-28）
+
+- 基线：`dev @ 7f44547` + 本次未提交改动（`pip-index` 镜像组/`install.kind: pip`、`SourceMirrorSelector` CN 优先与 `probeUrl`、`postInstall.pwshCompletion`、`ProcessRequest.Environment`）
+- 夹具：`artifacts/software-vm-test/probe` 更新为依次真实执行 `python → scoop → uv → ww-climanager → clink`（每步走 `InstallPackageAsync`，再重跑 scoop/ww 幂等并读取快照）；第一轮证据已归档到 `artifacts/software-vm-test/evidence-round1/`
+- 两台 VM 均从 `*-verified` 快照恢复、占用 `172.16.20.10`，不安装 git，无 PowerShell 7
+
+## 逐系统结果
+
+| 检查项 | Win10 22H2（19045） | Win11 26H2（26300） |
+| --- | --- | --- |
+| 清单加载 76 项 + Planner（uv/pip kind，ww/uv dependsOn） | 通过 | 通过 |
+| python 安装（3.15.3）+ postInstall pip 源配置 | 通过 29.6s：`global.index-url → aliyun`，`%APPDATA%\pip\pip.ini` 写入，生成 `pip.ps1`（898B） | 通过 35.8s：同左 |
+| scoop 安装 + 选源 + 写源 | 通过 64.3s：本体 gh-proxy（zip）、main gh-proxy；`SCOOP_REPO → nju`，bucket zip 保留安装镜像 | 通过 65.9s：同左 |
+| uv（`install.kind: pip`，pip-index 测速选优） | 通过 20.3s：`global.index-url 已是当前最优源（aliyun）`；落盘 `C:\Program Files\Python315\Scripts\uv.exe`，`uv 0.14.0`；生成 `uv.ps1`（734483B） | 通过 17.4s：同左 |
+| ww-climanager（`--default-index` + uvTool 校验） | 通过 9.5s：`uv tool install ww-manager --default-index https://mirrors.aliyun.com/pypi/simple`；`ww-manager v2.5.7`；生成 `ww.ps1`（802B） | 通过 10.3s：同左 |
+| 新终端 `ww` 回显（cmd + PowerShell，注册表 PATH 刷新） | 通过：均非 "不是内部或外部命令"，输出 Usage | 通过：同左 |
+| clink 安装 → pwshCompletion zshStyle | 通过 86.3s：`Profile.ps1` 写入 PSReadLine 受管区块（Tab MenuComplete、上下键 HistorySearch、≥2.2 时 ListView 历史预测） | 通过 82.6s：同左 |
+| detect.filePaths（uv）装前/装后 | false → true | false → true |
+| 幂等重跑（scoop / ww） | 通过：scoop 跳过安装且源不变；ww 重新校验并生成补全 | 通过：同左 |
+| App 软件页加载（新发布覆盖） | 通过：截图显示软件安装页、76 项/已选 20/已检测 4 项已安装 | 通过：76 项/已选 20/已检测 5 项已安装 |
+| probe 总耗时 | 232s | 250s |
+
+两台 VM 选优结果一致命中 `aliyun`（`https://mirrors.aliyun.com/pypi/simple`），`PIP_INDEX_URL` / `UV_DEFAULT_INDEX` 均未预设；`python -m pip config get global.index-url` 与 `pip.ini` 内容一致。`Profile.ps1` 经 PowerShell 语法解析器校验 `parseErrors=0`；`completions` 目录最终同时存在 `pip.ps1`、`uv.ps1`、`ww.ps1`；后续 postInstall（clink 的 zshStyle 区块更新）重写受管区块后已有补全脚本保留、`Profile.ps1` 无重复标记；区块外用户自定义内容保留由单测覆盖验证。
+
+## 本轮实测发现并修复的问题
+
+| # | 现象 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| 1 | Win10 首次执行 python 后 postInstall 与 `uv` 安装报退出码 9009（`Python was not found but can be installed from the Microsoft Store`），`uv`/`pip` 配置与补全全部失败 | 当前进程 PATH 前部存在 `%LOCALAPPDATA%\Microsoft\WindowsApps\python.exe` 商店空壳别名，解析器命中它而不是刚装好的 `C:\Program Files\Python315\python.exe` | `SoftwareExecutableResolver.ResolvePythonExecutable` 改为优先注册表 `PythonCore` 与 `%ProgramFiles%\Python3*`，PATH 搜索跳过 `Microsoft\WindowsApps`；`ResolveUvExecutable` 收敛到共享解析器（Python Scripts 优先） |
+| 2 | `ww` 的 pwsh 补全生成失败：`ww --show-completion powershell` 退出码 1，stderr `Shell  not supported.` | ww-manager 2.5.7 使用 Typer 0.30，非交互父进程（SoftwareProbe/DesktopOps 直接拉起）下 shellingham 无法识别当前 shell | `ProcessRequest` 新增 `Environment`（仅子进程生效）；`ShellCompletionPostInstaller` 对 ww 先试 `--show-completion powershell`，失败后回退 `_WW_COMPLETE=source_powershell` + 无参执行，成功生成 `ww.ps1` |
+
+修复后从干净快照完整重测两台 VM 全部通过；最终单测与构建：`dotnet build DesktopOps.sln` 0 错 0 警告，Infrastructure 1311/1311、Core 719/719 通过。
+
+## 边界与遗留
+
+- 两台 VM 快照均未安装 PowerShell 7（`pwsh` 不存在），因此 `Profile.ps1` 通过 PowerShell 语法解析与文件内容校验，未在真实 pwsh 7 会话中加载；`Restricted` 执行策略提示分支仅在单元测试覆盖（VM 内 Windows PowerShell 5.1 默认 Restricted 实测同样阻止 dot-source profile，与该提示一致）。
+- `uv.ps1` 体积约 734KB（uv 官方生成的全量补全脚本），仅影响 profile 目录占用。
+- `ww` 补全在无交互 shell 的生成上下文需回退 Click 兼容环境变量；真实用户在 pwsh 中交互执行 `ww --show-completion` 可自行生成。
+- 证据：`artifacts/software-vm-test/evidence/{win10-22h2,win11-26h2}/`（`probe-result.json`、`probe.log`、`post-state.json`、`app.png`、`provision.log`、`run-probe.log`、`collect.log`、`launch-app.log`）；两台 VM 测试后均已回滚 `*-verified` 快照并保持关机。

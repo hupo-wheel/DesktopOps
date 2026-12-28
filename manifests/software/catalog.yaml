@@ -61,6 +61,34 @@ routePolicy:
           url: 'https://mirrors.cernet.edu.cn/scoop/main.git'
         - id: gitee-main
           url: 'https://gitee.com/scoop-installer/Main'
+    - id: pip-index
+      kind: pypiIndex
+      candidates:
+        - id: official
+          url: 'https://pypi.org/simple'
+          probeUrl: 'https://pypi.org/simple/uv/'
+          official: true
+        - id: tuna
+          url: 'https://pypi.tuna.tsinghua.edu.cn/simple'
+          probeUrl: 'https://pypi.tuna.tsinghua.edu.cn/simple/uv/'
+        - id: aliyun
+          url: 'https://mirrors.aliyun.com/pypi/simple'
+          probeUrl: 'https://mirrors.aliyun.com/pypi/simple/uv/'
+        - id: ustc
+          url: 'https://mirrors.ustc.edu.cn/pypi/simple'
+          probeUrl: 'https://mirrors.ustc.edu.cn/pypi/simple/uv/'
+        - id: tencent
+          url: 'https://mirrors.cloud.tencent.com/pypi/simple'
+          probeUrl: 'https://mirrors.cloud.tencent.com/pypi/simple/uv/'
+        - id: huawei
+          url: 'https://repo.huaweicloud.com/repository/pypi/simple'
+          probeUrl: 'https://repo.huaweicloud.com/repository/pypi/simple/uv/'
+        - id: nju
+          url: 'https://mirror.nju.edu.cn/pypi/web/simple'
+          probeUrl: 'https://mirror.nju.edu.cn/pypi/web/simple/uv/'
+        - id: bfsu
+          url: 'https://mirrors.bfsu.edu.cn/pypi/web/simple'
+          probeUrl: 'https://mirrors.bfsu.edu.cn/pypi/web/simple/uv/'
 phases:
   - phase: 0
     name: 'P0 运行库'
@@ -1313,6 +1341,12 @@ items:
       args: '/quiet InstallAllUsers=1 PrependPath=1 Include_test=0'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    postInstall:
+      sourceMirrors:
+        - group: pip-index
+          pipConfigKey: global.index-url
+      pwshCompletion:
+        tools: [pip]
   - id: vscode
     name: Visual Studio Code
     publisher: Microsoft
@@ -1438,17 +1472,20 @@ items:
       kind: msix
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
-    note: 默认安装最新稳定版；MSIX 安装后不自动运行，重启终端后可使用 pwsh；不需要时可在“应用和功能”中卸载。
+    note: 默认安装最新稳定版；MSIX 安装后不自动运行，重启终端后可使用 pwsh；不需要时可在“应用和功能”中卸载。安装后会为 pwsh 写入 zsh 风格补全配置（PSReadLine 菜单补全/历史预测）；若提示执行策略为 Restricted，请执行 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned 后重开终端生效。
     detect:
       appxName: Microsoft.PowerShell
       displayNamePatterns: ['PowerShell 7']
+    postInstall:
+      pwshCompletion:
+        zshStyle: true
   - id: clink
     name: Clink
     publisher: chrisant996
     version: latest
     category: 开发
     group: 开发工具
-    description: 归档进开发大类的 Windows 命令行增强工具。
+    description: 归档进开发大类的 Windows 命令行增强工具（增强 cmd.exe 补全）；安装后同时为 pwsh 配置 zsh 风格补全。
     phase: 6
     order: 80
     isDeveloperTool: true
@@ -1462,6 +1499,9 @@ items:
       args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+    postInstall:
+      pwshCompletion:
+        zshStyle: true
   - id: adb-platform-tools
     name: ADB 调试工具（Android SDK Platform-Tools）
     publisher: Google
@@ -1596,23 +1636,28 @@ items:
     version: latest
     category: 开发
     group: 开发工具
-    description: 极速 Python 包与工具管理器（astral-sh/uv，Rust 编写，MIT/Apache-2.0）；经 GitHub Release 多源选路下载官方 zip，解压 uv.exe/uvx.exe 到 %USERPROFILE%\.local\bin 并写入用户 PATH，为 ww-climanager 等 uv tool 组件提供 uv 命令。
+    description: 极速 Python 包与工具管理器（astral-sh/uv，Rust 编写，MIT/Apache-2.0）；依赖 Python，安装前先对 pip-index 镜像组测速选优并写入 pip 配置（global.index-url，CN 源优先），再经 pip（python -m pip install --upgrade uv）装入 Python 环境（uv.exe 位于 Python 的 Scripts 目录，已在系统 PATH），可用 pip 统一升级/卸载，为 ww-climanager 等 uv tool 组件提供 uv 命令。
     phase: 6
     order: 145
     isDeveloperTool: true
     defaultSelected: false
-    requiresAdmin: false
-    note: 回滚：删除 %USERPROFILE%\.local\bin\uv.exe 与 uvx.exe，并从用户 PATH 移除该目录。
+    requiresAdmin: true
+    dependsOn: [python]
+    note: 回滚：在终端执行 python -m pip uninstall -y uv（或经“卸载”管理）；uv tool 安装的 ww 等 shim 位于 %USERPROFILE%\.local\bin，可按需清理并从用户 PATH 移除该目录。
     detect:
-      filePaths: ['%USERPROFILE%\.local\bin\uv.exe', '%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe']
+      filePaths: ['%ProgramFiles%\Python315\Scripts\uv.exe', '%USERPROFILE%\.local\bin\uv.exe', '%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe']
     download:
-      type: githubRelease
-      repo: astral-sh/uv
-      assetRegex: 'uv-x86_64-pc-windows-msvc\.zip$'
+      type: command
+      command: python
+      args: ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', '--upgrade', 'uv']
     install:
-      kind: userBinZip
+      kind: pip
+      sourceMirrorGroups: [pip-index]
       successExitCodes: [0]
       timeoutMinutes: 20
+    postInstall:
+      pwshCompletion:
+        tools: [uv]
   # ---------- P6 依赖收尾（开发大包装完后再装） ----------
   - id: ww-climanager
     name: ww-climanager 命令行版鸣潮管理器
@@ -1626,12 +1671,16 @@ items:
     dependsOn: [python, uv, haiyu]
     autoSelectWith: [haiyu]
     requiresAdmin: false
-    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 GitHub Release 多源选路下载并解压到用户 bin 目录）；随后在 P6 执行 uv tool install ww-manager 并用 uv tool list 验证。
+    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 pip 装入 Python 环境）；随后在 P6 执行 uv tool install ww-manager（按 pip-index 测速选优传 --default-index），用 uv tool list 验证并把 %USERPROFILE%\.local\bin 写入用户 PATH。
     download:
       type: command
       command: uv
       args: ['tool', 'install', 'ww-manager']
     install:
       kind: uvTool
+      sourceMirrorGroups: [pip-index]
       successExitCodes: [0]
       timeoutMinutes: 30
+    postInstall:
+      pwshCompletion:
+        tools: [ww]

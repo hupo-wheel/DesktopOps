@@ -86,6 +86,14 @@ public sealed class ProcessRunner : IProcessRunner
             startInfo.ArgumentList.Add(argument);
         }
 
+        if (request.Environment is not null)
+        {
+            foreach (var pair in request.Environment)
+            {
+                startInfo.Environment[pair.Key] = pair.Value;
+            }
+        }
+
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
         {

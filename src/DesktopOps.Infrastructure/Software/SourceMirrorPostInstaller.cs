@@ -18,6 +18,7 @@ public sealed class SourceMirrorPostInstaller
     private readonly ISourceMirrorSelector _selector;
     private readonly string _scoopRoot;
     private readonly string _scoopExecutable;
+    private readonly string? _pythonExecutablePath;
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建配置器。</summary>
@@ -25,7 +26,8 @@ public sealed class SourceMirrorPostInstaller
         IProcessRunner processRunner,
         ISourceMirrorSelector selector,
         string? scoopRoot = null,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        string? pythonExecutable = null)
     {
         _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
         _selector = selector ?? throw new ArgumentNullException(nameof(selector));
@@ -34,6 +36,7 @@ public sealed class SourceMirrorPostInstaller
             : scoopRoot!;
         var shim = Path.Combine(_scoopRoot, "shims", "scoop.cmd");
         _scoopExecutable = File.Exists(shim) ? shim : "scoop";
+        _pythonExecutablePath = string.IsNullOrWhiteSpace(pythonExecutable) ? null : pythonExecutable;
         _logger = logger;
     }
 
@@ -70,6 +73,11 @@ public sealed class SourceMirrorPostInstaller
             if (!string.IsNullOrWhiteSpace(entry.Bucket))
             {
                 notes.Add(await ApplyBucketAsync(entry.Bucket!, url, winnerId, commands, cancellationToken).ConfigureAwait(false));
+            }
+
+            if (!string.IsNullOrWhiteSpace(entry.PipConfigKey))
+            {
+                notes.Add(await ApplyPipConfigAsync(entry.PipConfigKey!, url, winnerId, commands, cancellationToken).ConfigureAwait(false));
             }
 
             if (choice.FellBackToOfficial)
@@ -158,6 +166,38 @@ public sealed class SourceMirrorPostInstaller
             return $"{bucket} bucket 切换失败：{exception.Message}";
         }
     }
+
+    private async Task<string> ApplyPipConfigAsync(
+        string configKey,
+        string url,
+        string winnerId,
+        List<string> commands,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var python = SoftwareExecutableResolver.ResolvePythonExecutable(_pythonExecutablePath);
+            var current = await RunAsync(python, ["-m", "pip", "config", "get", configKey], cancellationToken).ConfigureAwait(false);
+            if (current.ExitCode == 0
+                && string.Equals(NormalizeIndexUrl(current.StandardOutput), NormalizeIndexUrl(url), StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{configKey} 已是当前最优源（{winnerId}）";
+            }
+
+            var set = await RunAsync(python, ["-m", "pip", "config", "set", configKey, url], cancellationToken).ConfigureAwait(false);
+            commands.Add($"python -m pip config set {configKey} {url}");
+            return set.ExitCode == 0
+                ? $"已配置 {configKey} → {winnerId}"
+                : $"{configKey} 写入失败（退出码 {set.ExitCode}），保留现值";
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
+        {
+            return $"{configKey} 配置失败：{exception.Message}";
+        }
+    }
+
+    private static string NormalizeIndexUrl(string? value)
+        => (value ?? string.Empty).Trim().TrimEnd('/');
 
     /// <summary>直接读取 bucket 的 .git/config 中 origin 远程地址（不依赖 git 可执行文件）。</summary>
     private static string? ReadBucketRemoteUrl(string gitConfigPath)

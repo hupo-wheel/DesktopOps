@@ -116,6 +116,87 @@ public sealed class SourceMirrorPostInstallerTests
             && request.Arguments.SequenceEqual(OfficialConfigWriteArgs));
     }
 
+    [Fact]
+    public async Task Apply_Writes_Pip_Config_When_Current_Differs()
+    {
+        using var workspace = new TestWorkspace();
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Contains("get")
+                ? new ProcessResult(1, string.Empty, "No such key", TimeSpan.Zero)
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(
+            runner,
+            CreateSelector(mirrorHealthy: true, officialHealthy: true),
+            scoopRoot: workspace.Root,
+            pythonExecutable: python);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", PipConfigKey = "global.index-url" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("已配置 global.index-url");
+        outcome.Commands.Should().Contain($"python -m pip config set global.index-url {MirrorUrl}");
+        runner.Requests[0].FileName.Should().Be(Path.GetFullPath(python));
+        runner.Requests[0].Arguments.Should().Equal("-m", "pip", "config", "get", "global.index-url");
+        runner.Requests[1].Arguments.Should().Equal("-m", "pip", "config", "set", "global.index-url", MirrorUrl);
+    }
+
+    [Fact]
+    public async Task Apply_Skips_Pip_Config_Write_When_Already_Optimal()
+    {
+        using var workspace = new TestWorkspace();
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, MirrorUrl + "/", string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(
+            runner,
+            CreateSelector(mirrorHealthy: true, officialHealthy: true),
+            scoopRoot: workspace.Root,
+            pythonExecutable: python);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", PipConfigKey = "global.index-url" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("已是当前最优源");
+        outcome.Commands.Should().BeEmpty();
+        runner.Requests.Should().ContainSingle();
+        runner.Requests[0].Arguments.Should().Equal("-m", "pip", "config", "get", "global.index-url");
+    }
+
+    [Fact]
+    public async Task Apply_Pip_Config_Falls_Back_To_Official_Url_When_All_Mirrors_Fail()
+    {
+        using var workspace = new TestWorkspace();
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Contains("get")
+                ? new ProcessResult(1, string.Empty, "No such key", TimeSpan.Zero)
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(
+            runner,
+            CreateSelector(mirrorHealthy: false, officialHealthy: false),
+            scoopRoot: workspace.Root,
+            pythonExecutable: python);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", PipConfigKey = "global.index-url" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.FellBackToOfficial.Should().BeTrue();
+        outcome.Commands.Should().Contain($"python -m pip config set global.index-url {OfficialUrl}");
+        runner.Requests.Should().Contain(request => request.Arguments.SequenceEqual(new[] { "-m", "pip", "config", "set", "global.index-url", OfficialUrl }));
+    }
+
     private static SourceMirrorSelector CreateSelector(bool mirrorHealthy, bool officialHealthy)
     {
         var policy = new RoutePolicySection
