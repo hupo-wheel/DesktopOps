@@ -14,7 +14,7 @@ public sealed class ImmunityScriptBuilderTests
     private const string Fixture = """
         schemaVersion: 1
         kind: 'immunity.catalog'
-        metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试' }
+        metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试', attribution: '单元测试归属说明' }
         entries:
           - id: 'imm-01'
             name: '测试软件A'
@@ -68,7 +68,7 @@ public sealed class ImmunityScriptBuilderTests
         var yaml = new StringBuilder();
         yaml.AppendLine("schemaVersion: 1");
         yaml.AppendLine("kind: 'immunity.catalog'");
-        yaml.AppendLine("metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试' }");
+        yaml.AppendLine("metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试', attribution: '单元测试归属说明' }");
         yaml.AppendLine("entries:");
         for (var i = 0; i < 200; i++)
         {
@@ -149,7 +149,7 @@ public sealed class ImmunityScriptBuilderTests
         while (directory is not null)
         {
             var candidate = Path.Combine(
-                directory.FullName, "manifests", "immunity", "xiaoyuer-immunity.yaml");
+                directory.FullName, "manifests", "immunity", "rogue-immunity.yaml");
             if (File.Exists(candidate))
             {
                 return candidate;
@@ -158,6 +158,6 @@ public sealed class ImmunityScriptBuilderTests
             directory = directory.Parent;
         }
 
-        throw new InvalidOperationException("未找到 manifests/immunity/xiaoyuer-immunity.yaml。");
+        throw new InvalidOperationException("未找到 manifests/immunity/rogue-immunity.yaml。");
     }
 }

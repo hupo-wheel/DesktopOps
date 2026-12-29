@@ -121,11 +121,14 @@
 
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
-| 打开页面长时间显示“正在检测…” | 最新版本查询需要访问 GitHub Release / winget / 官方源，受网络和镜像速度影响 | 探测已并行竞速并做并发限制、结果缓存 20 分钟；等待或点「刷新状态」重试。已安装状态本身只读本机注册表与 Appx |
-| 明明已安装却显示未安装，或版本不对 | 条目缺少匹配规则，或程序未在 Uninstall/Appx 中登记 | 在 `manifests/software/catalog.yaml` 对应条目的 `detect` 中补 `displayNamePatterns` / `publisherPatterns` / `appxName`；运行库已支持非 winget 安装与 `SystemComponent` 条目识别 |
-| `一键更新` 提示没有可更新项 | 当前没有“已安装且最新版本更高”的条目，或最新版本无法解析 | 看卡片上的“最新版本/本机版本”；无法解析最新版本时按“以官方渠道为准”处理，可手动下载或点「打开官方页面」 |
+| 打开页面长时间显示“正在检测…” | 最新版本查询需要访问 GitHub Release / winget / 官方源，受网络和镜像速度影响 | 探测已并行并做并发限制；GitHub Release / winget 版本结果缓存 20 分钟，等待或点「刷新状态」重试。已安装状态只读注册表、Appx 与 `detect.filePaths` |
+| 明明已安装却显示未安装，或版本不对 | 条目缺少匹配规则；无卸载项工具可能没配文件检测，或文件路径不在当前用户目录下 | 在 `manifests/software/catalog.yaml` 对应条目的 `detect` 中补 `displayNamePatterns` / `publisherPatterns` / `appxName`；无注册表卸载项的 CLI 工具可补 `detect.filePaths`（注意它按运行进程的 `%USERPROFILE%` 解析，且版本会显示未知） |
+| `一键更新` 提示没有可更新项 | 当前没有“已安装且最新版本更高”的条目；纯 `detect.filePaths` 命中（如 Scoop、`ww`）版本未知，本来就不参与更新 | 先看卡片是否显示“已安装但版本未知”：这是正常设计，不是坏了。其它条目无法解析最新版本时可手动下载或点「打开官方页面」 |
 | 更新/一键更新失败 | 下载失败、需要交互的安装器或安装退出码非成功 | 看卡片状态与日志；可单独重试该软件。确认后逐个执行，不会自动重启，请先保存工作 |
-| 卸载后仍显示已安装 | 卸载程序可能只打开了交互向导，或 Appx 卸载尚未完成 | 按 Windows 程序和功能向导完成操作后点「刷新状态」；找不到卸载命令时会打开「程序和功能」需手动选择卸载 |
+| 配源提示已写入，但 pip 实际没走所选国内源 | 环境变量 `PIP_INDEX_URL` 设置了更高优先级的“调度令”，pip 会优先听它而不是 pip.ini 里的 `global.index-url`（pip 官方优先级：命令行 > 环境变量 > 配置文件） | 程序在 `kind: pip` 和 `postInstall.sourceMirrors` 配源消息里都会提醒这一点。确认要用镜像源时，临时清除 `PIP_INDEX_URL`（`Remove-Item Env:PIP_INDEX_URL`）后**新开终端**再执行 pip |
+| 卸载后仍显示已安装，或提示卸载失败 | 注册表/Appx 卸载走了交互向导；包管理器卸载退出码非 0，或复核（`pip show` / `uv tool list`）仍找到该包 | 系统卸载按向导完成后点「刷新状态」。`uv`（pip 安装）手动试 `python -m pip uninstall -y uv`；`ww` 手动试 `uv tool uninstall ww-manager`（是包名不是 `ww`）；`uv` 若当初是 WinGet 装的，优先用 WinGet 卸载。卡片卸载只对支持项显示；Scoop 本体没有卡片卸载按钮 |
+| 卸载提示“仅支持手动卸载” | 该条目只靠 `detect.filePaths` 识别且没有声明 `uninstall` 规则（典型是 Scoop 本体） | 卡片不显示卸载按钮是预期行为，不会误报“未检测到”；按卡片说明手动处理：Scoop 包用 `scoop uninstall <包名>`，Scoop 本体用 `scoop uninstall scoop` 并按提示确认 |
+| 想手动卸掉 Scoop | Scoop 本体卸载会连同所有经 Scoop 安装的应用一起清理，程序因此不提供一键自动卸载 | 只删某个包用 `scoop uninstall <包名>`。确实要连 Scoop 本体和所有 Scoop 应用一起卸，才在终端手动执行 `scoop uninstall scoop` 并按提示输入 `y`；操作前确认没有还要保留的软件或配置 |
 | 卸载/更新想恢复 | 软件安装/更新/卸载不会自动回滚 | 重新通过卡片安装旧版本或从官方渠道获取；卸载前请确认已保存工作 |
 
 ## 10. 系统清理与内置 Python

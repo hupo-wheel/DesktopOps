@@ -298,7 +298,9 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             }
             catch (Exception exception) when (exception is SoftwareDownloadException or HttpRequestException or IOException)
             {
-                lastError ??= exception.Message;
+                lastError = lastError is null
+                    ? exception.Message
+                    : $"{lastError}；HTML 回退失败：{exception.Message}";
             }
 
             throw new SoftwareDownloadException($"GitHub Release 查询失败（{repo}）：{lastError ?? "未知错误"}");

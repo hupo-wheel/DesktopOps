@@ -119,7 +119,7 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 5. **进 PE 安装**：通过定制的 [FirPE](https://github.com/FirPE-Team) 引导，重启进入 PE 后按计划装系统；确认串对不上就不干活，避免手滑。
 6. **装完再优化**：安全基线、隐私遥测、开始菜单布局、电源、Windows Update 策略、软件/驱动/OEM 信息等一大堆配置项，全部由 `manifests/` 下的清单驱动，可以反复执行，每项都有回滚说明。
 7. **PE 定制**：用漂泊者自己合法获取的 FirPE 镜像做钩子注入，生成能让 DesktopOps 自动运行的 PE WIM。
-8. **重装后执行与优化目录工具**：软件安装（本机检测、版本对比、单个更新/一键更新、卸载）、系统清理（Dism++ / 小鱼儿yr / DesktopOps 自研 Python 清理项）、小工具（家目录迁移、主题解锁、MacType、OldNewExplorer、字体修改、成品主题），以及优化目录工具的导入/校验/审计。
+8. **重装后执行与优化目录工具**：软件安装（本机检测、版本对比、单个更新/一键更新、卸载）、系统清理（Dism++ / 常用垃圾清理 / DesktopOps 自研 Python 清理项）、小工具（家目录迁移、主题解锁、MacType、OldNewExplorer、字体修改、成品主题），以及优化目录工具的导入/校验/审计。
 
 （有些词看不懂没关系，接着往下看；想了解细节，文末有整套文档的入口。）
 
@@ -245,8 +245,12 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 - **系统清理/去臃肿**：`remote debloat`，三个阶段 `debloat-appx-NN → debloat-optimize → debloat-defender`。注意：真实执行会把 Microsoft Defender 通过策略停用（不删文件），重启后生效。
 - **驱动迁移**：`drivers probe / backup / prepare / wu-search / check-update / fetch`，导出旧机驱动、排除虚拟设备与远程控制虚拟显示，屏蔽 AMD 显卡驱动的自动更新；`check-update` 只读比对官方更新源，`fetch` 按清单决策下载新版或回退备份、写入决策报告并把音频伴侣组件延后首登。厂商更新源由 `manifests/drivers/vendor-sources.yaml` 驱动（当前启用 Microsoft Update Catalog，无 SHA-256 的驱动包不下载），`fetch` 默认 dry-run，真实下载需显式 `--allow-vendor-download --allow-mutations`。
 - **优化目录工具**：`optimize import-dismpp`（把 Dism++ 导出的优化数据转成 yaml 清单）、`optimize check`（校验清单）、`optimize audit`（按 Win7/8/8.1/10/11 审计重名与冲突）。
-- **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。部署前还可以在向导的「重装后软件」里勾选清单：部署完成后 DesktopOps 会复制到新系统，首次登录桌面时自动打开并跳到「软件安装」页，**仍需手动确认一次**后才批量下载安装（已安装的跳过、失败继续后续项、不自动重启）。页面会并行检测本机已安装版本与最新版本：本机条目读取注册表 Uninstall 与 Appx/MSIX，显式 `detect` 规则可识别非 winget 安装的运行库与系统组件；最新版本来自 GitHub Release、winget 或直链，探测对 GitHub 直连与镜像并发竞速并缓存 20 分钟。卡片显示“已安装/可更新至 x.y.z”，支持单个更新、确认后逐个下载安装的**一键更新**（不会自动重启）以及调用 Windows 程序和功能或 Appx 通道的**卸载**（卸载前二次确认）。
-- **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`，包含 Dism++ 空间回收、小鱼儿yr 清理项与 DesktopOps 自研 Python 清理项（WPS 旧版残留、桌面失效快捷方式、截图目录 PrtScn/Win+Shift+S、内核诊断残留、Prefetch 预读缓存、驱动仓库旧驱动包、被取代的 Appx/MSIX 旧包、清除此电脑第三方快捷方式等）。进入页面即后台只读扫描并显示预计空间；默认勾选低/中风险项，高风险项不默认勾选且必须二次确认；执行前始终二次确认，删除不可恢复。自研清理项由随包内置 Python 脚本 `manifests/cleanup/scripts/cleanup_ops.py` 执行，脚本内通过受控子进程调用 `pnputil`/PowerShell 并捕获退出码与输出；路径或清单校验失败时 fail-closed。
+- **软件安装**：界面「软件安装」按 P0–P6 阶段列出 `manifests/software/catalog.yaml` 里的软件，先自动下载、再由漂泊者点卡片上的“安装”逐个执行。部署前还可以在向导的「重装后软件」里勾选清单：部署完成后 DesktopOps 会复制到新系统，首次登录桌面时自动打开并跳到「软件安装」页，**仍需手动确认一次**后才批量下载安装（已安装的跳过、失败继续后续项、不自动重启）。工具箱里除了 GitHub Release、winget 和直链这几条老线路，还接入了新的站台：
+  - **通道与落点**：支持 `exe/msi/msix/zip` 安装包、`winget`、直链、`command`（走 `pip install`）、`scoop` 引导安装、`uvTool`（uv 工具）以及 `userBinZip`（便携 zip 解压的通用通道，当前清单还没有声明该类型的条目）。Scoop 这座总站建在 `%USERPROFILE%\scoop`，PATH 写进 `HKCU`；uv 工具的小站台（shim）停在 `%USERPROFILE%\.local\bin`，同样写进 `HKCU` 用户 PATH。记进的是当前用户的 PATH 小本本，不是全机共享的系统 PATH，新开终端就能直接敲命令。
+  - **源选路像坐火车**：Scoop 本体源、Scoop main bucket、pip 索引这三条铁路线，程序会在安装或装后配源前先试跑测速（看首包延迟和吞吐）。国内镜像能正常通车时 **CN 优先**，优先挂国内支线；**仅全部镜像失败才回退官方源**这条兜底主线。装后程序会幂等写好 `scoop config`、bucket 源和 pip 源，重复跑也不会把时刻表越叠越长。注意这里铺的是源仓库/索引的轨道，bucket 里的具体软件安装包（货）仍从原厂仓库（GitHub / 官网 CDN）发货。还有一条高优先级调度令：若系统已设环境变量 `PIP_INDEX_URL`，pip 会优先听它的，盖过刚写入的 `global.index-url`；程序检测到后会在结果消息里提醒。
+  - **检测、更新与卸载**：页面会并行检测本机安装状态与最新版本：本机条目读取注册表 Uninstall 与 Appx/MSIX，显式 `detect` 规则可识别非 winget 安装的运行库与系统组件；最新版本来自 GitHub Release、winget 或直链，探测对 GitHub 直连与镜像并发竞速并缓存 20 分钟。像 Scoop、`ww` 这类靠 `detect.filePaths` 认到文件在就算已安装的工具，因为读不到版本号，卡片显示**“已安装但版本未知”**，**不提供一键更新**，不是检测失灵。能拿到版本号的卡片支持单个更新、确认后逐个下载安装的**一键更新**（不会自动重启）。**卸载**同样先弹二次确认：常规条目走 Windows 程序和功能或 Appx 通道；`uv` 与 `ww-climanager` 这类声明了卸载规则的条目，弹窗会直接亮出要执行的 `python -m pip uninstall -y uv` 或 `uv tool uninstall ww-manager`，执行后再复核包有没有清走（若检测到注册表里的其它渠道安装记录，则优先走系统卸载）。**Scoop 本体不开放卡片自动卸载**——手动执行 `scoop uninstall scoop` 会连带卸掉所有 Scoop 安装的应用；只想卸某个 Scoop 包用 `scoop uninstall <包名>` 即可。清单加载时还会像检票口一样核对安装命令与 `uninstall.packageName` 是否一致（比如装的是 `ww-manager`，卸载就不能写成 `ww`），对不上直接拒绝加载；只靠 `detect.filePaths` 认出又没有自动卸载规则的条目（典型就是 Scoop 本体），卡片不显示卸载按钮，即使从服务层直接调用也只回一句“仅支持手动卸载，请按卡片说明执行”，不会含糊地说“未检测到”。
+  - **pwsh 补全只调 pwsh 7 的广播**：装完相关条目后，程序只会往 **pwsh 7 当前用户**的 `Profile.ps1` 写一个带起止标记的受管区块（区块外的用户内容不动），并在旁边的 `completions\` 目录生成 `uv`、`pip`、`ww` 的补全脚本供启动时加载。**Windows PowerShell 5.1 一概不碰**；遇到执行策略为 `Restricted`，程序只在提示里请你自己执行 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`，**绝不替你改策略**——提示单贴在屏幕上，按确认键得靠漂泊者自己。
+- **垃圾清理（系统清理）**：界面「系统清理」与 `cleanup scan / run`，清单在 `manifests/cleanup/`，包含 Dism++ 空间回收、常用垃圾清理与 DesktopOps 自研 Python 清理项（WPS 旧版残留、桌面失效快捷方式、截图目录 PrtScn/Win+Shift+S、内核诊断残留、Prefetch 预读缓存、驱动仓库旧驱动包、被取代的 Appx/MSIX 旧包、清除此电脑第三方快捷方式等）。进入页面即后台只读扫描并显示预计空间；默认勾选低/中风险项，高风险项不默认勾选且必须二次确认；执行前始终二次确认，删除不可恢复。自研清理项由随包内置 Python 脚本 `manifests/cleanup/scripts/cleanup_ops.py` 执行，脚本内通过受控子进程调用 `pnputil`/PowerShell 并捕获退出码与输出；路径或清单校验失败时 fail-closed。
 - **小工具（重装后执行）**：界面「小工具」与 `tools list / run`，清单在 `manifests/tools/catalog.yaml`，全部条目驱动自清单、支持只读预演（界面「预演」/ CLI 默认 dry-run）、需二次确认的工具会弹窗确认。当前包含：
   - **内置 Python 运行时**：主程序随包分发官方 embeddable Python 3.15.3（`assets/python/python_embed_3153.zip`，约 13.7 MB），首次使用时解压到 `C:\ProgramData\DesktopOps\python\3.15.3`，之后仅经 `IProcessRunner` 调用 `python.exe`（子进程隔离、有退出码/超时/日志）。它同时服务系统清理的 `pythonScript` 操作（`manifests/cleanup/scripts/cleanup_ops.py`）与小工具的 `kind: python` 条目（`manifests/tools/scripts/`）；当前小工具清单尚未声明 Python 条目，接口为后续扩展保留。未找到内置运行时或压缩包时相关清理/工具项明确失败（fail-closed），不会悄悄跳过。
   - **转移当前用户家目录**：将家目录迁移到其他磁盘，支持三种方式——①在线迁移常用文件夹（桌面/文档/下载/图片/音乐/视频）到目标目录并更新 `User Shell Folders`；②离线完整迁移用户配置文件并更新 `ProfileList\ProfileImagePath`（需在 WinPE 或其他管理员账户下执行，不能在线迁移当前正在使用的配置文件）；③恢复上次迁移的注册表路径。复制经 robocopy、注册表写入经 reg.exe，先备份并校验再改路径，原文件默认保留，目标目录与当前家目录/系统目录重叠会被拒绝。
@@ -431,8 +435,8 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 |---|---|---|
 | FirPE | 第二、六、十章：PE 引导与 hook 环境 | [FirPE-Team](https://github.com/FirPE-Team) · <https://firpe.cn/>；本工具与其无官方关联，不分发其组件 |
 | Dism++ | 第二、七章：优化目录导入与空间回收清理项 | [Chuyu-Team/Dism-Multi-language](https://github.com/Chuyu-Team/Dism-Multi-language) |
-| Windows11轻松设置 | 第七章：系统优化清单中的设置项移植（`manifests/optimize/win11-easy-catalog.yaml`，参考 V1.14） | 作者快乐无极（远景论坛 `coolcool2013`）；闭源免费工具，未查到公开源码仓库或开源许可证，授权以原作者发布为准；本项目仅移植设置项，不内置或分发原程序 |
-| 小鱼儿yr系统封装优化设置辅助工具 | 第七章：系统清理清单来源 | 第三方系统优化工具，具体授权以原作者发布为准 |
+| Windows11轻松设置 | 第七章：系统设置优化清单的设置方向参考（`manifests/optimize/win11-easy-catalog.yaml`，参考 V1.14） | 作者快乐无极（远景论坛 `coolcool2013`）；闭源免费工具，未查到公开源码仓库或开源许可证，授权不明，以原作者发布为准；本项目未获授权，不内置、不分发原程序；条目由本项目独立整理 |
+| 小鱼儿yr系统封装优化设置辅助工具 | 第七章：系统体验优化、常用垃圾清理与 OEM 品牌信息的设置方向参考 | 第三方系统优化工具，闭源免费、授权不明，授权以原作者发布为准；本项目未获授权，不内置、不分发原程序；条目由本项目独立整理 |
 | No!! MeiryoUI | 第七章及“小工具二创说明”：字体修改模块的二创来源 | [Tatsu-syo/noMeiryoUI](https://github.com/Tatsu-syo/noMeiryoUI)；MIT，参考版本 TAG-3.5.2.1 |
 | MacType | 第七章：字体渲染工具，按清单下载官方发布包 | [snowie2000/mactype](https://github.com/snowie2000/mactype)；GPL-3.0，不随本项目分发 |
 | UltraUXThemePatcher | 第七章：主题解锁工具，从作者官网下载固定版本 4.6.1 | 不随本项目分发，授权与风险以作者官网为准 |

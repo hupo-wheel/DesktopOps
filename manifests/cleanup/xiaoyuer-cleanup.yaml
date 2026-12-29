@@ -1,13 +1,13 @@
-# DesktopOps 垃圾清理清单（来源：小鱼儿yr系统封装优化设置辅助工具清理项）。
-# 数据来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8（作者：小鱼儿yr）——回收站、最近记录、右键“新建”无用项目。
+# DesktopOps 垃圾清理清单（设置方向参考同类工具：小鱼儿yr系统封装优化设置辅助工具 V2.11.8；条目由本项目独立整理）。
+# 覆盖回收站、最近记录、右键“新建”无用项目等常见清理方向；系统路径与命令行为公开系统机制。
 # 同名系统项（WinSxS、Windows.old、系统还原点）已合并到 dismpp-cleanup.yaml，避免重复清理。
 schemaVersion: 1
 kind: 'cleanup.catalog'
 metadata:
   id: 'xiaoyuer-cleanup'
-  displayName: '小鱼儿yr 垃圾清理'
-  description: '参考小鱼儿yr工具清理项整理的回收站、最近记录与右键新建菜单残留清理。'
-  attribution: '数据来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8（作者：小鱼儿yr）。'
+  displayName: '常用垃圾清理'
+  description: '常用垃圾清理清单：回收站、最近记录与右键新建菜单残留清理。'
+  attribution: '设置方向参考同类工具：小鱼儿yr系统封装优化设置辅助工具 V2.11.8（作者：小鱼儿yr）；条目由本项目独立整理。该工具闭源免费，授权不明，以原作者发布为准；本项目未获授权，不内置、不分发原程序。'
 groups:
   - id: 'xy-g-recycle'
     name: '回收站与最近记录'

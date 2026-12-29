@@ -49,6 +49,9 @@ public sealed class ImmunityCatalogMetadata
 
     /// <summary>说明。</summary>
     public string? Description { get; set; }
+
+    /// <summary>参考来源与授权说明。</summary>
+    public string? Attribution { get; set; }
 }
 
 /// <summary>单个免疫条目（一款软件的一组占位路径）。</summary>
@@ -122,6 +125,7 @@ public static partial class ImmunityCatalogLoader
         Require(IsId(catalog.Metadata!.Id), fileLabel, "metadata.id 非法。");
         Require(!string.IsNullOrWhiteSpace(catalog.Metadata.DisplayName), fileLabel, "metadata.displayName 不能为空。");
         Require(!string.IsNullOrWhiteSpace(catalog.Metadata.Description), fileLabel, "metadata.description 不能为空。");
+        Require(!string.IsNullOrWhiteSpace(catalog.Metadata.Attribution), fileLabel, "metadata.attribution 不能为空。");
         Require(catalog.Entries.Count > 0, fileLabel, "entries 不能为空。");
 
         var ids = new HashSet<string>(StringComparer.Ordinal);

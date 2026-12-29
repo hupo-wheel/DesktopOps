@@ -41,6 +41,9 @@ public sealed class OemBrandMetadata
 
     /// <summary>说明。</summary>
     public string? Description { get; set; }
+
+    /// <summary>参考来源与授权说明。</summary>
+    public string? Attribution { get; set; }
 }
 
 /// <summary>单个品牌：SMBIOS 关键字匹配 + OEMInformation 写入值。</summary>

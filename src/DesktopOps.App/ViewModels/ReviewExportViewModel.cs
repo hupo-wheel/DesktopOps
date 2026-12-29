@@ -801,7 +801,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
         }
 
         var manifestPath = Path.Combine(
-            AppContext.BaseDirectory, "manifests", "immunity", "xiaoyuer-immunity.yaml");
+            AppContext.BaseDirectory, "manifests", "immunity", "rogue-immunity.yaml");
         if (!File.Exists(manifestPath))
         {
             return [];

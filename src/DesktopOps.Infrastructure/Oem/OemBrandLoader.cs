@@ -63,6 +63,7 @@ public static partial class OemBrandLoader
         Require(IsId(manifest.Metadata!.Id), fileLabel, "metadata.id 非法。");
         Require(!string.IsNullOrWhiteSpace(manifest.Metadata.DisplayName), fileLabel, "metadata.displayName 不能为空。");
         Require(!string.IsNullOrWhiteSpace(manifest.Metadata.Description), fileLabel, "metadata.description 不能为空。");
+        Require(!string.IsNullOrWhiteSpace(manifest.Metadata.Attribution), fileLabel, "metadata.attribution 不能为空。");
         Require(manifest.Brands.Count > 0, fileLabel, "brands 不能为空。");
 
         var ids = new HashSet<string>(StringComparer.Ordinal);

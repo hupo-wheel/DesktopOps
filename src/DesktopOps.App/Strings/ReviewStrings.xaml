@@ -50,8 +50,8 @@
     <x:String x:Key="Review.OptimizeCatalogInvalid">系统优化清单无效：{Message}</x:String>
     <x:String x:Key="Review.OemPlan">OEM 品牌信息：{Count} 条首次登录命令（识别主板厂商 → 写入 OEMInformation，可含自备位图）</x:String>
     <x:String x:Key="Review.OemInvalid">OEM 品牌清单无效：{Message}</x:String>
-    <x:String x:Key="Review.ImmunityPlan">流氓软件免疫：{Count} 条首次登录命令（在常用安装路径创建只读隐藏占位，不删除任何现有文件）</x:String>
-    <x:String x:Key="Review.ImmunityInvalid">流氓软件免疫清单无效：{Message}</x:String>
+    <x:String x:Key="Review.ImmunityPlan">流氓软件静默安装免疫：{Count} 条首次登录命令（在常用安装路径创建只读隐藏占位，不删除任何现有文件）</x:String>
+    <x:String x:Key="Review.ImmunityInvalid">流氓软件静默安装免疫清单无效：{Message}</x:String>
     <x:String x:Key="Review.UnattendCard">配置摘要</x:String>
     <x:String x:Key="Review.DeployPlanCard">部署计划（本机安装流程）</x:String>
     <x:String x:Key="Review.OptimizeCard">优化脚本（首次登录执行）</x:String>

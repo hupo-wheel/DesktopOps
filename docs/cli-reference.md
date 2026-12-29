@@ -210,7 +210,7 @@ cleanup run  --categories <id,id> [--apply --confirm <id,id>] [--catalog <dir>]
 | `scan` | 只读扫描 `manifests/cleanup/` 清单中的可清理项与预计空间（不删除任何文件）；输出包含默认勾选与是否需确认 |
 | `run` | 默认 dry-run 只报告预计释放量；加 `--apply` 才真实执行，需二次确认的项（`requiresConfirmation: true`）必须同时列入 `--confirm` |
 
-清单来源：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（回收站与最近记录、右键新建残留、清除此电脑第三方快捷方式）与 `desktopops-cleanup.yaml`（WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、驱动仓库旧驱动包、被取代的 Appx 旧包）。低/中风险项默认勾选，高风险项不默认勾选且必须确认；`pythonScript` 项由内置 Python 运行时执行 `<catalog>/scripts/cleanup_ops.py`，运行时或压缩包缺失时 fail-closed。
+清单来源：`dismpp-cleanup.yaml`（临时文件/缓存/日志/更新组件/系统还原点）、`xiaoyuer-cleanup.yaml`（常用垃圾清理：回收站与最近记录、右键新建残留、清除此电脑第三方快捷方式）与 `desktopops-cleanup.yaml`（WPS 旧版残留、桌面失效快捷方式、截图目录、内核诊断残留、Prefetch、驱动仓库旧驱动包、被取代的 Appx 旧包）。低/中风险项默认勾选，高风险项不默认勾选且必须确认；`pythonScript` 项由内置 Python 运行时执行 `<catalog>/scripts/cleanup_ops.py`，运行时或压缩包缺失时 fail-closed。
 
 示例：`cleanup scan`；`cleanup run --categories dp-temp-user,xy-recent-items`；`cleanup run --categories dp-temp-user,xy-recycle-bin --apply --confirm xy-recycle-bin`；`cleanup run --categories do-prefetch-cache --apply --confirm do-prefetch-cache`。清单字段见 [manifests-schema.md](manifests-schema.md) 5.4。
 

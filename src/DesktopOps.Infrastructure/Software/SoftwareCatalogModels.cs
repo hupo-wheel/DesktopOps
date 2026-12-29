@@ -713,8 +713,8 @@ public static class SoftwareCatalogManifestLoader
             "Scoop 本体条目不支持包管理器自动卸载（避免连带删除全部 Scoop 应用），请只写手动卸载说明：" + item.Id);
 
         var kind = uninstall.Kind!.ToLowerInvariant();
-        var commandArgs = item.Download?.Args.Count > 0
-            ? item.Download.Args
+        var commandArgs = item.Download?.Args is { Count: > 0 } downloadArgs
+            ? downloadArgs
             : (item.Install?.Arguments ?? []);
         if (kind == "pip")
         {

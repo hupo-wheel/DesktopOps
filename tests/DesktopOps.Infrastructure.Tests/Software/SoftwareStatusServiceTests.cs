@@ -323,7 +323,9 @@ public sealed class SoftwareStatusServiceTests
                 filePresent = false;
             }
 
-            return new ProcessResult(isVerify ? 1 : 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            return isVerify
+                ? new ProcessResult(1, string.Empty, "WARNING: Package(s) not found: uv", TimeSpan.FromSeconds(1))
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
         };
         var service = new SoftwareStatusService(
             SoftwareCatalogTests.FindCatalogPath(),
@@ -415,6 +417,50 @@ public sealed class SoftwareStatusServiceTests
 
         result.Uninstalled.Should().BeFalse();
         result.Message.Should().Contain("其它渠道");
+    }
+
+    [Fact]
+    public async Task Uninstall_Pip_Rule_Does_Not_Report_Completed_When_Verify_Command_Fails()
+    {
+        var runner = new FakeProcessRunner();
+        runner.OnRun = request => request.Arguments.Contains("uninstall")
+            ? new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1))
+            : new ProcessResult(1, string.Empty, "python: No module named pip", TimeSpan.FromSeconds(1));
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            pythonExecutable: "python-test.exe",
+            filePathMatcher: _ => false);
+
+        var result = await service.UninstallAsync("uv");
+
+        result.Succeeded.Should().BeTrue();
+        result.Uninstalled.Should().BeFalse("pip show 执行失败不等于包已移除");
+        result.Message.Should().Contain("复核命令执行失败");
+    }
+
+    [Fact]
+    public async Task Uninstall_UvTool_Rule_Does_Not_Report_Completed_When_Verify_Command_Fails()
+    {
+        var runner = new FakeProcessRunner();
+        runner.OnRun = request => request.Arguments.Contains("uninstall")
+            ? new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1))
+            : new ProcessResult(1, string.Empty, "uv: failed to read tool directory", TimeSpan.FromSeconds(1));
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            uvExecutable: "uv-test.exe",
+            filePathMatcher: _ => false);
+
+        var result = await service.UninstallAsync("ww-climanager");
+
+        result.Succeeded.Should().BeTrue();
+        result.Uninstalled.Should().BeFalse("uv tool list 执行失败不等于工具已移除");
+        result.Message.Should().Contain("刷新状态");
     }
 
     [Fact]

@@ -5,13 +5,13 @@
 # minVersion 为含下界、maxExclusive 为不含上界；依据必须写明原因，便于后续复核。
 schemaVersion: 1
 kind: 'optimize.applicability'
-# 清单级规则：小鱼儿yr辅助工具在 Windows 11 24H2（10.0.26100）及以上“一键优化”失效并会卡死，
-# 仅隐藏 xiaoyuer-catalog.yaml 中的系统优化条目；OEM 品牌信息注入与流氓软件免疫走独立清单，不受影响。
+# 清单级规则：系统体验优化清单在 Windows 11 24H2（10.0.26100）及以上存在兼容性问题，
+# 仅隐藏 xiaoyuer-catalog.yaml 中的系统优化条目；OEM 品牌信息注入与流氓软件静默安装免疫走独立清单，不受影响。
 # Win10 与 Win11 23H2 及更早仍按条目规则显示。
 catalogEntries:
   - catalog: 'xiaoyuer-optimize'
     maxExclusive: '10.0.26100'
-    reason: '小鱼儿yr V2.11.8 在 Windows 11 24H2 起“一键优化”不可用且会卡死，24H2 及以上整份清单禁用。'
+    reason: '系统体验优化清单在 Windows 11 24H2 起“一键优化”不可用且可能卡死，24H2 及以上整份清单禁用。'
 entries:
   # ── IE 旧设置（Windows 11 已移除经典 IE；仅 Win10 及更早保留相关键）
   - id: 'g11-i01'

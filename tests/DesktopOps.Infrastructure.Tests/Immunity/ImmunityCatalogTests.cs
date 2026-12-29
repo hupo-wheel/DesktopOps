@@ -8,7 +8,7 @@ public sealed class ImmunityCatalogTests
     private const string Fixture = """
         schemaVersion: 1
         kind: 'immunity.catalog'
-        metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试' }
+        metadata: { id: 'imm-test', displayName: '免疫测试', description: '单元测试', attribution: '单元测试归属说明' }
         entries:
           - id: 'imm-01'
             name: '测试软件A'

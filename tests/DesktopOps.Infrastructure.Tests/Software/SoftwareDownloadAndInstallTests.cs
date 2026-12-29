@@ -424,6 +424,192 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task Downloader_Rejects_GitHub_Asset_Without_Digest_When_Manifest_Sha256_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var releaseJson = """
+            [
+              {
+                "tag_name": "v1.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Tool-1.0.0.exe", "browser_download_url": "https://github.com/acme/tool/releases/download/v1.0.0/Tool-1.0.0.exe" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+            request.RequestUri!.Host == "api.github.com"
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                }
+                : throw new InvalidOperationException("不应在无法校验时下载"));
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "tool-no-digest",
+            Name = "Tool",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/tool",
+                AssetRegex = "Tool-1\\.0\\.0\\.exe$"
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>().WithMessage("*未获得可校验的 SHA256*");
+        Directory.Exists(Path.Combine(workspace.Root, "tool-no-digest")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Downloader_Rejects_Html_Fallback_When_Manifest_Sha256_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var handler = new StubHttpHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            if (uri.StartsWith("https://api.github.com/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            if (uri.EndsWith("/releases/latest", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://github.com/acme/app/releases/tag/v1.2.3")
+                };
+            }
+
+            if (uri.Contains("/releases/expanded_assets/", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "<a href=\"/acme/app/releases/download/v1.2.3/App-1.2.3-win-x64.exe\">App</a>")
+                };
+            }
+
+            throw new InvalidOperationException("不应在无法校验时回退下载：" + uri);
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app-html-no-sha",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "App-.*win.*\\.exe$"
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>()
+            .WithMessage("*拒绝在无法校验时回退 HTML 下载*");
+    }
+
+    [Fact]
+    public async Task Downloader_Accepts_When_Manifest_Sha256_Matches_GitHub_Digest_Case_Insensitively()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("matching-bytes");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload));
+        var releaseJson = $$"""
+            [
+              {
+                "tag_name": "v1.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Tool-1.0.0.exe", "browser_download_url": "https://github.com/acme/tool/releases/download/v1.0.0/Tool-1.0.0.exe", "digest": "sha256:{{digest}}" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be(
+                "https://github.com/acme/tool/releases/download/v1.0.0/Tool-1.0.0.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "tool-matching-sha",
+            Name = "Tool",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/tool",
+                AssetRegex = "Tool-1\\.0\\.0\\.exe$",
+                Sha256 = digest.ToUpperInvariant()
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+    }
+
+    [Fact]
+    public async Task Downloader_Replaces_Corrupted_Cached_File_Instead_Of_Reusing()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("fresh-bytes");
+        var cacheDirectory = Path.Combine(workspace.Root, "demo-cache");
+        Directory.CreateDirectory(cacheDirectory);
+        await File.WriteAllTextAsync(Path.Combine(cacheDirectory, "setup.exe"), "corrupted-cache");
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-cache",
+            Name = "Demo",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://example.test/setup.exe",
+                FileName = "setup.exe",
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        outcome.FromCache.Should().BeFalse("缓存文件哈希不匹配时应重新下载");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+    }
+
+    [Fact]
     public async Task Downloader_Fails_Over_When_Template_Candidate_Fails_Digest()
     {
         using var workspace = new TestWorkspace();

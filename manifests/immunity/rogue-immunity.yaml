@@ -1,13 +1,15 @@
-# DesktopOps 流氓软件免疫清单（来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8 Config\MY.ini）
+# DesktopOps 流氓软件静默安装免疫清单（本项目自有流氓软件目录黑名单；依据公开常见捆绑推广软件范围独立整理）
 # 机制：在下列“流氓软件计划占用的目录路径”创建只读隐藏占位项，使安装器无法创建同名目录，
 #       从而阻止静默安装/推广内容落地；不影响用户主动安装（可选择其他默认安装路径）。
 # 路径中的 %变量% 在目标系统首次登录时展开（%LOCALAPPDATA%Low 展开为 ...\AppData\LocalLow）。
+# 说明：软件名与常见默认安装目录属于公开事实；360 系条目依据公开资料整理，版本更新频繁，路径以实际版本为准。
 schemaVersion: 1
 kind: 'immunity.catalog'
 metadata:
-  id: 'xiaoyuer-immunity'
-  displayName: '流氓软件免疫'
-  description: '按小鱼儿yr工具自带方案（73 项）在流氓软件常用安装路径创建只读占位，阻断静默推广安装'
+  id: 'rogue-immunity'
+  displayName: '流氓软件静默安装免疫'
+  description: '在常见捆绑推广/静默安装软件的默认目录创建只读隐藏占位项，阻断静默安装；不删除任何现有文件，可由用户自行解除。'
+  attribution: '设置方向参考同类工具：小鱼儿yr系统封装优化设置辅助工具 V2.11.8（作者：小鱼儿yr）；条目由本项目独立整理。该工具闭源免费，授权不明，以原作者发布为准；本项目未获授权，不内置、不分发原程序。'
 entries:
   - id: 'imm-01'
     name: '2345安全卫士'
@@ -228,3 +230,36 @@ entries:
   - id: 'imm-73'
     name: '365速看图'
     paths: ['%APPDATA%\365Data']
+
+  # ── 360 全家桶及衍生品（软件名与常见默认安装目录属于公开事实；依据公开资料独立整理）──
+  - id: 'rogue-360-safeguard'
+    name: '360安全卫士'
+    paths: ['%APPDATA%\360Safe', '%LOCALAPPDATA%\360Safe', '%ProgramFiles%\360\360Safe', '%ProgramFiles(x86)%\360\360Safe', '%ProgramData%\360Safe']
+  - id: 'rogue-360-antivirus'
+    name: '360杀毒'
+    paths: ['%ProgramFiles%\360\360AntiVirus', '%ProgramFiles(x86)%\360\360AntiVirus']
+  - id: 'rogue-360-browser'
+    name: '360安全浏览器'
+    paths: ['%APPDATA%\360se6', '%LOCALAPPDATA%\360se6', '%ProgramFiles%\360\360se6', '%ProgramFiles(x86)%\360\360se6']
+  - id: 'rogue-360-chrome'
+    name: '360极速浏览器'
+    paths: ['%APPDATA%\360Chrome', '%LOCALAPPDATA%\360Chrome', '%ProgramFiles%\360\360Chrome', '%ProgramFiles(x86)%\360\360Chrome']
+  - id: 'rogue-360-softmgr'
+    name: '360软件管家'
+    paths: ['%LOCALAPPDATA%\360Download', '%LOCALAPPDATA%\360SoftMgr']
+  - id: 'rogue-360-zip'
+    name: '360压缩'
+    paths: ['%ProgramFiles%\360\360zip', '%ProgramFiles(x86)%\360\360zip', '%APPDATA%\360zip', '%LOCALAPPDATA%\360zip']
+  - id: 'rogue-360-drvmgr'
+    name: '360驱动大师'
+    paths: ['%ProgramFiles%\360\360DrvMgr', '%ProgramFiles(x86)%\360\360DrvMgr', '%LOCALAPPDATA%\360DrvMgr']
+  - id: 'rogue-360-wallpaper'
+    name: '360壁纸'
+    paths: ['%APPDATA%\360Wallpaper', '%LOCALAPPDATA%\360Wallpaper']
+  - id: 'rogue-360-suda'
+    name: '苏打办公 / 360AI办公'
+    paths: ['%ProgramFiles%\SodaOffice', '%ProgramFiles(x86)%\SodaOffice', '%APPDATA%\SodaOffice', '%LOCALAPPDATA%\SodaOffice']
+  # 悟空安全：360 系衍生品，公开评价有分歧，路径待 VM 实测复核。
+  - id: 'rogue-360-wukong'
+    name: '悟空安全'
+    paths: ['%ProgramFiles%\WukongSafe', '%ProgramFiles(x86)%\WukongSafe', '%ProgramFiles%\360\WukongSafe']

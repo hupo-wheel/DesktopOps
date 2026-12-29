@@ -706,6 +706,88 @@ public sealed class SoftwareCatalogTests
         act.Should().Throw<SoftwareCatalogException>().WithMessage(expectedMessagePart);
     }
 
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("not-a-sha256")]
+    public void Loader_Rejects_Invalid_Download_Sha256(string sha)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", $$"""
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: test
+              requiresApproval: true
+            items:
+              - id: badsha
+                name: Bad Sha
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: direct
+                  url: 'https://example.com/setup.exe'
+                  fileName: setup.exe
+                  sha256: '{{sha}}'
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*download.sha256*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Scoop_Without_Download_Sha256()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: scoop",
+            "    name: Scoop",
+            "    publisher: ScoopInstaller",
+            "    version: latest",
+            "    category: 开发",
+            "    phase: 6",
+            "    isDeveloperTool: true",
+            "    download:",
+            "      type: direct",
+            "      url: 'https://raw.githubusercontent.com/ScoopInstaller/Install/e983215f03f87e63e341337fe106fb5fc9c35bd1/install.ps1'",
+            "      fileName: install.ps1",
+            "    install:",
+            "      kind: scoop",
+            "      sourceMirrorGroups: [scoop-source, scoop-main-bucket]",
+            "      successExitCodes: [0]"
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: scoop-source",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://github.com/ScoopInstaller/Scoop.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/scoop.git'",
+            "    - id: scoop-main-bucket",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://github.com/ScoopInstaller/Main.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/main.git'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*download.sha256*");
+    }
+
     [Fact]
     public void Loader_Forbids_Package_Uninstall_For_Scoop_Bootstrap()
     {

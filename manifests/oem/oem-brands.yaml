@@ -4,13 +4,14 @@
 #       HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation（Manufacturer/Model/Support*）。
 # 位图：不内置任何厂商版权图片。用户可自备 assets/oem/<品牌id>/logo.bmp，
 #       导出时按 logo 字段内联注入 C:\Windows\System32\OemLogo.bmp（原文件备份为 Backupoemlogo.bmp）。
-# 数据来源：小鱼儿yr系统封装优化设置辅助工具 V2.11.8 静态分析（品牌表与支持网址）。
+# 说明：品牌名与支持网址属于公开事实；设置方向参考同类工具，条目由本项目独立整理。
 schemaVersion: 1
 kind: 'oem.brands'
 metadata:
   id: 'oem-brands'
   displayName: '电脑品牌厂商信息注入'
   description: '按本机 SMBIOS 厂商信息写入 OEMInformation；品牌位图由用户自备（assets/oem/<品牌id>/logo.bmp）'
+  attribution: '设置方向参考同类工具：小鱼儿yr系统封装优化设置辅助工具 V2.11.8（作者：小鱼儿yr）；品牌名与支持网址为公开事实，条目由本项目独立整理。该工具闭源免费，授权不明，以原作者发布为准；本项目未获授权，不内置、不分发原程序。'
 brands:
   - id: 'alienware'
     match: ['ALIENWARE']

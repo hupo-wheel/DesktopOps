@@ -14,7 +14,7 @@ public sealed class OemBrandTests
     private const string Fixture = """
         schemaVersion: 1
         kind: 'oem.brands'
-        metadata: { id: 'oem-test', displayName: '测试品牌', description: '单元测试' }
+        metadata: { id: 'oem-test', displayName: '测试品牌', description: '单元测试', attribution: '单元测试归属说明' }
         brands:
           - id: 'lenovo'
             match: ['LENOVO']
@@ -86,7 +86,7 @@ public sealed class OemBrandTests
         var yaml = new StringBuilder();
         yaml.AppendLine("schemaVersion: 1");
         yaml.AppendLine("kind: 'oem.brands'");
-        yaml.AppendLine("metadata: { id: 'oem-test', displayName: '测试品牌', description: '单元测试' }");
+        yaml.AppendLine("metadata: { id: 'oem-test', displayName: '测试品牌', description: '单元测试', attribution: '单元测试归属说明' }");
         yaml.AppendLine("brands:");
         for (var i = 0; i < 300; i++)
         {

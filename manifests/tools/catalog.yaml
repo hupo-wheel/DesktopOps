@@ -40,7 +40,7 @@ tools:
 
   - id: 'theme-unlock'
     name: '主题解锁（UltraUXThemePatcher）'
-    description: '下载官方 UltraUXThemePatcher 4.6.1 并启动安装向导（请一直点击“下一步”，出现许可协议时选择“我同意此许可协议”）；安装结束后自动探测 uxtheme.dll 等主题文件是否已正确破解（patched）。不移植该软件，仅从官方渠道下载。'
+    description: '下载官方 UltraUXThemePatcher 4.6.1 并启动安装向导（请一直点击“下一步”，出现许可协议时选择“我同意此许可协议”）；安装结束后自动探测 uxtheme.dll 等主题文件是否已正确破解（patched）。本项目未获授权、不内置、不分发该软件，不移植该软件，仅从官方渠道下载并启动官方安装向导。'
     kind: 'download-install'
     group: '美化'
     riskLevel: 'high'
@@ -80,7 +80,7 @@ tools:
 
   - id: 'oldnewexplorer'
     name: 'OldNewExplorer（Explorer 美化）'
-    description: '不移植、不代下 OldNewExplorer（闭源免费软件）；点击直接跳转官方下载页，自行下载解压后用 OldNewExplorerCfg.exe 配置 Explorer 风格。安装后本工具会自动检测是否已安装。'
+    description: '不移植、不代下 OldNewExplorer（闭源免费软件）；本项目未获授权、不内置、不分发 OldNewExplorer，仅点击跳转官方下载页，自行下载解压后用 OldNewExplorerCfg.exe 配置 Explorer 风格。安装后本工具会自动检测是否已安装。'
     kind: 'link'
     group: '美化'
     riskLevel: 'low'
@@ -116,7 +116,7 @@ tools:
 
   - id: 'theme-download'
     name: '成品美化主题下载'
-    description: '直接跳转到致美化（zhutix.com）浏览并下载第三方成品主题；本程序不内置、不托管任何主题包。'
+    description: '直接跳转到致美化（zhutix.com）浏览并下载第三方成品主题；本项目未获授权、不内置、不分发任何主题包，仅提供官网跳转，不托管任何主题包。'
     kind: 'link'
     group: '美化'
     riskLevel: 'low'

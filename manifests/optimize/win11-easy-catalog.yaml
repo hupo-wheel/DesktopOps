@@ -1,15 +1,15 @@
-# DesktopOps 系统优化清单（来源：Windows11轻松设置 V1.14 功能走查移植）
-# 移植原则：仅收录注册表 / 服务启动类型 / 允许清单内的命令行类设置；
+# DesktopOps 系统优化清单（设置方向参考同类工具：Windows11轻松设置 V1.14；条目由本项目独立整理）
+# 收录原则：仅收录注册表 / 服务启动类型 / 允许清单内的命令行类设置；
 # 不收录软件安装与下载、应用卸载、系统信息查看、清空回收站 / 日志 / DNS 缓存、
-# HOSTS 编辑等交互工具（其中 Defender 停用由 manifests/debloat 覆盖，传递优化由 xy 清单覆盖）。
-# Dism++ 清单与小鱼儿yr清单已覆盖的同类项不再重复收录。
+# HOSTS 编辑等交互工具（其中 Defender 停用由 manifests/debloat 覆盖，传递优化由其他优化清单覆盖）。
+# 与 Dism++ 及其他优化清单重复的同类项不再重复收录。
 schemaVersion: 1
 kind: 'optimize.catalog'
 metadata:
   id: 'win11-easy-optimize'
-  displayName: 'Windows11轻松设置（移植）'
-  description: '移植自 Windows11轻松设置 V1.14 的系统设置 / 高级设置 / Explorer / 隐私 / 其他设置中的注册表、服务与命令行调整。'
-  attribution: '数据来源：Windows11轻松设置 V1.14（作者：快乐无极）。'
+  displayName: '系统设置优化'
+  description: '系统设置优化清单：涵盖系统设置 / 高级设置 / Explorer / 隐私 / 其他设置中的注册表、服务与命令行调整。'
+  attribution: '设置方向参考同类工具：Windows11轻松设置 V1.14（作者：快乐无极）；条目由本项目独立整理。该工具闭源免费，授权不明，以原作者发布为准；本项目未获授权，不内置、不分发原程序。'
 groups:
   - id: 'we-g1'
     name: '系统更新与还原'

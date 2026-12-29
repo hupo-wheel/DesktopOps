@@ -44,6 +44,8 @@
 - 下载：astral-sh/uv 最新 release 的 `uv-x86_64-pc-windows-msvc.zip` 经多源选路（gh-proxy 等）下载；解压 3 个文件到 `C:\Users\Administrator\.local\bin` 并写入用户 PATH。
 - 验证：`uv 0.14.0 (5fa93ac02 2026-12-17 x86_64-pc-windows-msvc)`；`detect.filePaths`（`%USERPROFILE%\.local\bin\uv.exe`）装前 false → 装后 true。
 
+> 注：本小节记录的是基线提交 `4939f8b` 快照下的安装通道（`githubRelease + userBinZip`），历史实测结果保持原样。后续提交已将 `uv` 条目改为 `install.kind: pip`（`python -m pip install --upgrade uv`），`detect.filePaths` 主路径指向 `%ProgramFiles%\Python315\Scripts\uv.exe`，并保留旧 `%USERPROFILE%\.local\bin` 与 `%LOCALAPPDATA%\Microsoft\WinGet\Links` 兼容路径；后续变更与验收见下方第二轮、第三轮回归记录。
+
 ### 2.4 ww-climanager（uvTool）与终端回显
 
 - `InstallPackageAsync("ww-climanager")` 成功，消息：“安装完成。 已通过 uv tool list 验证：ww-manager。”
@@ -125,3 +127,34 @@
 - `uv.ps1` 体积约 734KB（uv 官方生成的全量补全脚本），仅影响 profile 目录占用。
 - `ww` 补全在无交互 shell 的生成上下文需回退 Click 兼容环境变量；真实用户在 pwsh 中交互执行 `ww --show-completion` 可自行生成。
 - 证据：`artifacts/software-vm-test/evidence/{win10-22h2,win11-26h2}/`（`probe-result.json`、`probe.log`、`post-state.json`、`app.png`、`provision.log`、`run-probe.log`、`collect.log`、`launch-app.log`）；两台 VM 测试后均已回滚 `*-verified` 快照并保持关机。
+
+---
+
+# 第三轮回归：真实包管理器卸载验收（2026-12-29）
+
+- 目标：补齐“包管理器卸载只有假进程单测、没有真机验收”的验证缺口（R3），同时确认 R1 包名交叉校验与 R2 手动卸载提示。
+- 验证主机：Win10 22H2（19045，VMware Workstation，WinRM `172.16.20.10`，DPAPI 凭据 `vmverify`=Administrator），从 `win10-22h2-verified` 快照启动；测试后用 `vmrun` 回滚该快照并关机（`Total running VMs: 0`）。
+- 验收探针：`artifacts/software-vm-test/uninstall-probe/`（引用当前源码；先经真实 `SoftwareInstallService.InstallPackageAsync` 安装 `python → scoop → uv → ww-climanager`，再调用当前 `SoftwareStatusService.UninstallAsync` 真实卸载并回读）。
+- 证据：`artifacts/software-vm-test/evidence-uninstall/result.json`、`probe.log`。
+
+## 真实执行结果
+
+| 步骤 | 结果 | 回读证据 |
+| --- | --- | --- |
+| 真实安装前置 | 全部成功：python 52.1s / scoop 24.3s / uv 53.7s / ww-climanager 9.2s | 清单加载成功；`uv 0.14.0`；`uv tool list` 显示 `ww-manager v2.5.7` 与 `- ww`；`%USERPROFILE%\.local\bin\ww.exe` 存在；Scoop shim 存在 |
+| `UninstallAsync("ww-climanager")` | `succeeded=true, uninstalled=true`，消息：已通过 `uv tool uninstall ww-manager` 卸载并确认包已移除 | `uv tool list` 退出码 0、stdout 为空、stderr `No tools installed`；`ww.exe` 消失，`filePaths` 检测 false，`where ww` 退出码 1；`.local\bin` 目录与 HKCU PATH 中的目录项仍保留为空壳（文档已注明可按需清理） |
+| `UninstallAsync("scoop")` | `succeeded=false, uninstalled=false`，返回“检测到安装文件，但该条目未提供包管理器自动卸载规则，仅支持手动卸载…”；`SupportsCardUninstall=false` | Scoop shim 仍在，未触发任何 Scoop 卸载；符合“卡片不显示卸载按钮 + 服务层明确提示”的预期 |
+| `UninstallAsync("uv")` | `succeeded=true, uninstalled=true`，消息：已通过 `python -m pip uninstall -y uv` 卸载并确认包已移除 | `python -m pip show uv` 退出码 1、stderr `WARNING: Package(s) not found: uv`；`Scripts\uv.exe` 消失，全部 `filePaths` 检测 false，`where uv` 退出码 1；刷新注册表 PATH 的全新 cmd 中 `uv` 已“不是内部或外部命令” |
+
+## 单测与构建
+
+- R1 新增清单加载负例：pip 卸载包名与安装命令不一致、uvTool 卸载包名与 `uv tool install` 不一致、uvTool 的 `download.command` 非 `uv`，均 fail-closed 拒绝加载。
+- R2 新增/调整服务单测：纯 `filePaths` 命中且无 `uninstall` 规则时返回手动卸载提示；文件不存在时仍返回“未在本机检测到该软件”。
+- `dotnet build DesktopOps.sln --no-restore`：0 错误 0 警告。
+- `DesktopOps.Core.Tests`：719/719 通过；`DesktopOps.Infrastructure.Tests`：1325/1325 通过（其中 Software 相关 111/111）。
+
+## 边界说明
+
+- 本轮只验证 Win10 22H2 快照上的真实包管理器卸载链路；Win11 26H2 同版本清单与同一服务代码未重复实装，沿用 R1/R2 单测覆盖。
+- 验收探针源码、运行脚本与证据均在 `artifacts/software-vm-test/`（已被 `.gitignore` 忽略）；不提交到仓库。
+- 官方文档口径核对（2026-12-29）：pip 配置优先级为命令行 > 环境变量 > 配置文件（`PIP_INDEX_URL` 覆盖 `pip.ini`）；`pip show` 未找到包返回退出码 1；`uv tool uninstall` 卸载工具、`uv tool list` 列出工具，Windows 工具可执行文件默认位于 `%USERPROFILE%\.local\bin`；`scoop uninstall scoop` 会卸载 Scoop 及所有经 Scoop 安装的应用并请求确认。

@@ -41,7 +41,7 @@ phases:
       - '其他系统设置'
   - id: 'security'
     name: '安全'
-    description: 'Defender 与病毒防护、系统安全加固与服务访问控制，以及流氓软件免疫。'
+    description: 'Defender 与病毒防护、系统安全加固与服务访问控制，以及流氓软件静默安装免疫。'
     categories:
       - 'Defender 与病毒防护'
       - '系统安全防护'

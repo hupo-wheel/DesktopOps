@@ -963,20 +963,46 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
 
         // filePaths 同时复查其它安装渠道产物（如 uv 的 WinGet Links / .local\bin），防止 pip 未命中却误报已卸干净。
         var fileStillPresent = _filePathMatcher(item.DetectionFilePaths);
+        var pipNotFound = kind == "pip" && IsPipPackageNotFound(verify);
         var gone = kind == "pip"
-            ? verify.ExitCode != 0 && !fileStillPresent
+            ? pipNotFound && !fileStillPresent
             : verify.ExitCode == 0 && !ToolListContainsPackage(verify.StandardOutput, packageName) && !fileStillPresent;
         if (gone)
         {
             return new SoftwareUninstallResult(true, true, $"已通过 {FormatCommand(kind, packageName)} 卸载并确认包已移除。");
         }
 
+        if (fileStillPresent)
+        {
+            return new SoftwareUninstallResult(
+                true,
+                false,
+                $"已执行 {FormatCommand(kind, packageName)}，但仍检测到文件路径对应的工具（可能由 WinGet 等其它渠道安装），请用对应渠道卸载后点「刷新状态」。");
+        }
+
+        if (kind == "pip" && verify.ExitCode != 0 && !pipNotFound)
+        {
+            return new SoftwareUninstallResult(
+                true,
+                false,
+                $"已执行 {FormatCommand(kind, packageName)}，但复核命令执行失败，无法确认包已移除，请点击「刷新状态」复查或手动执行 python -m pip show {packageName}。");
+        }
+
         return new SoftwareUninstallResult(
             true,
             false,
-            fileStillPresent
-                ? $"已执行 {FormatCommand(kind, packageName)}，但仍检测到文件路径对应的工具（可能由 WinGet 等其它渠道安装），请用对应渠道卸载后点「刷新状态」。"
-                : $"已执行 {FormatCommand(kind, packageName)}，但复核时仍检测到该包（或复核命令不可用），请点击「刷新状态」复查。");
+            $"已执行 {FormatCommand(kind, packageName)}，但复核时仍检测到该包（或复核命令不可用），请点击「刷新状态」复查。");
+    }
+
+    private static bool IsPipPackageNotFound(ProcessResult result)
+    {
+        if (result.ExitCode == 0)
+        {
+            return false;
+        }
+
+        var combined = (result.StandardOutput ?? string.Empty) + "\n" + (result.StandardError ?? string.Empty);
+        return combined.Contains("Package(s) not found", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string FormatCommand(string kind, string packageName)

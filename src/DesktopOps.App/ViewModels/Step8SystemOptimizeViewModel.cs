@@ -27,7 +27,7 @@ public enum OptimizePhase
     /// <summary>阶段 3：系统、网络与性能。</summary>
     System,
 
-    /// <summary>阶段 4：安全（含 Defender 停用与流氓软件免疫）。</summary>
+    /// <summary>阶段 4：安全（含 Defender 停用与流氓软件静默安装免疫）。</summary>
     Security,
 
     /// <summary>阶段 5：品牌信息注入。</summary>
@@ -88,13 +88,13 @@ public enum OptimizeItemSource
     /// <summary>debloat 清单：Defender 子分组。</summary>
     DebloatDefender,
 
-    /// <summary>optimize 目录条目（Dism++ / Windows11轻松设置 / 小鱼儿yr）。</summary>
+    /// <summary>optimize 目录条目（Dism++ / 系统体验优化 / 系统设置优化）。</summary>
     Catalog,
 
     /// <summary>OEM 品牌注入开关。</summary>
     Oem,
 
-    /// <summary>流氓软件免疫开关。</summary>
+    /// <summary>流氓软件静默安装免疫开关。</summary>
     Immunity
 }
 
@@ -249,7 +249,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         return string.Equals(_imageSignature, BuildImageSignature(session), StringComparison.Ordinal);
     }
 
-    /// <summary>恢复默认：预装应用与基础优化项全选、目录条目不修改、品牌信息注入与流氓软件免疫重新开启。</summary>
+    /// <summary>恢复默认：预装应用与基础优化项全选、目录条目不修改、品牌信息注入与流氓软件静默安装免疫重新开启。</summary>
     public void ResetToDefaults()
     {
         if (_isWin7Blocked)
@@ -478,7 +478,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
         lines.Add("基础优化（搜索与联机内容、游戏录制、小组件、遥测与客户体验改进）与 Defender 停用：来自本地 manifests\\debloat\\optimizations.yaml，逐项读回验证。");
         lines.Add("品牌信息注入：manifests\\oem\\oem-brands.yaml，按主板厂商在“关于”页写入 OEM 信息，不含厂商版权素材。");
-        lines.Add("流氓软件免疫：manifests\\immunity\\xiaoyuer-immunity.yaml，预建只读隐藏占位项。");
+        lines.Add("流氓软件静默安装免疫：manifests\\immunity\\rogue-immunity.yaml，预建只读隐藏占位项。");
         lines.Add("雷同合并：执行效果相同（或保留项完整覆盖被合并项）的条目只保留一项，优先保留组策略/更完整的实现；被合并项不显示、不执行。");
         CatalogSourcesDetail = string.Join("\n", lines);
         return true;
@@ -537,7 +537,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
             AppContext.BaseDirectory,
             "manifests",
             "immunity",
-            "xiaoyuer-immunity.yaml");
+            "rogue-immunity.yaml");
         if (!File.Exists(path))
         {
             return true;
@@ -550,7 +550,7 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
         }
         catch (ImmunityCatalogException exception)
         {
-            ErrorMessage = "流氓软件免疫清单无效，已禁止继续：" + exception.Message;
+            ErrorMessage = "流氓软件静默安装免疫清单无效，已禁止继续：" + exception.Message;
             IsErrorOpen = true;
             SummaryText = NoSelectionSummary;
             return false;
@@ -1494,9 +1494,9 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
     private static OptimizeItemViewModel BuildImmunityItem(ImmunityCatalog catalog, string category)
         => new(
             "immunity:placeholder",
-            "流氓软件免疫（占位阻断）",
+            "流氓软件静默安装免疫（占位阻断）",
             category,
-            "在常见安装路径预建只读隐藏占位项阻断推广内容落地；不删除任何现有文件。",
+            "在常见捆绑推广/静默安装软件的默认目录预建只读隐藏占位项阻断落地；不删除任何现有文件。",
             $"路径 {catalog.PathCount} 个",
             catalog.PathCount,
             OptimizeItemSource.Immunity,
