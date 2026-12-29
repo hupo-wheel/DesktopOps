@@ -66,7 +66,8 @@ public sealed class ProcessRunner : IProcessRunner
         }).ConfigureAwait(false);
 
         var outputEncoding = request.OutputEncoding ?? GetOemEncoding();
-        var startInfo = new ProcessStartInfo(request.FileName)
+        var isBatchFile = IsWindowsBatchFile(request.FileName);
+        var startInfo = new ProcessStartInfo(isBatchFile ? GetCommandInterpreter() : request.FileName)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -81,9 +82,17 @@ public sealed class ProcessRunner : IProcessRunner
             startInfo.WorkingDirectory = request.WorkingDirectory;
         }
 
-        foreach (var argument in request.Arguments)
+        if (isBatchFile)
         {
-            startInfo.ArgumentList.Add(argument);
+            // CreateProcess 不能直接执行 .cmd/.bat；经 cmd.exe 解释，参数仍逐个加引号与转义，不接受引号/换行注入。
+            startInfo.Arguments = BuildBatchArguments(request.FileName, request.Arguments);
+        }
+        else
+        {
+            foreach (var argument in request.Arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
         }
 
         if (request.Environment is not null)
@@ -185,6 +194,43 @@ public sealed class ProcessRunner : IProcessRunner
                 // 进度观察不得影响进程输出捕获或退出码。
             }
         }
+    }
+
+    private static bool IsWindowsBatchFile(string fileName)
+        => fileName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetCommandInterpreter()
+    {
+        var comspec = Environment.GetEnvironmentVariable("ComSpec");
+        return string.IsNullOrWhiteSpace(comspec) ? "cmd.exe" : comspec;
+    }
+
+    private static string BuildBatchArguments(string batchPath, IReadOnlyList<string> arguments)
+    {
+        var builder = new StringBuilder();
+        builder.Append(QuoteBatchToken(batchPath));
+        foreach (var argument in arguments)
+        {
+            builder.Append(' ').Append(QuoteBatchToken(argument));
+        }
+
+        // /s 去掉最外层引号，剩余 "批处理" "参数1" ... 交给批处理；/v:off 禁止延迟展开。
+        return "/d /s /v:off /c \"" + builder + "\"";
+    }
+
+    private static string QuoteBatchToken(string value)
+    {
+        if (value.IndexOfAny(['"', '\r', '\n', '\0']) >= 0)
+        {
+            throw new ArgumentException("批处理路径或参数不能包含双引号、换行符或空字符。", nameof(value));
+        }
+
+        // cmd 在双引号内仍处理 ^ 与 %：先转义 ^，再转义 %，保证字面量原样传入。
+        var escaped = value
+            .Replace("^", "^^", StringComparison.Ordinal)
+            .Replace("%", "^%", StringComparison.Ordinal);
+        return "\"" + escaped + "\"";
     }
 
     private static string ClipEcho(string text, int maxChars)

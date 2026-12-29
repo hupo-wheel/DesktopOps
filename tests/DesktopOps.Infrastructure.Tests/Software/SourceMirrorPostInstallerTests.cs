@@ -7,6 +7,7 @@ namespace DesktopOps.Infrastructure.Tests.Software;
 public sealed class SourceMirrorPostInstallerTests
 {
     private const string MirrorUrl = "https://mirror.example/repo.git";
+    private const string OldMirrorUrl = "https://old.example/repo.git";
     private const string OfficialUrl = "https://github.com/acme/repo.git";
     private static readonly string[] MirrorConfigWriteArgs = ["config", "SCOOP_REPO", MirrorUrl];
     private static readonly string[] OfficialConfigWriteArgs = ["config", "SCOOP_REPO", OfficialUrl];
@@ -17,6 +18,7 @@ public sealed class SourceMirrorPostInstallerTests
     public async Task Apply_Writes_Config_And_Bucket_When_Current_Differs()
     {
         using var workspace = new TestWorkspace();
+        CreateBucketGitConfig(workspace.Root, OldMirrorUrl);
         var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
         var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
         var entries = new List<SourceMirrorPostInstallDefinition>
@@ -39,6 +41,151 @@ public sealed class SourceMirrorPostInstallerTests
         var addIndex = runner.Requests.FindIndex(request => request.Arguments.Count == 4 && request.Arguments[0] == "bucket" && request.Arguments[1] == "add");
         removeIndex.Should().BeGreaterThanOrEqualTo(0);
         addIndex.Should().BeGreaterThan(removeIndex);
+    }
+
+    [Fact]
+    public async Task Apply_Adds_Missing_Bucket_Without_Remove()
+    {
+        using var workspace = new TestWorkspace();
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", Bucket = "main" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("已将 main bucket 指向 mirror");
+        outcome.Commands.Should().Equal($"scoop bucket add main {MirrorUrl}");
+        runner.Requests.Should().NotContain(request => request.FileName == "scoop"
+            && request.Arguments.Count >= 2 && request.Arguments[0] == "bucket" && request.Arguments[1] == "rm");
+        runner.Requests.Should().Contain(request => request.FileName == "scoop"
+            && request.Arguments.SequenceEqual(BucketAddArgs));
+    }
+
+    [Fact]
+    public async Task Apply_Bucket_Aborts_When_Remove_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        CreateBucketGitConfig(workspace.Root, OldMirrorUrl);
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Count >= 2 && request.Arguments[0] == "bucket" && request.Arguments[1] == "rm"
+                ? new ProcessResult(3, string.Empty, "remove failed", TimeSpan.Zero)
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", Bucket = "main" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("退出码 3");
+        outcome.Message.Should().Contain("保留现值");
+        outcome.Commands.Should().BeEmpty();
+        runner.Requests.Should().NotContain(request => request.Arguments.Count >= 2
+            && request.Arguments[0] == "bucket" && request.Arguments[1] == "add");
+    }
+
+    [Fact]
+    public async Task Apply_Bucket_Restores_Previous_Source_When_Add_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        CreateBucketGitConfig(workspace.Root, OldMirrorUrl);
+        var addNewArgs = new[] { "bucket", "add", "main", MirrorUrl };
+        var addOldArgs = new[] { "bucket", "add", "main", OldMirrorUrl };
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.Arguments.SequenceEqual(addNewArgs))
+            {
+                return new ProcessResult(1, string.Empty, "add failed", TimeSpan.Zero);
+            }
+
+            if (request.Arguments.SequenceEqual(addOldArgs))
+            {
+                return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+        });
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", Bucket = "main" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("已恢复原源");
+        outcome.Message.Should().NotContain("保留现值");
+        outcome.Commands.Should().Contain("scoop bucket rm main");
+        outcome.Commands.Should().Contain($"scoop bucket add main {OldMirrorUrl}");
+        outcome.Commands.Should().NotContain($"scoop bucket add main {MirrorUrl}");
+        var addNewIndex = runner.Requests.FindIndex(request => request.Arguments.SequenceEqual(addNewArgs));
+        var addOldIndex = runner.Requests.FindIndex(request => request.Arguments.SequenceEqual(addOldArgs));
+        addOldIndex.Should().BeGreaterThan(addNewIndex);
+    }
+
+    [Fact]
+    public async Task Apply_Bucket_Reports_Manual_Recovery_When_Rollback_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        CreateBucketGitConfig(workspace.Root, OldMirrorUrl);
+        var addNewArgs = new[] { "bucket", "add", "main", MirrorUrl };
+        var addOldArgs = new[] { "bucket", "add", "main", OldMirrorUrl };
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.Arguments.SequenceEqual(addNewArgs))
+            {
+                return new ProcessResult(1, string.Empty, "add failed", TimeSpan.Zero);
+            }
+
+            if (request.Arguments.SequenceEqual(addOldArgs))
+            {
+                return new ProcessResult(2, string.Empty, "restore failed", TimeSpan.Zero);
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero);
+        });
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", Bucket = "main" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("原 bucket 可能缺失");
+        outcome.Message.Should().Contain($"scoop bucket add main {OldMirrorUrl}");
+        outcome.Commands.Should().NotContain($"scoop bucket add main {MirrorUrl}");
+        outcome.Commands.Should().NotContain($"scoop bucket add main {OldMirrorUrl}");
+    }
+
+    [Fact]
+    public async Task Apply_Does_Not_Record_Failed_Config_Command()
+    {
+        using var workspace = new TestWorkspace();
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Count == 3 && request.Arguments[0] == "config"
+                ? new ProcessResult(4, string.Empty, "set failed", TimeSpan.Zero)
+                : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(runner, CreateSelector(mirrorHealthy: true, officialHealthy: true), scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", ConfigKey = "SCOOP_REPO" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("退出码 4");
+        outcome.Message.Should().Contain("保留现值");
+        outcome.Commands.Should().BeEmpty();
     }
 
     [Fact]
@@ -195,6 +342,13 @@ public sealed class SourceMirrorPostInstallerTests
         outcome.FellBackToOfficial.Should().BeTrue();
         outcome.Commands.Should().Contain($"python -m pip config set global.index-url {OfficialUrl}");
         runner.Requests.Should().Contain(request => request.Arguments.SequenceEqual(new[] { "-m", "pip", "config", "set", "global.index-url", OfficialUrl }));
+    }
+
+    private static void CreateBucketGitConfig(string scoopRoot, string remoteUrl)
+    {
+        var gitConfig = Path.Combine(scoopRoot, "buckets", "main", ".git", "config");
+        Directory.CreateDirectory(Path.GetDirectoryName(gitConfig)!);
+        File.WriteAllText(gitConfig, "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = " + remoteUrl + "\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
     }
 
     private static SourceMirrorSelector CreateSelector(bool mirrorHealthy, bool officialHealthy)

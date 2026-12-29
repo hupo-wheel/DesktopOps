@@ -113,4 +113,51 @@ public sealed class ProcessRunnerTests
         commandLine.Should().Contain(@"""/Image:C:\Mount Path""");
         commandLine.Should().Contain("/Add-Driver");
     }
+
+    [Fact]
+    public async Task Executes_Batch_Files_With_Arguments_And_Metacharacters()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "desktopops-batch-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var scriptPath = Path.Combine(directory, "echo args.cmd");
+            File.WriteAllText(
+                scriptPath,
+                "@echo off\r\necho [%~1]\r\necho %2\r\necho [%~3]\r\nexit /b 7\r\n");
+            var runner = new ProcessRunner();
+            var request = new ProcessRequest
+            {
+                FileName = scriptPath,
+                Arguments = ["https://example.test/a%20b", "a&b|c", "plain arg"],
+                Timeout = TimeSpan.FromSeconds(10)
+            };
+
+            var result = await runner.RunAsync(request);
+
+            result.ExitCode.Should().Be(7);
+            result.StandardOutput.Should().Contain("[https://example.test/a%20b]");
+            result.StandardOutput.Should().Contain("\"a&b|c\"");
+            result.StandardOutput.Should().Contain("[plain arg]");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_Batch_Arguments_Containing_Quotes()
+    {
+        var runner = new ProcessRunner();
+        var request = new ProcessRequest
+        {
+            FileName = "sample.cmd",
+            Arguments = ["has \"quote\""]
+        };
+
+        var act = () => runner.RunAsync(request);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 }

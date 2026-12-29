@@ -118,10 +118,13 @@ public sealed class SourceMirrorPostInstaller
             }
 
             var set = await RunAsync(_scoopExecutable, ["config", key, url], cancellationToken).ConfigureAwait(false);
-            commands.Add($"scoop config {key} {url}");
-            return set.ExitCode == 0
-                ? $"已配置 {key} → {winnerId}"
-                : $"{key} 写入失败（退出码 {set.ExitCode}），保留现值";
+            if (set.ExitCode == 0)
+            {
+                commands.Add($"scoop config {key} {url}");
+                return $"已配置 {key} → {winnerId}";
+            }
+
+            return $"{key} 写入失败（退出码 {set.ExitCode}），保留现值";
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
         {
@@ -139,6 +142,7 @@ public sealed class SourceMirrorPostInstaller
         try
         {
             var bucketDirectory = Path.Combine(_scoopRoot, "buckets", bucket);
+            string? previousUrl = null;
             if (Directory.Exists(bucketDirectory))
             {
                 if (!Directory.Exists(Path.Combine(bucketDirectory, ".git")))
@@ -146,20 +150,55 @@ public sealed class SourceMirrorPostInstaller
                     return $"{bucket} bucket 为 zip 解压安装（无 .git），保留安装时镜像源";
                 }
 
-                var remote = ReadBucketRemoteUrl(Path.Combine(bucketDirectory, ".git", "config"));
-                if (string.Equals(remote, url, StringComparison.OrdinalIgnoreCase))
+                previousUrl = ReadBucketRemoteUrl(Path.Combine(bucketDirectory, ".git", "config"));
+                if (string.IsNullOrWhiteSpace(previousUrl))
+                {
+                    return $"{bucket} bucket 无法读取当前 remote，保留现值";
+                }
+
+                if (string.Equals(previousUrl, url, StringComparison.OrdinalIgnoreCase))
                 {
                     return $"{bucket} bucket 已是当前最优源（{winnerId}）";
                 }
+
+                var remove = await RunAsync(_scoopExecutable, ["bucket", "rm", bucket], cancellationToken).ConfigureAwait(false);
+                if (remove.ExitCode != 0)
+                {
+                    return $"{bucket} bucket 切换失败（删除旧 bucket 退出码 {remove.ExitCode}），保留现值";
+                }
+
+                commands.Add($"scoop bucket rm {bucket}");
             }
 
-            await RunAsync(_scoopExecutable, ["bucket", "rm", bucket], cancellationToken).ConfigureAwait(false);
             var add = await RunAsync(_scoopExecutable, ["bucket", "add", bucket, url], cancellationToken).ConfigureAwait(false);
-            commands.Add($"scoop bucket rm {bucket}");
-            commands.Add($"scoop bucket add {bucket} {url}");
-            return add.ExitCode == 0
-                ? $"已将 {bucket} bucket 指向 {winnerId}"
-                : $"{bucket} bucket 切换失败（退出码 {add.ExitCode}），保留现值";
+            if (add.ExitCode == 0)
+            {
+                commands.Add($"scoop bucket add {bucket} {url}");
+                return $"已将 {bucket} bucket 指向 {winnerId}";
+            }
+
+            if (previousUrl is null)
+            {
+                return $"{bucket} bucket 添加失败（退出码 {add.ExitCode}）";
+            }
+
+            if (Directory.Exists(bucketDirectory))
+            {
+                var cleanup = await RunAsync(_scoopExecutable, ["bucket", "rm", bucket], cancellationToken).ConfigureAwait(false);
+                if (cleanup.ExitCode == 0)
+                {
+                    commands.Add($"scoop bucket rm {bucket}");
+                }
+            }
+
+            var restore = await RunAsync(_scoopExecutable, ["bucket", "add", bucket, previousUrl], cancellationToken).ConfigureAwait(false);
+            if (restore.ExitCode == 0)
+            {
+                commands.Add($"scoop bucket add {bucket} {previousUrl}");
+                return $"{bucket} bucket 切换失败（添加新源退出码 {add.ExitCode}），已恢复原源";
+            }
+
+            return $"{bucket} bucket 切换失败（添加新源退出码 {add.ExitCode}，恢复旧源退出码 {restore.ExitCode}），原 bucket 可能缺失；请手动执行 scoop bucket add {bucket} {previousUrl}";
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
         {
@@ -185,10 +224,13 @@ public sealed class SourceMirrorPostInstaller
             }
 
             var set = await RunAsync(python, ["-m", "pip", "config", "set", configKey, url], cancellationToken).ConfigureAwait(false);
-            commands.Add($"python -m pip config set {configKey} {url}");
-            return set.ExitCode == 0
-                ? $"已配置 {configKey} → {winnerId}"
-                : $"{configKey} 写入失败（退出码 {set.ExitCode}），保留现值";
+            if (set.ExitCode == 0)
+            {
+                commands.Add($"python -m pip config set {configKey} {url}");
+                return $"已配置 {configKey} → {winnerId}";
+            }
+
+            return $"{configKey} 写入失败（退出码 {set.ExitCode}），保留现值";
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
         {
