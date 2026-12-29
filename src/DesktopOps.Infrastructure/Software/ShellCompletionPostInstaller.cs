@@ -75,7 +75,7 @@ public sealed class ShellCompletionPostInstaller
             WriteManagedBlock(profilePath, block);
             writtenFiles.Add(profilePath);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {
             failures.Add($"profile 写入失败（{exception.Message}）");
         }
@@ -258,11 +258,27 @@ public sealed class ShellCompletionPostInstaller
 
         var existing = File.Exists(profilePath) ? File.ReadAllText(profilePath) : string.Empty;
         var normalizedBlock = block.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
-        var startIndex = existing.IndexOf(ManagedBlockStart, StringComparison.Ordinal);
-        var endIndex = startIndex >= 0 ? existing.IndexOf(ManagedBlockEnd, startIndex, StringComparison.Ordinal) : -1;
+        var startCount = CountOccurrences(existing, ManagedBlockStart);
+        var endCount = CountOccurrences(existing, ManagedBlockEnd);
         string merged;
-        if (startIndex >= 0 && endIndex >= 0)
+        if (startCount == 0 && endCount == 0)
         {
+            var separator = existing.Length == 0
+                ? string.Empty
+                : existing.EndsWith("\r\n", StringComparison.Ordinal) || existing.EndsWith('\n')
+                    ? Environment.NewLine
+                    : Environment.NewLine + Environment.NewLine;
+            merged = existing + separator + normalizedBlock;
+        }
+        else if (startCount == 1 && endCount == 1)
+        {
+            var startIndex = existing.IndexOf(ManagedBlockStart, StringComparison.Ordinal);
+            var endIndex = existing.IndexOf(ManagedBlockEnd, startIndex, StringComparison.Ordinal);
+            if (endIndex < startIndex)
+            {
+                throw new InvalidOperationException("Profile.ps1 受管区块结束标记位于开始标记之前，请手动修复后再试。");
+            }
+
             var afterEnd = endIndex + ManagedBlockEnd.Length;
             if (afterEnd < existing.Length && existing[afterEnd] == '\r')
             {
@@ -278,15 +294,55 @@ public sealed class ShellCompletionPostInstaller
         }
         else
         {
-            var separator = existing.Length == 0
-                ? string.Empty
-                : existing.EndsWith("\r\n", StringComparison.Ordinal) || existing.EndsWith('\n')
-                    ? Environment.NewLine
-                    : Environment.NewLine + Environment.NewLine;
-            merged = existing + separator + normalizedBlock;
+            throw new InvalidOperationException(
+                $"Profile.ps1 受管区块标记异常（开始 {startCount} 个、结束 {endCount} 个），请手动修复后再试。");
         }
 
-        File.WriteAllText(profilePath, merged, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        WriteAllTextAtomic(profilePath, merged);
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
+    }
+
+    private static void WriteAllTextAtomic(string path, string content)
+    {
+        var tempPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        var backupPath = path + ".desktopops.bak";
+        try
+        {
+            File.WriteAllText(tempPath, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (File.Exists(path))
+            {
+                File.Replace(tempPath, path, backupPath, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tempPath, path);
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
     }
 
     private Task LogAsync(LogLevel level, string message, IReadOnlyDictionary<string, object?> properties)

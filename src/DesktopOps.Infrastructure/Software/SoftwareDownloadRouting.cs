@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using DesktopOps.Core.Logging;
 
 namespace DesktopOps.Infrastructure.Software;
@@ -142,6 +143,30 @@ public sealed class HttpDownloadRouteProbe : IDownloadRouteProbe
             }
 
             var elapsed = stopwatch.Elapsed;
+            if (bytesRead == 0)
+            {
+                return new DownloadRouteProbeResult(
+                    candidate.Id,
+                    candidate.Uri,
+                    false,
+                    headersAt,
+                    0,
+                    "探测响应为空");
+            }
+
+            var prefix = Encoding.ASCII.GetString(buffer, 0, (int)Math.Min(bytesRead, 512)).TrimStart();
+            var isIndexEndpoint = candidate.Uri.AbsolutePath.Contains("/simple", StringComparison.OrdinalIgnoreCase);
+            if (!isIndexEndpoint && prefix.StartsWith('<'))
+            {
+                return new DownloadRouteProbeResult(
+                    candidate.Id,
+                    candidate.Uri,
+                    false,
+                    headersAt,
+                    0,
+                    "探测响应疑似 HTML 错误页");
+            }
+
             var seconds = Math.Max(elapsed.TotalSeconds, 0.0001);
             var throughput = bytesRead / seconds;
             var result = new DownloadRouteProbeResult(

@@ -99,6 +99,26 @@ public sealed record SoftwareCatalogItem(
 
     /// <summary>CLI 工具安装产物路径（清单 detect.filePaths，支持环境变量）。</summary>
     public IReadOnlyList<string> DetectionFilePaths { get; init; } = Array.Empty<string>();
+
+    /// <summary>显式包管理器卸载类型（pip / uvTool；为空表示走 Windows 卸载通道或不提供卡片自动卸载）。</summary>
+    public string UninstallKind { get; init; } = string.Empty;
+
+    /// <summary>包管理器卸载的包名。</summary>
+    public string UninstallPackageName { get; init; } = string.Empty;
+
+    /// <summary>是否由卡片提供自动卸载：包管理器卸载或常规注册表/Appx 条目支持；仅靠 filePaths 检测且未声明包卸载的条目（如 Scoop 本体）不自动卸。</summary>
+    public bool SupportsCardUninstall => !string.IsNullOrWhiteSpace(UninstallKind) || DetectionFilePaths.Count == 0;
+
+    /// <summary>包管理器卸载命令的展示文本（用于确认弹窗）。</summary>
+    public string UninstallCommandText => UninstallKind.ToLowerInvariant() switch
+    {
+        "pip" => $"python -m pip uninstall -y {UninstallPackageName}",
+        "uvtool" => $"uv tool uninstall {UninstallPackageName}",
+        _ => string.Empty
+    };
+
+    /// <summary>装后处理摘要（改源、补全、快捷方式重命名），用于 dry-run 与确认弹窗展示。</summary>
+    public string PostInstallSummary { get; init; } = string.Empty;
 }
 
 /// <summary>软件目录查询结果。</summary>
@@ -278,6 +298,6 @@ public interface ISoftwareStatusService
     /// <summary>检测全部软件的本机安装状态与最新版本。</summary>
     Task<SoftwareInspectionResult> InspectAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>通过 Windows 自带的卸载通道卸载指定软件。</summary>
+    /// <summary>卸载指定软件：优先按清单声明的包管理器规则或 Windows 注册表/Appx 卸载通道执行。</summary>
     Task<SoftwareUninstallResult> UninstallAsync(string packageId, CancellationToken cancellationToken = default);
 }

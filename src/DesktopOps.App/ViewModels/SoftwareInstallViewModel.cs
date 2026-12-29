@@ -127,7 +127,12 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
         }
     }
 
-    public Visibility UninstallVisibility => IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility UninstallVisibility => IsInstalled && Model.SupportsCardUninstall ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>卸载确认正文：包管理器卸载展示具体命令，系统卸载沿用原说明。</summary>
+    public string UninstallConfirmText => !string.IsNullOrWhiteSpace(Model.UninstallKind)
+        ? _strings.Format("Software.UninstallConfirmPackageBodyFormat", Model.UninstallCommandText)
+        : _strings.Get("Software.UninstallConfirmBody");
 
     public bool UninstallEnabled => !IsItemBusy;
 
@@ -696,7 +701,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         }
     }
 
-    /// <summary>卸载指定软件（调用 Windows 程序和功能通道）。</summary>
+    /// <summary>卸载指定软件（清单声明的包管理器通道，或 Windows 程序和功能/Appx 通道）。</summary>
     public async Task UninstallItemAsync(SoftwareItemViewModel item)
     {
         if (IsBusy || item.IsItemBusy)
@@ -722,6 +727,8 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             else if (result.Succeeded)
             {
                 await RefreshStatusesInternalAsync(CancellationToken.None);
+                // 刷新状态后保留包管理器给出的复核说明（例如文件仍在、需改用 WinGet 卸载），不被“已安装”状态文案覆盖。
+                item.ActionStatus = result.Message;
             }
         }
         catch (Exception exception)
@@ -1117,6 +1124,21 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 builder.AppendLine();
                 builder.AppendLine(_strings.Format("Software.ConfirmLocalFileFormat", item.Name, path));
             }
+        }
+
+        var postInstallItems = Items
+            .Where(item => item.IsSelected && !string.IsNullOrWhiteSpace(item.Model.PostInstallSummary))
+            .ToList();
+        if (postInstallItems.Count > 0)
+        {
+            builder.AppendLine();
+            builder.AppendLine("装后处理（安装成功后执行）：");
+            foreach (var item in postInstallItems)
+            {
+                builder.AppendLine("- " + item.Name + "：" + item.Model.PostInstallSummary);
+            }
+
+            builder.AppendLine("回滚提示：scoop config SCOOP_REPO / scoop bucket 恢复官方源；pip 可用 python -m pip config unset global.index-url 解除；Profile.ps1 备份位于同目录 .desktopops.bak。");
         }
 
         return builder.ToString();

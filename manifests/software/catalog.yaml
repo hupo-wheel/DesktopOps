@@ -29,7 +29,7 @@ routePolicy:
       prefix: 'https://ghfast.top/'
       hosts: [github.com, raw.githubusercontent.com, objects.githubusercontent.com, media.githubusercontent.com]
   # 软件源镜像组（rate-mirrors 思路）：安装/配源时实测延迟与吞吐选优，official 兜底；全部失败回退官方源。
-  # URL 已于 2026-12-28 实测（git smart HTTP 200）：cernet、nju、gitee 三站可用；USTC 404 未收录。
+  # URL 已于 2026-12-28 实测（git smart HTTP 200）：cernet、nju、gitee 三站可用；USTC 当前作为候选保留并参与实时测速，不可用时会自动跳过。
   sourceMirrorGroups:
     - id: scoop-source
       kind: gitRepo
@@ -1612,12 +1612,13 @@ items:
     isDeveloperTool: true
     defaultSelected: false
     requiresAdmin: true
-    note: 装入当前登录用户 %USERPROFILE%\scoop（PATH 写 HKCU）；bucket 内二进制安装包不走镜像（仍取 GitHub/官方 CDN）。回滚换源：scoop config SCOOP_REPO https://github.com/ScoopInstaller/Scoop；scoop bucket rm main；scoop bucket add main https://github.com/ScoopInstaller/Main.git。
+    note: 装入当前登录用户 %USERPROFILE%\scoop（PATH 写 HKCU）；bucket 内二进制安装包不走镜像（仍取 GitHub/官方 CDN）。卡片不为 Scoop 本体提供自动卸载（避免连带清掉所有 Scoop 应用）：手动卸载某个 Scoop 包用 scoop uninstall <包名>；只有确认连 Scoop 本体及所有 Scoop 安装的应用一起移除时才执行 scoop uninstall scoop（官方流程会提示并等待确认）。回滚换源：scoop config SCOOP_REPO https://github.com/ScoopInstaller/Scoop；scoop bucket rm main；scoop bucket add main https://github.com/ScoopInstaller/Main.git。
     detect:
       filePaths: ['%USERPROFILE%\scoop\shims\scoop.cmd']
     download:
       type: direct
-      url: 'https://raw.githubusercontent.com/ScoopInstaller/Install/master/install.ps1'
+      url: 'https://raw.githubusercontent.com/ScoopInstaller/Install/e983215f03f87e63e341337fe106fb5fc9c35bd1/install.ps1'
+      sha256: '4d2e09ddc6deba5268dc8125f5234c16327cc3f39b104172e91fe3838ac9c639'
       fileName: install.ps1
     install:
       kind: scoop
@@ -1643,7 +1644,7 @@ items:
     defaultSelected: false
     requiresAdmin: true
     dependsOn: [python]
-    note: 回滚：在终端执行 python -m pip uninstall -y uv（或经“卸载”管理）；uv tool 安装的 ww 等 shim 位于 %USERPROFILE%\.local\bin，可按需清理并从用户 PATH 移除该目录。
+    note: 卡片「卸载」对 pip 安装的 uv 执行 python -m pip uninstall（若本机是通过 WinGet 等其它渠道装的，请先走对应渠道卸载）；手动回滚命令：python -m pip uninstall -y uv。uv tool 安装的 ww 等 shim 位于 %USERPROFILE%\.local\bin，卸载工具后该目录与用户 PATH 中的目录项可按需清理。
     detect:
       filePaths: ['%ProgramFiles%\Python315\Scripts\uv.exe', '%USERPROFILE%\.local\bin\uv.exe', '%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe']
     download:
@@ -1655,6 +1656,9 @@ items:
       sourceMirrorGroups: [pip-index]
       successExitCodes: [0]
       timeoutMinutes: 20
+    uninstall:
+      kind: pip
+      packageName: uv
     postInstall:
       pwshCompletion:
         tools: [uv]
@@ -1671,7 +1675,9 @@ items:
     dependsOn: [python, uv, haiyu]
     autoSelectWith: [haiyu]
     requiresAdmin: false
-    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 pip 装入 Python 环境）；随后在 P6 执行 uv tool install ww-manager（按 pip-index 测速选优传 --default-index），用 uv tool list 验证并把 %USERPROFILE%\.local\bin 写入用户 PATH。
+    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 pip 装入 Python 环境）；随后在 P6 执行 uv tool install ww-manager（按 pip-index 测速选优传 --default-index），用 uv tool list 验证并把 %USERPROFILE%\.local\bin 写入用户 PATH。卡片「卸载」执行 uv tool uninstall ww-manager（卸载包名为 ww-manager，不是命令名 ww）；卸载后 ww.exe 会被移除，但 %USERPROFILE%\.local\bin 目录与 HKCU PATH 中的目录项可能保留为空壳，可按需清理。经文件检测已安装但版本未知，不参与一键更新。
+    detect:
+      filePaths: ['%USERPROFILE%\.local\bin\ww.exe']
     download:
       type: command
       command: uv
@@ -1681,6 +1687,9 @@ items:
       sourceMirrorGroups: [pip-index]
       successExitCodes: [0]
       timeoutMinutes: 30
+    uninstall:
+      kind: uvTool
+      packageName: ww-manager
     postInstall:
       pwshCompletion:
         tools: [ww]

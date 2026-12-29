@@ -226,7 +226,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             }
         }
 
-        return new ResolvedDownload(candidates, download.FileName, null);
+        return new ResolvedDownload(candidates, download.FileName, NormalizeSha256(download.Sha256));
     }
 
     private async Task<ResolvedDownload> ResolveGitHubReleaseAsync(
@@ -345,6 +345,21 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                     sha256 = digest["sha256:".Length..];
                 }
 
+                var manifestSha = NormalizeSha256(download.Sha256);
+                if (manifestSha is not null && sha256 is not null
+                    && !string.Equals(manifestSha, sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new SoftwareDownloadException(
+                        $"“{item.Name}”清单 sha256 与 GitHub Release digest 不一致：清单 {manifestSha}，API {sha256}。");
+                }
+
+                var effectiveSha = manifestSha ?? sha256;
+                if (effectiveSha is null)
+                {
+                    throw new SoftwareDownloadException(
+                        $"“{item.Name}”未获得可校验的 SHA256（GitHub 资产无 digest 且清单未配置 download.sha256），拒绝无校验下载。");
+                }
+
                 var original = new Uri(url!, UriKind.Absolute);
                 var tagName = release.TryGetProperty("tag_name", out var tagElement) ? tagElement.GetString() : null;
                 var candidates = BuildGitHubCandidates(original, download, tagName, name, policy);
@@ -356,7 +371,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                     ["asset"] = name,
                     ["candidates"] = candidates.Count
                 }).ConfigureAwait(false);
-                return new ResolvedDownload(candidates, name, sha256);
+                return new ResolvedDownload(candidates, name, effectiveSha);
             }
         }
 
@@ -418,6 +433,13 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 continue;
             }
 
+            var manifestSha = NormalizeSha256(download.Sha256);
+            if (manifestSha is null)
+            {
+                throw new SoftwareDownloadException(
+                    $"“{item.Name}”GitHub API 不可用且清单未配置 download.sha256，拒绝在无法校验时回退 HTML 下载。");
+            }
+
             var candidates = BuildGitHubCandidates(original, download, tag, assetName, policy);
             await LogAsync(LogLevel.Information, "software.download.resolvedViaHtml", new Dictionary<string, object?>
             {
@@ -427,7 +449,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 ["asset"] = assetName,
                 ["candidates"] = candidates.Count
             }).ConfigureAwait(false);
-            return new ResolvedDownload(candidates, assetName, null);
+            return new ResolvedDownload(candidates, assetName, manifestSha);
         }
 
         throw new SoftwareDownloadException(
@@ -663,6 +685,9 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
 
         return candidate;
     }
+
+    private static string? NormalizeSha256(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 
     private static bool GetBool(JsonElement element, string property)
         => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;

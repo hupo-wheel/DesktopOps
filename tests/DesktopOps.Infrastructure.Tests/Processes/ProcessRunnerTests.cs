@@ -1,3 +1,4 @@
+using DesktopOps.Core.Logging;
 using DesktopOps.Infrastructure.Processes;
 using FluentAssertions;
 
@@ -143,6 +144,41 @@ public sealed class ProcessRunnerTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Redacts_Credentials_In_Logged_Command_And_Output()
+    {
+        var logger = new CapturingLogger();
+        var runner = new ProcessRunner(logger);
+        var request = new ProcessRequest
+        {
+            FileName = CommandInterpreter,
+            Arguments = ["/d", "/c", "echo https://user:secretpass@example.test/path token=abc123"],
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+
+        await runner.RunAsync(request);
+
+        var loggedText = string.Join("\n", logger.Entries.SelectMany(entry =>
+            (entry.Properties?.Values ?? []).Select(value => value?.ToString())
+            .Prepend(entry.Message)
+            .Prepend(entry.Exception)));
+        loggedText.Should().NotContain("secretpass");
+        loggedText.Should().NotContain("abc123");
+        loggedText.Should().Contain("***@");
+        loggedText.Should().Contain("token=***");
+    }
+
+    private sealed class CapturingLogger : IStructuredLogger
+    {
+        public List<LogEntry> Entries { get; } = [];
+
+        public Task LogAsync(LogEntry entry, CancellationToken cancellationToken = default)
+        {
+            Entries.Add(entry);
+            return Task.CompletedTask;
         }
     }
 

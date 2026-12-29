@@ -62,6 +62,34 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task RouteProbe_Rejects_Empty_Or_Html_Response()
+    {
+        var htmlHandler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<!DOCTYPE html><html><body>error</body></html>", Encoding.UTF8, "text/html")
+        });
+        using var htmlClient = new HttpClient(htmlHandler);
+        var htmlProbe = new HttpDownloadRouteProbe(htmlClient);
+        var htmlResult = await htmlProbe.ProbeAsync(
+            new DownloadCandidate("mirror", new Uri("https://mirror.example/scoop.zip"), true),
+            new RoutePolicySection { ProbeTimeoutMilliseconds = 2500, ProbeBytes = 4096 });
+        htmlResult.Healthy.Should().BeFalse();
+        htmlResult.Error.Should().Contain("HTML");
+
+        var emptyHandler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent([])
+        });
+        using var emptyClient = new HttpClient(emptyHandler);
+        var emptyProbe = new HttpDownloadRouteProbe(emptyClient);
+        var emptyResult = await emptyProbe.ProbeAsync(
+            new DownloadCandidate("mirror", new Uri("https://mirror.example/scoop.zip"), true),
+            new RoutePolicySection { ProbeTimeoutMilliseconds = 2500, ProbeBytes = 4096 });
+        emptyResult.Healthy.Should().BeFalse();
+        emptyResult.Error.Should().Contain("为空");
+    }
+
+    [Fact]
     public async Task Downloader_Downloads_And_Caches_Direct_File()
     {
         using var workspace = new TestWorkspace();
@@ -85,7 +113,8 @@ public sealed class SoftwareDownloadAndInstallTests
             {
                 Type = "direct",
                 Url = "https://example.test/setup.exe",
-                FileName = "setup.exe"
+                FileName = "setup.exe",
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
             },
             Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
         };
@@ -155,7 +184,8 @@ public sealed class SoftwareDownloadAndInstallTests
             {
                 Type = "githubRelease",
                 Repo = "acme/app",
-                AssetRegex = "App-.*win.*\\.exe$"
+                AssetRegex = "App-.*win.*\\.exe$",
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
             },
             Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
         };
@@ -220,7 +250,8 @@ public sealed class SoftwareDownloadAndInstallTests
             {
                 Type = "githubRelease",
                 Repo = "acme/app",
-                AssetRegex = "App-.*win.*\\.exe$"
+                AssetRegex = "App-.*win.*\\.exe$",
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
             },
             Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
         };
@@ -311,6 +342,85 @@ public sealed class SoftwareDownloadAndInstallTests
         selector.Candidates[2].IsMirror.Should().BeFalse();
         File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
         outcome.Message.Should().Contain("mirror-gitee.example");
+    }
+
+    [Fact]
+    public async Task Downloader_Rejects_Direct_File_When_Sha256_Mismatch()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("tampered-direct-bytes");
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-bad-sha",
+            Name = "Demo",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://example.test/setup.exe",
+                FileName = "setup.exe",
+                Sha256 = new string('0', 64)
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>().WithMessage("*SHA256 校验失败*");
+        File.Exists(Path.Combine(workspace.Root, "demo-bad-sha", "setup.exe")).Should().BeFalse();
+        File.Exists(Path.Combine(workspace.Root, "demo-bad-sha", "setup.exe.part")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Downloader_Rejects_When_Manifest_Sha256_Differs_From_GitHub_Digest()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("api-bytes");
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload));
+        var releaseJson = $$"""
+            [
+              {
+                "tag_name": "v1.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "Tool-1.0.0.exe", "browser_download_url": "https://github.com/acme/tool/releases/download/v1.0.0/Tool-1.0.0.exe", "digest": "sha256:{{digest}}" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+            request.RequestUri!.Host == "api.github.com"
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                }
+                : throw new InvalidOperationException("不应下载不一致的文件"));
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "tool-mismatch",
+            Name = "Tool",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/tool",
+                AssetRegex = "Tool-1\\.0\\.0\\.exe$",
+                Sha256 = new string('1', 64)
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>().WithMessage("*不一致*");
+        Directory.Exists(Path.Combine(workspace.Root, "tool-mismatch")).Should().BeFalse();
     }
 
     [Fact]
@@ -436,6 +546,26 @@ public sealed class SoftwareDownloadAndInstallTests
         result.Succeeded.Should().BeTrue();
         result.DryRun.Should().BeTrue();
         result.Steps.Should().ContainSingle();
+        downloader.Requests.Should().BeEmpty();
+        runner.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InstallService_DryRun_Lists_PostInstall_Actions_Without_Running()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["python"], DryRun: true));
+
+        result.Succeeded.Should().BeTrue();
+        var step = result.Steps.Should().ContainSingle().Subject;
+        step.Message.Should().Contain("装后：");
+        step.Message.Should().Contain("配置软件源镜像");
+        step.Message.Should().Contain("写入 pwsh 补全配置");
         downloader.Requests.Should().BeEmpty();
         runner.Requests.Should().BeEmpty();
     }
@@ -1007,7 +1137,23 @@ public sealed class SoftwareDownloadAndInstallTests
     {
         using var workspace = new TestWorkspace();
         var downloader = new FakeDownloader(workspace.Root);
-        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        byte[]? bootstrapBytes = null;
+        string? bootstrapPathCaptured = null;
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.FileName == "powershell.exe")
+            {
+                var requestArgs = request.Arguments.ToList();
+                var fileIndex = requestArgs.IndexOf("-File");
+                if (fileIndex >= 0 && fileIndex + 1 < requestArgs.Count)
+                {
+                    bootstrapPathCaptured = requestArgs[fileIndex + 1];
+                    bootstrapBytes = File.ReadAllBytes(bootstrapPathCaptured);
+                }
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        });
         var service = new SoftwareInstallService(
             SoftwareCatalogTests.FindCatalogPath(),
             downloader,
@@ -1026,11 +1172,11 @@ public sealed class SoftwareDownloadAndInstallTests
         bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git");
         bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git");
         bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop/archive/master.zip");
-        var bootstrapArgs = bootstrap.Arguments.ToList();
-        var bootstrapPath = bootstrapArgs[bootstrapArgs.IndexOf("-File") + 1];
-        var bootstrapBytes = File.ReadAllBytes(bootstrapPath);
-        bootstrapBytes.Should().HaveCountGreaterThanOrEqualTo(3, "Windows PowerShell 5.1 需要 UTF-8 BOM 才能正确解析含中文注释的脚本");
+        bootstrapPathCaptured.Should().NotBeNullOrWhiteSpace();
+        bootstrapBytes.Should().NotBeNull();
+        bootstrapBytes!.Should().HaveCountGreaterThanOrEqualTo(3, "Windows PowerShell 5.1 需要 UTF-8 BOM 才能正确解析含中文注释的脚本");
         bootstrapBytes.Take(3).Should().Equal([0xEF, 0xBB, 0xBF]);
+        File.Exists(bootstrapPathCaptured).Should().BeFalse("一次性引导脚本执行后应清理");
         var scoopConfigArgs = new[] { "config", "SCOOP_REPO", "https://gh-proxy.com/https://github.com/ScoopInstaller/Scoop.git" };
         var scoopBucketAddArgs = new[] { "bucket", "add", "main", "https://gh-proxy.com/https://github.com/ScoopInstaller/Main.git" };
         runner.Requests.Should().Contain(request => request.FileName == "scoop" && request.Arguments.SequenceEqual(scoopConfigArgs));
@@ -1072,6 +1218,40 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task InstallService_Scoop_Picks_Healthy_Official_Zip_When_Best_Mirror_Has_No_Zip_And_Git_Is_Missing()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.FileName == "git")
+            {
+                throw new System.ComponentModel.Win32Exception("The system cannot find the file specified");
+            }
+
+            return new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        });
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            downloader,
+            runner,
+            Path.Combine(workspace.Root, "tools"),
+            routeSelector: new HealthyProbeSelector(),
+            scoopShimProbePath: Path.Combine(workspace.Root, "not-installed", "scoop.cmd"),
+            scoopRootDirectory: Path.Combine(workspace.Root, "scoop-root"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["scoop"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue();
+        var bootstrap = runner.Requests.Should().ContainSingle(request => request.FileName == "powershell.exe").Subject;
+        bootstrap.Arguments.Should().ContainInOrder("-PackageGitRepo", "https://github.com/ScoopInstaller/Scoop.git");
+        bootstrap.Arguments.Should().ContainInOrder("-PackageZipUrl", "https://github.com/ScoopInstaller/Scoop/archive/master.zip");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketGitRepo", "https://github.com/ScoopInstaller/Main.git");
+        bootstrap.Arguments.Should().ContainInOrder("-MainBucketZipUrl", "https://github.com/ScoopInstaller/Main/archive/master.zip");
+        bootstrap.Arguments.Should().NotContain(argument => argument.Contains("gh-proxy.com", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task InstallService_Scoop_Skips_Install_When_Already_Installed_But_Still_Configures_Source()
     {
         using var workspace = new TestWorkspace();
@@ -1094,6 +1274,17 @@ public sealed class SoftwareDownloadAndInstallTests
         runner.Requests.Should().NotContain(request => request.FileName == "powershell.exe");
         runner.Requests.Should().Contain(request => request.FileName.EndsWith("scoop.cmd", StringComparison.OrdinalIgnoreCase)
             && request.Arguments.Contains("SCOOP_REPO"));
+    }
+
+    [Fact]
+    public void UvToolList_Requires_Exact_Package_Token()
+    {
+        SoftwareInstallService.UvToolListContains("ww-manager v0.1.0\r\n- ww\r\n", "ww-manager")
+            .Should().BeTrue();
+        SoftwareInstallService.UvToolListContains("ww-manager-extra v0.1.0\r\n- ww-extra\r\n", "ww-manager")
+            .Should().BeFalse();
+        SoftwareInstallService.UvToolListContains("other-tool v1.0.0\r\n", "ww-manager")
+            .Should().BeFalse();
     }
 
     private sealed class FakeProbe : IDownloadRouteProbe
@@ -1136,6 +1327,27 @@ public sealed class SoftwareDownloadAndInstallTests
             }
 
             return Task.FromResult(new DownloadRouteChoice(ranked, [], "test"));
+        }
+    }
+
+    private sealed class HealthyProbeSelector : IDownloadRouteSelector
+    {
+        public Task<DownloadRouteChoice> SelectAsync(
+            IReadOnlyList<DownloadCandidate> candidates,
+            RoutePolicySection? policy,
+            CancellationToken cancellationToken = default)
+        {
+            var ranked = candidates.ToList();
+            var probes = candidates
+                .Select(candidate => new DownloadRouteProbeResult(
+                    candidate.Id,
+                    candidate.Uri,
+                    candidate.Id is "official" or "cernet",
+                    TimeSpan.FromMilliseconds(50),
+                    1_000_000,
+                    candidate.Id is "official" or "cernet" ? null : "timeout"))
+                .ToList();
+            return Task.FromResult(new DownloadRouteChoice(ranked, probes, "test healthy probes"));
         }
     }
 

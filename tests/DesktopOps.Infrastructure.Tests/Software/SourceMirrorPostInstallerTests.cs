@@ -318,6 +318,60 @@ public sealed class SourceMirrorPostInstallerTests
     }
 
     [Fact]
+    public async Task Apply_Pip_Config_Skips_When_Output_Is_Key_Quoted_Value()
+    {
+        using var workspace = new TestWorkspace();
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var runner = new FakeProcessRunner(_ => new ProcessResult(
+            0,
+            $"global.index-url='{MirrorUrl}/'",
+            string.Empty,
+            TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(
+            runner,
+            CreateSelector(mirrorHealthy: true, officialHealthy: true),
+            scoopRoot: workspace.Root,
+            pythonExecutable: python);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", PipConfigKey = "global.index-url" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("已是当前最优源");
+        outcome.Commands.Should().BeEmpty();
+        runner.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Apply_Pip_Config_Does_Not_Overwrite_When_Get_Fails_Unexpectedly()
+    {
+        using var workspace = new TestWorkspace();
+        var python = workspace.CreateFile(Path.Combine("python", "python.exe"), "fake");
+        var runner = new FakeProcessRunner(_ => new ProcessResult(2, string.Empty, "permission denied", TimeSpan.Zero));
+        var installer = new SourceMirrorPostInstaller(
+            runner,
+            CreateSelector(mirrorHealthy: true, officialHealthy: true),
+            scoopRoot: workspace.Root,
+            pythonExecutable: python);
+        var entries = new List<SourceMirrorPostInstallDefinition>
+        {
+            new() { Group = "g1", PipConfigKey = "global.index-url" }
+        };
+
+        var outcomes = await installer.ApplyAsync(entries);
+
+        var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Message.Should().Contain("读取失败");
+        outcome.Message.Should().Contain("保留现值");
+        outcome.Commands.Should().BeEmpty();
+        runner.Requests.Should().ContainSingle();
+        runner.Requests[0].Arguments.Should().Equal("-m", "pip", "config", "get", "global.index-url");
+    }
+
+    [Fact]
     public async Task Apply_Pip_Config_Falls_Back_To_Official_Url_When_All_Mirrors_Fail()
     {
         using var workspace = new TestWorkspace();

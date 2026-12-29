@@ -312,7 +312,7 @@ public sealed partial class SoftwareInstallPage : Page
             Title = _strings.Format("Software.UninstallConfirmTitleFormat", item.Name),
             Content = new TextBlock
             {
-                Text = _strings.Get("Software.UninstallConfirmBody"),
+                Text = item.UninstallConfirmText,
                 TextWrapping = TextWrapping.Wrap
             },
             PrimaryButtonText = _strings.Get("Software.UninstallButton"),

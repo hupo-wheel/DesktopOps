@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using DesktopOps.Core.Logging;
 
 namespace DesktopOps.Infrastructure.Processes;
@@ -9,6 +10,14 @@ namespace DesktopOps.Infrastructure.Processes;
 /// <summary>基于 <see cref="Process"/> 的异步进程执行器。</summary>
 public sealed class ProcessRunner : IProcessRunner
 {
+    private static readonly Regex UrlCredentialRegex = new(
+        @"(?<=://)[^/\s:@]+:[^/\s@]+@",
+        RegexOptions.Compiled);
+
+    private static readonly Regex SecretValueRegex = new(
+        @"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)(\s*[=:]\s*)([^\s;,]+)",
+        RegexOptions.Compiled);
+
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建进程执行器。</summary>
@@ -58,10 +67,11 @@ public sealed class ProcessRunner : IProcessRunner
         cancellationToken.ThrowIfCancellationRequested();
 
         var commandLine = request.ToCommandLine();
+        var loggedCommandLine = RedactForLog(commandLine);
         var startedAt = Stopwatch.GetTimestamp();
         await LogAsync(LogLevel.Information, "process.started", new Dictionary<string, object?>
         {
-            ["command"] = commandLine,
+            ["command"] = loggedCommandLine,
             ["workingDirectory"] = request.WorkingDirectory
         }).ConfigureAwait(false);
 
@@ -143,19 +153,19 @@ public sealed class ProcessRunner : IProcessRunner
 
         var completedProperties = new Dictionary<string, object?>
         {
-            ["command"] = commandLine,
+            ["command"] = loggedCommandLine,
             ["exitCode"] = result.ExitCode,
             ["durationMs"] = result.Duration.TotalMilliseconds,
             ["timedOut"] = result.TimedOut
         };
         if (!string.IsNullOrWhiteSpace(standardOutput))
         {
-            completedProperties["output"] = ClipEcho(standardOutput, 2000);
+            completedProperties["output"] = ClipEcho(RedactForLog(standardOutput), 2000);
         }
 
         if (!string.IsNullOrWhiteSpace(standardError))
         {
-            completedProperties["errorOutput"] = ClipEcho(standardError, 1000);
+            completedProperties["errorOutput"] = ClipEcho(RedactForLog(standardError), 1000);
         }
 
         await LogAsync(
@@ -194,6 +204,18 @@ public sealed class ProcessRunner : IProcessRunner
                 // 进度观察不得影响进程输出捕获或退出码。
             }
         }
+    }
+
+    /// <summary>对日志文本做基础脱敏：URL userinfo 与常见键值凭据。</summary>
+    public static string RedactForLog(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        var redacted = UrlCredentialRegex.Replace(text, "***@");
+        return SecretValueRegex.Replace(redacted, "$1$2***");
     }
 
     private static bool IsWindowsBatchFile(string fileName)

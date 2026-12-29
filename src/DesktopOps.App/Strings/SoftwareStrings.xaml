@@ -114,7 +114,8 @@
     <x:String x:Key="Software.RefreshStatusButton">刷新状态</x:String>
     <x:String x:Key="Software.UninstallConfirmTitleFormat">卸载“{0}”？</x:String>
     <x:String x:Key="Software.UninstallConfirmBody">将调用 Windows「程序和功能」中注册的卸载程序（或系统卸载通道）。卸载不会自动恢复，请确认已保存工作。</x:String>
-    <x:String x:Key="Software.UninstallRunning">正在调用 Windows 程序和功能卸载…</x:String>
+    <x:String x:Key="Software.UninstallConfirmPackageBodyFormat">将通过包管理器执行：{0}。卸载完成后会复核包是否已移除；卸载不会自动恢复，请确认已保存工作。</x:String>
+    <x:String x:Key="Software.UninstallRunning">正在执行卸载，请稍候…</x:String>
     <x:String x:Key="Software.UninstallStartedFormat">正在卸载：{0}</x:String>
     <x:String x:Key="Software.UninstallFailedFormat">卸载失败：{0}</x:String>
 </ResourceDictionary>

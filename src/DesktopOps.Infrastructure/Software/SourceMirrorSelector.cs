@@ -6,7 +6,8 @@ public sealed record MirrorGroupChoice(
     SourceMirrorCandidateDefinition Best,
     IReadOnlyList<SourceMirrorCandidateDefinition> Ranked,
     bool FellBackToOfficial,
-    string Reason);
+    string Reason,
+    IReadOnlySet<string> HealthyCandidateIds);
 
 /// <summary>软件源镜像组选优接口（rate-mirrors 思路：实测延迟/吞吐排序）。</summary>
 public interface ISourceMirrorSelector
@@ -80,7 +81,7 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
             var orderedFallback = ranked.Where(candidate => candidate.Official != true)
                 .Concat(ranked.Where(candidate => candidate.Official == true))
                 .ToList();
-            return new MirrorGroupChoice(groupId!, orderedFallback[0], orderedFallback, FellBackToOfficial: false, choice.Reason);
+            return new MirrorGroupChoice(groupId!, orderedFallback[0], orderedFallback, FellBackToOfficial: false, choice.Reason, new HashSet<string>(StringComparer.Ordinal));
         }
 
         var healthyIds = choice.Probes
@@ -94,7 +95,7 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
         {
             var fallbackRanked = new List<SourceMirrorCandidateDefinition> { official };
             fallbackRanked.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, official)));
-            return new MirrorGroupChoice(groupId!, official, fallbackRanked, FellBackToOfficial: true, "全部镜像探测失败，回退官方源。");
+            return new MirrorGroupChoice(groupId!, official, fallbackRanked, FellBackToOfficial: true, "全部镜像探测失败，回退官方源。", healthyIds);
         }
 
         // CN 优先：只要存在健康的非官方镜像，official 不参与 Best 选取并排在非官方之后。
@@ -102,6 +103,6 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
         var ordered = new List<SourceMirrorCandidateDefinition> { best };
         ordered.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, best) && candidate.Official != true));
         ordered.AddRange(ranked.Where(candidate => candidate.Official == true));
-        return new MirrorGroupChoice(groupId!, best, ordered, FellBackToOfficial: false, choice.Reason);
+        return new MirrorGroupChoice(groupId!, best, ordered, FellBackToOfficial: false, choice.Reason, healthyIds);
     }
 }

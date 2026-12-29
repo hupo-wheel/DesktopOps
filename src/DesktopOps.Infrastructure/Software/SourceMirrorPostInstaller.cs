@@ -217,10 +217,18 @@ public sealed class SourceMirrorPostInstaller
         {
             var python = SoftwareExecutableResolver.ResolvePythonExecutable(_pythonExecutablePath);
             var current = await RunAsync(python, ["-m", "pip", "config", "get", configKey], cancellationToken).ConfigureAwait(false);
-            if (current.ExitCode == 0
-                && string.Equals(NormalizeIndexUrl(current.StandardOutput), NormalizeIndexUrl(url), StringComparison.OrdinalIgnoreCase))
+            if (current.ExitCode == 0)
             {
-                return $"{configKey} 已是当前最优源（{winnerId}）";
+                var currentValue = ParsePipConfigValue(current.StandardOutput, configKey);
+                if (currentValue is not null
+                    && string.Equals(NormalizeIndexUrl(currentValue), NormalizeIndexUrl(url), StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"{configKey} 已是当前最优源（{winnerId}）";
+                }
+            }
+            else if (!IsPipConfigMissingKeyError(current))
+            {
+                return $"{configKey} 读取失败（退出码 {current.ExitCode}），保留现值";
             }
 
             var set = await RunAsync(python, ["-m", "pip", "config", "set", configKey, url], cancellationToken).ConfigureAwait(false);
@@ -239,7 +247,45 @@ public sealed class SourceMirrorPostInstaller
     }
 
     private static string NormalizeIndexUrl(string? value)
-        => (value ?? string.Empty).Trim().TrimEnd('/');
+        => (value ?? string.Empty).Trim().Trim('\'', '"').TrimEnd('/');
+
+    private static string? ParsePipConfigValue(string? output, string configKey)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var lines = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var line in lines)
+        {
+            var equalsIndex = line.IndexOf('=');
+            if (equalsIndex < 0)
+            {
+                continue;
+            }
+
+            var key = line[..equalsIndex].Trim();
+            if (key.Length > 0 && !string.Equals(key, configKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = line[(equalsIndex + 1)..].Trim();
+            return value.Length == 0 ? null : value;
+        }
+
+        var single = lines.Length > 0 ? lines[0].Trim() : null;
+        return string.IsNullOrWhiteSpace(single) ? null : single;
+    }
+
+    private static bool IsPipConfigMissingKeyError(ProcessResult result)
+    {
+        var text = (result.StandardOutput + "\n" + result.StandardError).Trim();
+        return text.Contains("No such key", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("No section", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("does not exist", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>直接读取 bucket 的 .git/config 中 origin 远程地址（不依赖 git 可执行文件）。</summary>
     private static string? ReadBucketRemoteUrl(string gitConfigPath)

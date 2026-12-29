@@ -78,8 +78,38 @@ internal sealed class SoftwareCatalogIndex
             DetectionDisplayNamePatterns = item.Detect?.DisplayNamePatterns.ToArray() ?? Array.Empty<string>(),
             DetectionPublisherPatterns = item.Detect?.PublisherPatterns.ToArray() ?? Array.Empty<string>(),
             DetectionAppxName = item.Detect?.AppxName ?? string.Empty,
-            DetectionFilePaths = item.Detect?.FilePaths.ToArray() ?? Array.Empty<string>()
+            DetectionFilePaths = item.Detect?.FilePaths.ToArray() ?? Array.Empty<string>(),
+            UninstallKind = item.Uninstall?.Kind ?? string.Empty,
+            UninstallPackageName = item.Uninstall?.PackageName ?? string.Empty,
+            PostInstallSummary = DescribePostInstall(item.PostInstall)
         };
+    }
+
+    /// <summary>生成装后处理摘要（不包含任何实际执行）。</summary>
+    public static string DescribePostInstall(PostInstallDefinition? postInstall)
+    {
+        if (postInstall is null)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        if (postInstall.DesktopShortcutRenames.Count > 0)
+        {
+            parts.Add($"重命名桌面快捷方式（{postInstall.DesktopShortcutRenames.Count} 项）");
+        }
+
+        if (postInstall.SourceMirrors.Count > 0)
+        {
+            parts.Add($"配置软件源镜像（{postInstall.SourceMirrors.Count} 项）");
+        }
+
+        if (postInstall.PwshCompletion is not null)
+        {
+            parts.Add("写入 pwsh 补全配置");
+        }
+
+        return string.Join("、", parts);
     }
 
     public IEnumerable<SoftwareItemDefinition> OrderedItems()

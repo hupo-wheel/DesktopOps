@@ -115,13 +115,23 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         if (request.DryRun)
         {
             var drySteps = plan.Steps
-                .Select(step => new SoftwareStepResult(
-                    step.PackageId,
-                    step.Name,
-                    Succeeded: true,
-                    Skipped: true,
-                    RebootRequired: false,
-                    $"[dry-run] {step.PhaseName} / {step.Action} / {step.SourceSummary}"))
+                .Select(step =>
+                {
+                    var postInstall = SoftwareCatalogIndex.DescribePostInstall(index.ById[step.PackageId].PostInstall);
+                    var message = $"[dry-run] {step.PhaseName} / {step.Action} / {step.SourceSummary}";
+                    if (postInstall.Length > 0)
+                    {
+                        message += $" / 装后：{postInstall}";
+                    }
+
+                    return new SoftwareStepResult(
+                        step.PackageId,
+                        step.Name,
+                        Succeeded: true,
+                        Skipped: true,
+                        RebootRequired: false,
+                        message);
+                })
                 .ToArray();
             return new SoftwareInstallResult(true, plan.Message)
             {
@@ -484,7 +494,14 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             var selector = new SourceMirrorSelector(routePolicy, _routeSelector);
             var installer = new SourceMirrorPostInstaller(_processRunner, selector, _scoopRootDirectory, _logger, _pythonExecutablePath);
             var outcomes = await installer.ApplyAsync(postInstall.SourceMirrors, cancellationToken).ConfigureAwait(false);
-            var messages = outcomes.Select(outcome => outcome.Message).Where(message => message.Length > 0).ToArray();
+            var messageList = outcomes.Select(outcome => outcome.Message).Where(message => message.Length > 0).ToList();
+            if (postInstall.SourceMirrors.Any(mirror => !string.IsNullOrWhiteSpace(mirror.PipConfigKey))
+                && GetPipIndexOverrideHint() is { Length: > 0 } overrideHint)
+            {
+                messageList.Add(overrideHint);
+            }
+
+            var messages = messageList.ToArray();
             if (outcomes.Any(outcome => outcome.FellBackToOfficial))
             {
                 await LogAsync(LogLevel.Warning, "software.install.sourceMirrorFallback", new Dictionary<string, object?>
@@ -846,7 +863,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 return step with { Message = step.Message + " （uv tool list 校验未执行，退出码 " + list.ExitCode + "）" };
             }
 
-            if (!list.StandardOutput.Contains(toolName, StringComparison.OrdinalIgnoreCase))
+            if (!UvToolListContains(list.StandardOutput, toolName))
             {
                 return new SoftwareStepResult(
                     id,
@@ -872,6 +889,31 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             && string.Equals(args[1], "install", StringComparison.OrdinalIgnoreCase)
             ? args[2]
             : null;
+
+    internal static bool UvToolListContains(string? output, string toolName)
+    {
+        if (string.IsNullOrWhiteSpace(output) || string.IsNullOrWhiteSpace(toolName))
+        {
+            return false;
+        }
+
+        foreach (var rawLine in output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var line = rawLine.TrimStart('-', ' ').Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            var firstToken = line.Split([' ', '\t'], 2, StringSplitOptions.RemoveEmptyEntries)[0];
+            if (string.Equals(firstToken, toolName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private string ResolveUvExecutable()
         => SoftwareExecutableResolver.ResolveUvExecutable(_pythonExecutablePath, _userBinDirectory);
@@ -971,13 +1013,18 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             step = step with { Message = step.Message + " 软件源镜像：" + string.Join("；", mirrorNotes) + "。" };
         }
 
-        if (step.Succeeded && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIP_INDEX_URL")))
+        if (step.Succeeded && GetPipIndexOverrideHint() is { Length: > 0 } overrideHint)
         {
-            step = step with { Message = step.Message + " 检测到环境变量 PIP_INDEX_URL，pip 会优先采用该环境变量而非本次写入的配置。" };
+            step = step with { Message = step.Message + " " + overrideHint };
         }
 
         return step;
     }
+
+    private static string GetPipIndexOverrideHint()
+        => string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PIP_INDEX_URL"))
+            ? string.Empty
+            : "检测到环境变量 PIP_INDEX_URL，pip 会优先采用该环境变量而非本次写入的配置。";
 
     private async Task<SoftwareStepResult> ExecuteCommandAsync(
         SoftwareItemDefinition item,
@@ -1106,14 +1153,23 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             ["scoopSource"] = scoopWinner,
             ["mainBucket"] = bucketWinner
         }).ConfigureAwait(false);
-        var result = await _processRunner.RunAsync(
-            new ProcessRequest
-            {
-                FileName = "powershell.exe",
-                Arguments = arguments,
-                Timeout = timeout
-            },
-            cancellationToken).ConfigureAwait(false);
+        ProcessResult result;
+        try
+        {
+            result = await _processRunner.RunAsync(
+                new ProcessRequest
+                {
+                    FileName = "powershell.exe",
+                    Arguments = arguments,
+                    Timeout = timeout
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            TryDeleteBootstrapFile(bootstrapPath);
+        }
+
         var step = ToResult(item, result, successCodes);
         return step.Succeeded
             ? step with { Message = step.Message + $" 镜像源：本体 {scoopWinner}、main bucket {bucketWinner}。" }
@@ -1143,10 +1199,10 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
 
         var official = SourceMirrorSelector.GetOfficialCandidate(group);
-        return new MirrorGroupChoice(groupId, official, [official], FellBackToOfficial: true, "未配置选路器，直接使用官方源。");
+        return new MirrorGroupChoice(groupId, official, [official], FellBackToOfficial: true, "未配置选路器，直接使用官方源。", new HashSet<string>(StringComparer.Ordinal) { official.Id! });
     }
 
-    /// <summary>按本机是否有 git 选出生效候选：无 git 时官方 install.ps1 走 zip 分支，优先取带 zipUrl 的候选。</summary>
+    /// <summary>按本机是否有 git 选出生效候选：无 git 时官方 install.ps1 走 zip 分支，优先取健康且带 zipUrl 的候选，再回退官方 zip。</summary>
     private static SourceMirrorCandidateDefinition? PickEffectiveCandidate(MirrorGroupChoice? choice, bool gitAvailable)
     {
         if (choice is null)
@@ -1157,6 +1213,22 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         if (gitAvailable || !string.IsNullOrWhiteSpace(choice.Best.ZipUrl))
         {
             return choice.Best;
+        }
+
+        var healthyZip = choice.Ranked.FirstOrDefault(candidate =>
+            choice.HealthyCandidateIds.Contains(candidate.Id!)
+            && !string.IsNullOrWhiteSpace(candidate.ZipUrl));
+        if (healthyZip is not null)
+        {
+            return healthyZip;
+        }
+
+        var officialZip = choice.Ranked.FirstOrDefault(candidate =>
+            candidate.Official == true
+            && !string.IsNullOrWhiteSpace(candidate.ZipUrl));
+        if (officialZip is not null)
+        {
+            return officialZip;
         }
 
         return choice.Ranked.FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate.ZipUrl)) ?? choice.Best;
@@ -1190,14 +1262,14 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
     {
         var directory = Path.Combine(Path.GetTempPath(), "DesktopOps");
         Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "install-scoop.ps1");
+        var path = Path.Combine(directory, "install-scoop-" + Guid.NewGuid().ToString("N") + ".ps1");
         var assembly = typeof(SoftwareInstallService).Assembly;
         using var stream = assembly.GetManifestResourceStream("DesktopOps.Infrastructure.Software.Scripts.install-scoop.ps1")
             ?? throw new InvalidOperationException("缺少内置脚本资源：install-scoop.ps1");
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);
         var bytes = buffer.ToArray();
-        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
         var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         if (!hasBom)
         {
@@ -1207,6 +1279,17 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
         file.Write(bytes);
         return path;
+    }
+
+    private static void TryDeleteBootstrapFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>把便携 zip 解压到当前用户 bin 目录（默认 %USERPROFILE%\.local\bin）并写入用户 PATH。</summary>
@@ -1233,46 +1316,152 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         var stripRoot = relativeNames.All(relative => relative.Contains('/'))
             && relativeNames.Select(relative => relative[..relative.IndexOf('/')]).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
         Directory.CreateDirectory(targetFull);
-        var extracted = 0;
+        var targetParent = Path.GetDirectoryName(targetFull)!;
+        var token = Guid.NewGuid().ToString("N");
+        var stagingFull = Path.Combine(targetParent, ".desktopops-userbin-staging-" + token);
+        var backupFull = Path.Combine(targetParent, ".desktopops-userbin-backup-" + token);
         var prefix = targetFull.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        foreach (var entry in fileEntries)
+        var stagingPrefix = stagingFull.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var applied = new List<(string Destination, string? Backup)>();
+        try
         {
-            var relative = entry.FullName.Replace('\\', '/');
-            if (stripRoot)
+            Directory.CreateDirectory(stagingFull);
+            var entries = new List<(string StagedPath, string Destination)>();
+            var extracted = 0;
+            foreach (var entry in fileEntries)
             {
-                relative = relative[(relative.IndexOf('/') + 1)..];
+                var relative = entry.FullName.Replace('\\', '/');
+                if (stripRoot)
+                {
+                    relative = relative[(relative.IndexOf('/') + 1)..];
+                }
+
+                if (string.IsNullOrWhiteSpace(relative))
+                {
+                    continue;
+                }
+
+                var destination = Path.GetFullPath(Path.Combine(targetFull, relative.Replace('/', Path.DirectorySeparatorChar)));
+                if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("压缩包条目越界：" + entry.FullName);
+                }
+
+                var staged = Path.GetFullPath(Path.Combine(stagingFull, relative.Replace('/', Path.DirectorySeparatorChar)));
+                if (!staged.StartsWith(stagingPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("压缩包条目越界：" + entry.FullName);
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
+                entry.ExtractToFile(staged, overwrite: true);
+                entries.Add((staged, destination));
+                extracted++;
             }
 
-            if (string.IsNullOrWhiteSpace(relative))
+            if (extracted == 0)
             {
-                continue;
+                return new SoftwareStepResult(id, name, false, false, false, "压缩包内未找到可解压文件。");
             }
 
-            var destination = Path.GetFullPath(Path.Combine(targetFull, relative.Replace('/', Path.DirectorySeparatorChar)));
-            if (!destination.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            Directory.CreateDirectory(backupFull);
+            foreach (var (staged, destination) in entries)
             {
-                throw new InvalidOperationException("压缩包条目越界：" + entry.FullName);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                string? backup = null;
+                if (File.Exists(destination))
+                {
+                    if (IsReparsePoint(destination))
+                    {
+                        throw new InvalidOperationException("目标文件是重解析点，拒绝覆盖：" + destination);
+                    }
+
+                    backup = Path.Combine(backupFull, applied.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    File.Move(destination, backup);
+                }
+
+                try
+                {
+                    File.Move(staged, destination);
+                }
+                catch
+                {
+                    if (backup is not null && File.Exists(backup) && !File.Exists(destination))
+                    {
+                        File.Move(backup, destination);
+                    }
+
+                    throw;
+                }
+
+                applied.Add((destination, backup));
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            entry.ExtractToFile(destination, overwrite: true);
-            extracted++;
-        }
+            _userPathAppender(targetFull);
+            var currentPath = Environment.GetEnvironmentVariable("Path") ?? string.Empty;
+            var segments = currentPath.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (!segments.Any(segment => string.Equals(segment.TrimEnd('\\'), targetFull.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+            {
+                Environment.SetEnvironmentVariable("Path", currentPath.Length == 0 ? targetFull : currentPath.TrimEnd(';') + ";" + targetFull);
+            }
 
-        if (extracted == 0)
+            return new SoftwareStepResult(id, name, true, false, false, $"已解压 {extracted} 个文件到 {targetFull}，并写入用户 PATH。");
+        }
+        catch
         {
-            return new SoftwareStepResult(id, name, false, false, false, "压缩包内未找到可解压文件。");
-        }
+            foreach (var (destination, backup) in applied.AsEnumerable().Reverse())
+            {
+                try
+                {
+                    if (File.Exists(destination))
+                    {
+                        File.Delete(destination);
+                    }
 
-        _userPathAppender(targetFull);
-        var currentPath = Environment.GetEnvironmentVariable("Path") ?? string.Empty;
-        var segments = currentPath.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (!segments.Any(segment => string.Equals(segment.TrimEnd('\\'), targetFull.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+                    if (backup is not null && File.Exists(backup))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                        File.Move(backup, destination);
+                    }
+                }
+                catch (Exception restoreException) when (restoreException is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            throw;
+        }
+        finally
         {
-            Environment.SetEnvironmentVariable("Path", currentPath.Length == 0 ? targetFull : currentPath.TrimEnd(';') + ";" + targetFull);
+            TryDeleteDirectory(stagingFull);
+            TryDeleteDirectory(backupFull);
         }
+    }
 
-        return new SoftwareStepResult(id, name, true, false, false, $"已解压 {extracted} 个文件到 {targetFull}，并写入用户 PATH。");
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>把目录追加到 HKCU\Environment\Path（保留原值类型，已存在时不重复写入）。</summary>
@@ -1576,17 +1765,56 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         string archivePath,
         IProgress<SoftwareInstallProgress>? progress)
     {
-        var target = Path.Combine(_toolsDirectory, item.Id!);
+        var target = Path.GetFullPath(Path.Combine(_toolsDirectory, item.Id!));
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解压", 0, $"解压到 {target}…"));
-        if (Directory.Exists(target))
+        if (Directory.Exists(target) && IsReparsePoint(target))
         {
-            Directory.Delete(target, recursive: true);
+            throw new InvalidOperationException("工具目录是重解析点，拒绝覆盖：" + target);
         }
 
-        Directory.CreateDirectory(target);
-        ZipFile.ExtractToDirectory(archivePath, target, overwriteFiles: true);
-        var message = $"已解压到 {target}；请将该目录加入 PATH 后使用。";
-        return new SoftwareStepResult(item.Id!, item.Name!, true, false, false, message);
+        var parent = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(parent);
+        var token = Guid.NewGuid().ToString("N");
+        var staging = Path.Combine(parent, "." + item.Id + ".staging-" + token);
+        var backup = Path.Combine(parent, "." + item.Id + ".backup-" + token);
+        var movedOld = false;
+        var movedNew = false;
+        try
+        {
+            Directory.CreateDirectory(staging);
+            ZipFile.ExtractToDirectory(archivePath, staging, overwriteFiles: true);
+            if (Directory.Exists(target))
+            {
+                Directory.Move(target, backup);
+                movedOld = true;
+            }
+
+            try
+            {
+                Directory.Move(staging, target);
+                movedNew = true;
+            }
+            catch
+            {
+                if (movedOld && Directory.Exists(backup) && !Directory.Exists(target))
+                {
+                    Directory.Move(backup, target);
+                }
+
+                throw;
+            }
+
+            var message = $"已解压到 {target}；请将该目录加入 PATH 后使用。";
+            return new SoftwareStepResult(item.Id!, item.Name!, true, false, false, message);
+        }
+        finally
+        {
+            TryDeleteDirectory(staging);
+            if (movedNew)
+            {
+                TryDeleteDirectory(backup);
+            }
+        }
     }
 
     private static SoftwareStepResult ToResult(

@@ -155,6 +155,9 @@ public sealed class SoftwareItemDefinition
 
     public InstallDefinition? Install { get; set; }
 
+    /// <summary>可选的包管理器卸载规则（pip / uvTool）；未声明时走 Windows 注册表/Appx 卸载通道。</summary>
+    public SoftwareUninstallDefinition? Uninstall { get; set; }
+
     public PostInstallDefinition? PostInstall { get; set; }
 
     public SoftwareDetectionDefinition? Detect { get; set; }
@@ -244,6 +247,9 @@ public sealed class DownloadDefinition
 
     public string? FileNameRegex { get; set; }
 
+    /// <summary>期望下载文件的 SHA-256（64 位十六进制）；scoop 引导脚本强制要求，直链配置后强制校验。</summary>
+    public string? Sha256 { get; set; }
+
     public string? Command { get; set; }
 
     public string? FallbackCommand { get; set; }
@@ -274,6 +280,16 @@ public sealed class InstallDefinition
     public List<string> SourceMirrorGroups { get; set; } = [];
 }
 
+/// <summary>包管理器卸载定义：包名作为独立参数传给进程执行器，不拼 shell 命令行。</summary>
+public sealed class SoftwareUninstallDefinition
+{
+    /// <summary>卸载通道：pip / uvTool。</summary>
+    public string? Kind { get; set; }
+
+    /// <summary>包名（如 uv、ww-manager），禁止以短横线开头或含空白。</summary>
+    public string? PackageName { get; set; }
+}
+
 /// <summary>压缩包内 PowerShell 脚本执行定义。</summary>
 public sealed class BundleScriptDefinition
 {
@@ -301,13 +317,26 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly Regex PipConfigKeyRegex = new(@"^[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]{1,63}$", RegexOptions.Compiled);
 
+    private static readonly Regex UninstallPackageRegex = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", RegexOptions.Compiled);
+
+    private static readonly Regex Sha256Regex = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> UninstallKinds = new(StringComparer.OrdinalIgnoreCase) { "pip", "uvTool" };
+
     private static readonly HashSet<string> PwshCompletionTools = new(StringComparer.OrdinalIgnoreCase) { "uv", "pip", "ww" };
 
-    /// <summary>download.type 与 install.kind 的兼容白名单（fail-closed：未知组合一律拒绝）。</summary>
+    private static readonly HashSet<string> SourceMirrorGroupKinds = new(StringComparer.OrdinalIgnoreCase) { "gitRepo", "pypiIndex" };
+
+    private static readonly HashSet<string> CommandWhitelist = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "python", "uv", "pwsh", "powershell.exe"
+    };
+
+    /// <summary>download.type 与 install.kind 的兼容白名单（fail-closed：未知组合一律拒绝；direct 下载文件不由 command 执行器消费，故不放行 direct→command）。</summary>
     private static readonly Dictionary<string, HashSet<string>> CompatibleInstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
         ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport" },
-        ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport", "command", "scoop" },
+        ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport", "scoop" },
         ["winget"] = new(StringComparer.OrdinalIgnoreCase) { "winget" },
         ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool", "pip" },
         ["manual"] = new(StringComparer.OrdinalIgnoreCase) { "manual", "interactive" },
@@ -357,6 +386,7 @@ public static class SoftwareCatalogManifestLoader
         Require(document.Items.Count > 0, "items 不能为空。");
 
         var mirrorGroupIds = new HashSet<string>(StringComparer.Ordinal);
+        var mirrorGroupsById = new Dictionary<string, SourceMirrorGroupDefinition>(StringComparer.Ordinal);
         if (document.RoutePolicy is { } policy)
         {
             Require(policy.ProbeTimeoutMilliseconds is > 100 and <= 60000, "routePolicy.probeTimeoutMilliseconds 必须在 101-60000。");
@@ -376,8 +406,10 @@ public static class SoftwareCatalogManifestLoader
                 Require(mirror.Prefix is not null, "routePolicy.githubMirrors.prefix 不能为空：" + mirror.Id);
                 if (mirror.Prefix!.Length > 0)
                 {
-                    Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
-                        "routePolicy.githubMirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
+                    Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri)
+                        && uri.Scheme == Uri.UriSchemeHttps
+                        && string.IsNullOrEmpty(uri.UserInfo),
+                        "routePolicy.githubMirrors.prefix 必须为不含用户名密码的 HTTPS 绝对地址：" + mirror.Id);
                 }
             }
 
@@ -386,8 +418,10 @@ public static class SoftwareCatalogManifestLoader
                 Require(IsId(mirror.Id), "routePolicy.mirrors.id 非法：" + mirror.Id);
                 Require(mirrorIds.Add(mirror.Id!), "routePolicy.mirrors.id 重复：" + mirror.Id);
                 Require(!string.IsNullOrWhiteSpace(mirror.Prefix), "routePolicy.mirrors.prefix 不能为空：" + mirror.Id);
-                Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
-                    "routePolicy.mirrors.prefix 必须为 HTTPS 绝对地址：" + mirror.Id);
+                Require(Uri.TryCreate(mirror.Prefix, UriKind.Absolute, out var uri)
+                    && uri.Scheme == Uri.UriSchemeHttps
+                    && string.IsNullOrEmpty(uri.UserInfo),
+                    "routePolicy.mirrors.prefix 必须为不含用户名密码的 HTTPS 绝对地址：" + mirror.Id);
                 foreach (var host in mirror.Hosts)
                 {
                     Require(!string.IsNullOrWhiteSpace(host) && !host.Contains('/') && !host.Contains(':'),
@@ -399,7 +433,9 @@ public static class SoftwareCatalogManifestLoader
             {
                 Require(IsId(group.Id), "routePolicy.sourceMirrorGroups.id 非法：" + group.Id);
                 Require(mirrorGroupIds.Add(group.Id!), "routePolicy.sourceMirrorGroups.id 重复：" + group.Id);
-                Require(!string.IsNullOrWhiteSpace(group.Kind), "routePolicy.sourceMirrorGroups.kind 不能为空：" + group.Id);
+                mirrorGroupsById[group.Id!] = group;
+                Require(!string.IsNullOrWhiteSpace(group.Kind) && SourceMirrorGroupKinds.Contains(group.Kind!),
+                    "routePolicy.sourceMirrorGroups.kind 非法（仅允许 gitRepo / pypiIndex）：" + group.Id);
                 Require(group.Candidates.Count > 0, "routePolicy.sourceMirrorGroups.candidates 不能为空：" + group.Id);
                 var candidateIds = new HashSet<string>(StringComparer.Ordinal);
                 var officialCount = 0;
@@ -408,18 +444,24 @@ public static class SoftwareCatalogManifestLoader
                 {
                     Require(IsId(candidate.Id), "sourceMirrorGroups.candidates.id 非法：" + candidate.Id);
                     Require(candidateIds.Add(candidate.Id!), "sourceMirrorGroups.candidates.id 重复：" + group.Id + "/" + candidate.Id);
-                    Require(Uri.TryCreate(candidate.Url, UriKind.Absolute, out var candidateUri) && candidateUri.Scheme == Uri.UriSchemeHttps,
-                        $"sourceMirrorGroups 候选 url 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                    Require(Uri.TryCreate(candidate.Url, UriKind.Absolute, out var candidateUri)
+                        && candidateUri.Scheme == Uri.UriSchemeHttps
+                        && string.IsNullOrEmpty(candidateUri.UserInfo),
+                        $"sourceMirrorGroups 候选 url 必须为不含用户名密码的 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
                     if (!string.IsNullOrWhiteSpace(candidate.ZipUrl))
                     {
-                        Require(Uri.TryCreate(candidate.ZipUrl, UriKind.Absolute, out var zipUri) && zipUri.Scheme == Uri.UriSchemeHttps,
-                            $"sourceMirrorGroups 候选 zipUrl 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                        Require(Uri.TryCreate(candidate.ZipUrl, UriKind.Absolute, out var zipUri)
+                            && zipUri.Scheme == Uri.UriSchemeHttps
+                            && string.IsNullOrEmpty(zipUri.UserInfo),
+                            $"sourceMirrorGroups 候选 zipUrl 必须为不含用户名密码的 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
                     }
 
                     if (!string.IsNullOrWhiteSpace(candidate.ProbeUrl))
                     {
-                        Require(Uri.TryCreate(candidate.ProbeUrl, UriKind.Absolute, out var probeUri) && probeUri.Scheme == Uri.UriSchemeHttps,
-                            $"sourceMirrorGroups 候选 probeUrl 必须为 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
+                        Require(Uri.TryCreate(candidate.ProbeUrl, UriKind.Absolute, out var probeUri)
+                            && probeUri.Scheme == Uri.UriSchemeHttps
+                            && string.IsNullOrEmpty(probeUri.UserInfo),
+                            $"sourceMirrorGroups 候选 probeUrl 必须为不含用户名密码的 HTTPS 绝对地址：{group.Id}/{candidate.Id}");
                     }
 
                     if (candidate.Official == true)
@@ -458,8 +500,9 @@ public static class SoftwareCatalogManifestLoader
                 Require(item.DefaultSelected != true, "开发工具不能默认勾选：" + item.Id);
             }
 
-            ValidateDownload(item, mirrorGroupIds);
-            ValidatePostInstall(item, mirrorGroupIds);
+            ValidateDownload(item, mirrorGroupIds, mirrorGroupsById);
+            ValidateUninstall(item);
+            ValidatePostInstall(item, mirrorGroupIds, mirrorGroupsById);
             ValidateDetect(item);
         }
 
@@ -482,11 +525,19 @@ public static class SoftwareCatalogManifestLoader
         ValidateAcyclic(document.Items, byId);
     }
 
-    private static void ValidateDownload(SoftwareItemDefinition item, HashSet<string> mirrorGroupIds)
+    private static void ValidateDownload(
+        SoftwareItemDefinition item,
+        HashSet<string> mirrorGroupIds,
+        Dictionary<string, SourceMirrorGroupDefinition> mirrorGroupsById)
     {
         var download = item.Download;
         Require(download is not null && download.Type is not null && DownloadTypes.Contains(download.Type),
             "items.download.type 非法：" + item.Id);
+        if (!string.IsNullOrWhiteSpace(download!.Sha256))
+        {
+            Require(Sha256Regex.IsMatch(download.Sha256!), "items.download.sha256 必须为 64 位十六进制：" + item.Id);
+        }
+
         var type = download!.Type!;
         switch (type.ToLowerInvariant())
         {
@@ -513,8 +564,10 @@ public static class SoftwareCatalogManifestLoader
                         .Replace("{asset}", "asset.exe", StringComparison.Ordinal);
                     Require(sample.IndexOfAny(['{', '}']) < 0,
                         "githubRelease.urls 模板包含不支持的占位符：" + item.Id);
-                    Require(Uri.TryCreate(sample, UriKind.Absolute, out var templateUri) && templateUri.Scheme == Uri.UriSchemeHttps,
-                        "githubRelease.urls 模板必须为 HTTPS 绝对地址：" + item.Id);
+                    Require(Uri.TryCreate(sample, UriKind.Absolute, out var templateUri)
+                        && templateUri.Scheme == Uri.UriSchemeHttps
+                        && string.IsNullOrEmpty(templateUri.UserInfo),
+                        "githubRelease.urls 模板必须为不含用户名密码的 HTTPS 绝对地址：" + item.Id);
                 }
 
                 break;
@@ -530,8 +583,10 @@ public static class SoftwareCatalogManifestLoader
                 foreach (var url in urls)
                 {
                     Require(url.IndexOfAny(['{', '}']) < 0, "direct 来源 url 不能包含占位符：" + item.Id);
-                    Require(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps,
-                        "direct 来源 url 必须为 HTTPS：" + item.Id);
+                    Require(Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                        && uri.Scheme == Uri.UriSchemeHttps
+                        && string.IsNullOrEmpty(uri.UserInfo),
+                        "direct 来源 url 必须为不含用户名密码的 HTTPS：" + item.Id);
                 }
 
                 break;
@@ -539,14 +594,22 @@ public static class SoftwareCatalogManifestLoader
                 Require(!string.IsNullOrWhiteSpace(download.PackageId), "winget.packageId 不能为空：" + item.Id);
                 break;
             case "command":
-                Require(!string.IsNullOrWhiteSpace(download.Command), "command.command 不能为空：" + item.Id);
+                Require(IsAllowedCommand(download.Command),
+                    "command.command 不在白名单（仅允许 python / uv / pwsh / powershell.exe）：" + item.Id);
+                if (!string.IsNullOrWhiteSpace(download.FallbackCommand))
+                {
+                    Require(IsAllowedCommand(download.FallbackCommand),
+                        "command.fallbackCommand 不在白名单（仅允许 python / uv / pwsh / powershell.exe）：" + item.Id);
+                }
+
                 break;
             case "manual":
                 if (!string.IsNullOrWhiteSpace(download.Url))
                 {
                     Require(Uri.TryCreate(download.Url, UriKind.Absolute, out var uri)
-                        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp),
-                        "manual.url 必须为绝对 HTTP(S) 地址：" + item.Id);
+                        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+                        && string.IsNullOrEmpty(uri.UserInfo),
+                        "manual.url 必须为不含用户名密码的绝对 HTTP(S) 地址：" + item.Id);
                 }
 
                 break;
@@ -593,6 +656,8 @@ public static class SoftwareCatalogManifestLoader
                 "scoop kind 需搭配 download.type: direct 的官方 install.ps1：" + item.Id);
             Require(install.SourceMirrorGroups.Count == 2,
                 "scoop kind 需要两个 sourceMirrorGroups（依次为 [本体源, main bucket 源]）：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(item.Download?.Sha256),
+                "scoop kind 必须为官方 install.ps1 配置 download.sha256（固定脚本内容）：" + item.Id);
         }
 
         if (string.Equals(install.Kind, "pip", StringComparison.OrdinalIgnoreCase))
@@ -608,9 +673,86 @@ public static class SoftwareCatalogManifestLoader
             Require(mirrorGroupIds.Contains(groupId),
                 $"items.install.sourceMirrorGroups 引用了不存在的镜像组：{item.Id} -> {groupId}");
         }
+
+        if (string.Equals(install.Kind, "scoop", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var groupId in install.SourceMirrorGroups)
+            {
+                Require(string.Equals(mirrorGroupsById[groupId].Kind, "gitRepo", StringComparison.OrdinalIgnoreCase),
+                    $"scoop 的 sourceMirrorGroups 必须引用 gitRepo 镜像组：{item.Id} -> {groupId}");
+            }
+        }
+        else if (string.Equals(install.Kind, "pip", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(install.Kind, "uvTool", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var groupId in install.SourceMirrorGroups)
+            {
+                Require(string.Equals(mirrorGroupsById[groupId].Kind, "pypiIndex", StringComparison.OrdinalIgnoreCase),
+                    $"{install.Kind} 的 sourceMirrorGroups 必须引用 pypiIndex 镜像组：{item.Id} -> {groupId}");
+            }
+        }
     }
 
-    private static void ValidatePostInstall(SoftwareItemDefinition item, HashSet<string> mirrorGroupIds)
+    private static bool IsAllowedCommand(string? command)
+        => !string.IsNullOrWhiteSpace(command)
+            && command.IndexOfAny(['/', '\\', ' ', '\t', '\r', '\n', '"']) < 0
+            && CommandWhitelist.Contains(command);
+
+    private static void ValidateUninstall(SoftwareItemDefinition item)
+    {
+        if (item.Uninstall is not { } uninstall)
+        {
+            return;
+        }
+
+        Require(!string.IsNullOrWhiteSpace(uninstall.Kind) && UninstallKinds.Contains(uninstall.Kind!),
+            "items.uninstall.kind 仅支持 pip / uvTool：" + item.Id);
+        Require(!string.IsNullOrWhiteSpace(uninstall.PackageName) && UninstallPackageRegex.IsMatch(uninstall.PackageName!),
+            "items.uninstall.packageName 非法（仅允许字母数字开头的包名，不含空白或前导短横线）：" + item.Id);
+        Require(!string.Equals(item.Install?.Kind, "scoop", StringComparison.OrdinalIgnoreCase),
+            "Scoop 本体条目不支持包管理器自动卸载（避免连带删除全部 Scoop 应用），请只写手动卸载说明：" + item.Id);
+
+        var kind = uninstall.Kind!.ToLowerInvariant();
+        var commandArgs = item.Download?.Args.Count > 0
+            ? item.Download.Args
+            : (item.Install?.Arguments ?? []);
+        if (kind == "pip")
+        {
+            Require(string.Equals(item.Install?.Kind, "pip", StringComparison.OrdinalIgnoreCase),
+                "items.uninstall.kind 为 pip 时 install.kind 必须为 pip：" + item.Id);
+            var installIndex = commandArgs.FindIndex(static arg =>
+                string.Equals(arg, "install", StringComparison.OrdinalIgnoreCase));
+            var hasPackage = installIndex >= 0
+                && commandArgs.Skip(installIndex + 1).Any(arg =>
+                    !arg.StartsWith('-') && string.Equals(arg, uninstall.PackageName, StringComparison.OrdinalIgnoreCase));
+            Require(hasPackage,
+                $"items.uninstall.packageName 与 pip install 命令中的包名不一致（卸载：{uninstall.PackageName}）：{item.Id}");
+        }
+        else if (kind == "uvtool")
+        {
+            Require(string.Equals(item.Install?.Kind, "uvTool", StringComparison.OrdinalIgnoreCase),
+                "items.uninstall.kind 为 uvTool 时 install.kind 必须为 uvTool：" + item.Id);
+            var command = item.Download?.Command;
+            Require(!string.IsNullOrWhiteSpace(command)
+                && string.Equals(
+                    Path.GetFileNameWithoutExtension(command),
+                    "uv",
+                    StringComparison.OrdinalIgnoreCase),
+                "items.uninstall.kind 为 uvTool 时 download.command 必须为 uv：" + item.Id);
+            var shapeValid = commandArgs.Count >= 3
+                && string.Equals(commandArgs[0], "tool", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(commandArgs[1], "install", StringComparison.OrdinalIgnoreCase);
+            var installedName = shapeValid ? commandArgs[2] : "(无法解析)";
+            Require(shapeValid
+                && string.Equals(commandArgs[2], uninstall.PackageName, StringComparison.OrdinalIgnoreCase),
+                $"items.uninstall.packageName 与 uv tool install 命令中的包名不一致（安装包：{installedName}，卸载：{uninstall.PackageName}）：{item.Id}");
+        }
+    }
+
+    private static void ValidatePostInstall(
+        SoftwareItemDefinition item,
+        HashSet<string> mirrorGroupIds,
+        Dictionary<string, SourceMirrorGroupDefinition> mirrorGroupsById)
     {
         if (item.PostInstall is not { } postInstall)
         {
@@ -634,6 +776,18 @@ public static class SoftwareCatalogManifestLoader
                 $"items.postInstall.sourceMirrors 引用了不存在的镜像组：{item.Id} -> {mirror.Group}");
             Require(!string.IsNullOrWhiteSpace(mirror.ConfigKey) || !string.IsNullOrWhiteSpace(mirror.Bucket) || !string.IsNullOrWhiteSpace(mirror.PipConfigKey),
                 "items.postInstall.sourceMirrors 至少需要 configKey、bucket 或 pipConfigKey：" + item.Id);
+            if (!string.IsNullOrWhiteSpace(mirror.ConfigKey) || !string.IsNullOrWhiteSpace(mirror.Bucket))
+            {
+                Require(string.Equals(mirrorGroupsById[mirror.Group!].Kind, "gitRepo", StringComparison.OrdinalIgnoreCase),
+                    $"items.postInstall.sourceMirrors 的 configKey / bucket 必须引用 gitRepo 镜像组：{item.Id} -> {mirror.Group}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(mirror.PipConfigKey))
+            {
+                Require(string.Equals(mirrorGroupsById[mirror.Group!].Kind, "pypiIndex", StringComparison.OrdinalIgnoreCase),
+                    $"items.postInstall.sourceMirrors 的 pipConfigKey 必须引用 pypiIndex 镜像组：{item.Id} -> {mirror.Group}");
+            }
+
             if (!string.IsNullOrWhiteSpace(mirror.ConfigKey))
             {
                 Require(ConfigKeyRegex.IsMatch(mirror.ConfigKey!), "items.postInstall.sourceMirrors.configKey 非法：" + item.Id);

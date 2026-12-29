@@ -48,6 +48,13 @@ public sealed class SoftwareCatalogTests
         uv.Download.Args.Should().ContainInOrder("-m", "pip", "install");
         uv.Download.Args.Should().Contain("uv");
         uv.Install!.Kind.Should().Be("pip");
+        uv.Uninstall.Should().NotBeNull();
+        uv.Uninstall!.Kind.Should().Be("pip");
+        uv.Uninstall.PackageName.Should().Be("uv");
+        ww.Detect!.FilePaths.Should().ContainSingle(path => path.Contains("ww.exe", StringComparison.Ordinal));
+        ww.Uninstall!.Kind.Should().Be("uvTool");
+        ww.Uninstall.PackageName.Should().Be("ww-manager");
+        document.Items.Single(item => item.Id == "scoop").Uninstall.Should().BeNull("Scoop 本体必须保留为手动卸载");
         uv.Install.SourceMirrorGroups.Should().Contain("pip-index");
         uv.PostInstall!.PwshCompletion.Should().NotBeNull();
         uv.PostInstall!.PwshCompletion!.Tools.Should().Contain("uv");
@@ -461,6 +468,7 @@ public sealed class SoftwareCatalogTests
                 download:
                   type: direct
                   url: 'https://a.example/install.ps1'
+                  sha256: '0000000000000000000000000000000000000000000000000000000000000000'
                   fileName: install.ps1
                 install:
                   kind: scoop
@@ -629,6 +637,437 @@ public sealed class SoftwareCatalogTests
 
         act.Should().Throw<SoftwareCatalogException>().WithMessage("*pipConfigKey*");
     }
+
+    [Fact]
+    public void Loader_Rejects_Direct_Command_Pair_Because_Command_Does_Not_Consume_Download()
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(
+            """
+              - id: directcommand
+                name: Direct Command
+                publisher: Test
+                version: latest
+                category: 工具
+                phase: 2
+                download:
+                  type: direct
+                  url: 'https://example.com/tool.ps1'
+                install:
+                  kind: command
+                  successExitCodes: [0]
+            """));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*不兼容*");
+    }
+
+    [Theory]
+    [InlineData("kind: badkind", "*uninstall.kind*")]
+    [InlineData("kind: pip|packageName: '-x'", "*packageName*")]
+    public void Loader_Rejects_Invalid_Uninstall_Rules(string uninstallFields, string expectedMessagePart)
+    {
+        using var workspace = new TestWorkspace();
+        var uninstallBlock = "    uninstall:\n      " + string.Join("\n      ", uninstallFields.Split('|'));
+        var item = string.Join("\n",
+        [
+            "  - id: baduninstall",
+            "    name: Bad Uninstall",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 6",
+            "    download:",
+            "      type: command",
+            "      command: python",
+            "      args: [-m, pip, install, uv]",
+            "    install:",
+            "      kind: pip",
+            "      sourceMirrorGroups: [pip-index]",
+            "      successExitCodes: [0]",
+            uninstallBlock
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: pip-index",
+            "      kind: pypiIndex",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://pypi.org/simple'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/simple'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage(expectedMessagePart);
+    }
+
+    [Fact]
+    public void Loader_Forbids_Package_Uninstall_For_Scoop_Bootstrap()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: scoop",
+            "    name: Scoop",
+            "    publisher: ScoopInstaller",
+            "    version: latest",
+            "    category: 开发",
+            "    phase: 6",
+            "    download:",
+            "      type: direct",
+            "      url: 'https://raw.githubusercontent.com/ScoopInstaller/Install/master/install.ps1'",
+            "      sha256: '0000000000000000000000000000000000000000000000000000000000000000'",
+            "    install:",
+            "      kind: scoop",
+            "      sourceMirrorGroups: [scoop-source, scoop-main-bucket]",
+            "      successExitCodes: [0]",
+            "    uninstall:",
+            "      kind: pip",
+            "      packageName: uv"
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: scoop-source",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://github.com/ScoopInstaller/Scoop.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/scoop.git'",
+            "    - id: scoop-main-bucket",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://github.com/ScoopInstaller/Main.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/main.git'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*Scoop 本体*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Pip_Uninstall_Package_That_Does_Not_Match_Install_Command()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: uv",
+            "    name: uv",
+            "    publisher: Astral Software",
+            "    version: latest",
+            "    category: 开发",
+            "    phase: 6",
+            "    download:",
+            "      type: command",
+            "      command: python",
+            "      args: [-m, pip, install, --upgrade, uv]",
+            "    install:",
+            "      kind: pip",
+            "      sourceMirrorGroups: [pip-index]",
+            "      successExitCodes: [0]",
+            "    uninstall:",
+            "      kind: pip",
+            "      packageName: uvx"
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: pip-index",
+            "      kind: pypiIndex",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://pypi.org/simple'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/simple'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>()
+            .WithMessage("*uninstall.packageName*pip install*uvx*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_UvTool_Uninstall_Package_That_Does_Not_Match_Install_Command()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: ww-climanager",
+            "    name: ww-climanager",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 依赖收尾",
+            "    phase: 7",
+            "    download:",
+            "      type: command",
+            "      command: uv",
+            "      args: [tool, install, ww-manager]",
+            "    install:",
+            "      kind: uvTool",
+            "      sourceMirrorGroups: [pip-index]",
+            "      successExitCodes: [0]",
+            "    uninstall:",
+            "      kind: uvTool",
+            "      packageName: ww"
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: pip-index",
+            "      kind: pypiIndex",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://pypi.org/simple'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/simple'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>()
+            .WithMessage("*uninstall.packageName*ww-manager*ww*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_UvTool_Uninstall_When_Download_Command_Is_Not_Uv()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: ww-climanager",
+            "    name: ww-climanager",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 依赖收尾",
+            "    phase: 7",
+            "    download:",
+            "      type: command",
+            "      command: python",
+            "      args: [tool, install, ww-manager]",
+            "    install:",
+            "      kind: uvTool",
+            "      sourceMirrorGroups: [pip-index]",
+            "      successExitCodes: [0]",
+            "    uninstall:",
+            "      kind: uvTool",
+            "      packageName: ww-manager"
+        ]);
+        var groups = string.Join("\n",
+        [
+            "    - id: pip-index",
+            "      kind: pypiIndex",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://pypi.org/simple'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://mirror.example.com/simple'"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>()
+            .WithMessage("*download.command*uv*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Unknown_Source_Mirror_Group_Kind()
+    {
+        using var workspace = new TestWorkspace();
+        var groups = string.Join("\n",
+        [
+            "    - id: g1",
+            "      kind: svnRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://a.example/repo'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://b.example/repo'"
+        ]);
+        var item = string.Join("\n",
+        [
+            "  - id: manualtool",
+            "    name: Manual",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 2",
+            "    download:",
+            "      type: manual",
+            "    install:",
+            "      kind: manual",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*sourceMirrorGroups.kind*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Command_Not_In_Whitelist()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: badcmd",
+            "    name: Bad Cmd",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 2",
+            "    download:",
+            "      type: command",
+            "      command: cmd.exe",
+            "      args: ['/c', 'echo hi']",
+            "    install:",
+            "      kind: command",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*command.command*白名单*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Fallback_Command_Not_In_Whitelist()
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: badfallback",
+            "    name: Bad Fallback",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 2",
+            "    download:",
+            "      type: command",
+            "      command: python",
+            "      fallbackCommand: 'C:\\evil\\tool.exe'",
+            "      args: ['-m', 'pip', 'install', 'demo']",
+            "    install:",
+            "      kind: command",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", MinimalCatalog(item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*fallbackCommand*白名单*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Mirror_Group_Kind_Mismatch()
+    {
+        using var workspace = new TestWorkspace();
+        var groups = string.Join("\n",
+        [
+            "    - id: g1",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://a.example/repo.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://b.example/repo.git'"
+        ]);
+        var item = string.Join("\n",
+        [
+            "  - id: badpip",
+            "    name: Bad Pip",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 2",
+            "    download:",
+            "      type: command",
+            "      command: python",
+            "      args: ['-m', 'pip', 'install', 'demo']",
+            "    install:",
+            "      kind: pip",
+            "      sourceMirrorGroups: [g1]",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*pip*pypiIndex*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Mirror_Candidate_With_UserInfo()
+    {
+        using var workspace = new TestWorkspace();
+        var groups = string.Join("\n",
+        [
+            "    - id: g1",
+            "      kind: gitRepo",
+            "      candidates:",
+            "        - id: official",
+            "          url: 'https://user:pass@a.example/repo.git'",
+            "          official: true",
+            "        - id: mirror",
+            "          url: 'https://b.example/repo.git'"
+        ]);
+        var item = string.Join("\n",
+        [
+            "  - id: manualtool",
+            "    name: Manual",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 工具",
+            "    phase: 2",
+            "    download:",
+            "      type: manual",
+            "    install:",
+            "      kind: manual",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("catalog.yaml", CatalogWithGroups(groups, item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*用户名密码*");
+    }
+
+    private static string CatalogWithGroups(string groupsYaml, string itemYaml)
+        => string.Join("\n",
+        [
+            "schemaVersion: 1",
+            "kind: desktopops.software-catalog",
+            "metadata:",
+            "  id: test",
+            "  requiresApproval: true",
+            "routePolicy:",
+            "  probeTimeoutMilliseconds: 2500",
+            "  latencyWeight: 0.6",
+            "  throughputWeight: 0.4",
+            "  sourceMirrorGroups:",
+            groupsYaml,
+            "items:",
+            itemYaml
+        ]);
 
     private static string MinimalCatalog(string items)
         => $$"""

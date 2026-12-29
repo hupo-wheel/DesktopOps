@@ -115,10 +115,10 @@ internal static class SoftwareExecutableResolver
         return "uv";
     }
 
-    /// <summary>读取注册表 PythonCore 各版本安装目录（HKLM/HKCU）。</summary>
+    /// <summary>读取注册表 PythonCore 各版本安装目录（HKLM/HKCU），按版本从高到低排序。</summary>
     public static List<string> ReadPythonInstallPaths()
     {
-        var results = new List<string>();
+        var found = new List<(Version Version, string Path)>();
         foreach (var (root, subKeyPath) in new[]
                  {
                      (Win32Registry.LocalMachine, @"SOFTWARE\Python\PythonCore"),
@@ -142,13 +142,25 @@ internal static class SoftwareExecutableResolver
                         var trimmed = installPath.TrimEnd('\\', '/');
                         if (trimmed.Length > 0 && Directory.Exists(trimmed))
                         {
-                            results.Add(trimmed);
+                            found.Add((ParsePythonRegistryVersion(versionKeyName), trimmed));
                         }
                     }
                 }
             }
             catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException or IOException)
             {
+            }
+        }
+
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in found
+                     .OrderByDescending(entry => entry.Version)
+                     .ThenBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            if (seen.Add(item.Path))
+            {
+                results.Add(item.Path);
             }
         }
 
@@ -182,10 +194,46 @@ internal static class SoftwareExecutableResolver
             yield break;
         }
 
-        foreach (var directory in directories.OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase))
+        foreach (var directory in OrderPythonInstallDirectories(directories))
         {
             yield return directory;
         }
+    }
+
+    internal static IEnumerable<string> OrderPythonInstallDirectories(IEnumerable<string> directories)
+        => directories
+            .OrderByDescending(ParsePythonDirectoryVersion)
+            .ThenByDescending(path => path, StringComparer.OrdinalIgnoreCase);
+
+    private static Version ParsePythonRegistryVersion(string versionKeyName)
+    {
+        var dash = versionKeyName.IndexOf('-');
+        var text = dash >= 0 ? versionKeyName[..dash] : versionKeyName;
+        return Version.TryParse(text, out var version) ? version : new Version(0, 0);
+    }
+
+    internal static Version ParsePythonDirectoryVersion(string directory)
+    {
+        var name = Path.GetFileName(directory.TrimEnd('\\', '/'));
+        if (!name.StartsWith("Python", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Version(0, 0);
+        }
+
+        var digits = name["Python".Length..];
+        if (digits.Length == 0 || !digits.All(char.IsDigit))
+        {
+            return new Version(0, 0);
+        }
+
+        if (digits.Length == 1)
+        {
+            return new Version(digits[0] - '0', 0);
+        }
+
+        return int.TryParse(digits.AsSpan(1), out var minor)
+            ? new Version(digits[0] - '0', minor)
+            : new Version(0, 0);
     }
 
     private static string? SearchExecutableOnPath(string command)

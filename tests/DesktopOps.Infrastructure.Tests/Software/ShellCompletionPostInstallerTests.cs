@@ -152,6 +152,43 @@ public sealed class ShellCompletionPostInstallerTests
     }
 
     [Fact]
+    public async Task Apply_Does_Not_Append_Duplicate_When_Managed_Marker_Is_Malformed()
+    {
+        using var workspace = new TestWorkspace();
+        var profileDirectory = workspace.CreateDirectory("PowerShell");
+        var profilePath = Path.Combine(profileDirectory, "Profile.ps1");
+        var original = "Set-Alias ll Get-ChildItem\r\n" + ShellCompletionPostInstaller.ManagedBlockStart + "\r\n";
+        File.WriteAllText(profilePath, original);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new ShellCompletionPostInstaller(runner, profileDirectory);
+
+        var outcome = await installer.ApplyAsync(new PwshCompletionDefinition { ZshStyle = true });
+
+        outcome.Message.Should().Contain("未完成");
+        outcome.Message.Should().Contain("受管区块标记异常");
+        File.ReadAllText(profilePath).Should().Be(original);
+        CountOccurrences(File.ReadAllText(profilePath), ShellCompletionPostInstaller.ManagedBlockStart).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Apply_Backs_Up_Existing_Profile_Before_Replacing()
+    {
+        using var workspace = new TestWorkspace();
+        var profileDirectory = workspace.CreateDirectory("PowerShell");
+        var profilePath = Path.Combine(profileDirectory, "Profile.ps1");
+        File.WriteAllText(profilePath, "Set-Alias ll Get-ChildItem\r\n");
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var installer = new ShellCompletionPostInstaller(runner, profileDirectory);
+
+        await installer.ApplyAsync(new PwshCompletionDefinition { ZshStyle = true });
+
+        var backupPath = profilePath + ".desktopops.bak";
+        File.Exists(backupPath).Should().BeTrue();
+        File.ReadAllText(backupPath).Should().Contain("Set-Alias ll Get-ChildItem");
+        File.ReadAllText(profilePath).Should().Contain(ShellCompletionPostInstaller.ManagedBlockStart);
+    }
+
+    [Fact]
     public async Task Apply_Without_ZshStyle_Does_Not_Write_PSReadLine_Block()
     {
         using var workspace = new TestWorkspace();

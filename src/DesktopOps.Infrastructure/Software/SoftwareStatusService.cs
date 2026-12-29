@@ -681,6 +681,9 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
     private readonly ISoftwareLatestVersionResolver _latestResolver;
     private readonly IProcessRunner _processRunner;
     private readonly IStructuredLogger? _logger;
+    private readonly string? _pythonExecutablePath;
+    private readonly string? _uvExecutablePath;
+    private readonly Func<IReadOnlyList<string>, bool> _filePathMatcher;
 
     /// <summary>创建使用 Windows 注册表/Appx 与在线版本探测的状态服务。</summary>
     public SoftwareStatusService(
@@ -703,13 +706,19 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
         IInstalledSoftwareSource installedSource,
         ISoftwareLatestVersionResolver latestResolver,
         IProcessRunner processRunner,
-        IStructuredLogger? logger = null)
+        IStructuredLogger? logger = null,
+        string? pythonExecutable = null,
+        string? uvExecutable = null,
+        Func<IReadOnlyList<string>, bool>? filePathMatcher = null)
     {
         _manifestPath = manifestPath;
         _installedSource = installedSource;
         _latestResolver = latestResolver;
         _processRunner = processRunner;
         _logger = logger;
+        _pythonExecutablePath = pythonExecutable;
+        _uvExecutablePath = uvExecutable;
+        _filePathMatcher = filePathMatcher ?? SoftwareInstallationMatcher.MatchFilePaths;
     }
 
     /// <inheritdoc />
@@ -806,8 +815,21 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
             var item = index.ToCatalogItem(definition);
             var entries = await _installedSource.ReadAsync(cancellationToken).ConfigureAwait(false);
             var match = SoftwareInstallationMatcher.FindMatch(item, entries);
+            if (match is null && definition.Uninstall is { } packageUninstall)
+            {
+                return await UninstallWithPackageManagerAsync(item, packageUninstall, cancellationToken).ConfigureAwait(false);
+            }
+
             if (match is null)
             {
+                if (_filePathMatcher(item.DetectionFilePaths))
+                {
+                    return new SoftwareUninstallResult(
+                        false,
+                        false,
+                        $"检测到安装文件，但该条目未提供包管理器自动卸载规则，仅支持手动卸载：请按软件卡片{definition.Name}的说明执行。");
+                }
+
                 return new SoftwareUninstallResult(false, false, "未在本机检测到该软件。");
             }
 
@@ -887,6 +909,100 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
         {
             return new SoftwareUninstallResult(false, false, "卸载失败：" + exception.Message);
         }
+    }
+
+    private async Task<SoftwareUninstallResult> UninstallWithPackageManagerAsync(
+        SoftwareCatalogItem item,
+        SoftwareUninstallDefinition uninstall,
+        CancellationToken cancellationToken)
+    {
+        var kind = uninstall.Kind!.ToLowerInvariant();
+        var packageName = uninstall.PackageName!;
+        string fileName;
+        List<string> uninstallArgs;
+        List<string> verifyArgs;
+        switch (kind)
+        {
+            case "pip":
+                fileName = SoftwareExecutableResolver.ResolvePythonExecutable(_pythonExecutablePath);
+                uninstallArgs = ["-m", "pip", "uninstall", "-y", packageName];
+                verifyArgs = ["-m", "pip", "show", packageName];
+                break;
+            case "uvtool":
+                fileName = !string.IsNullOrWhiteSpace(_uvExecutablePath)
+                    ? _uvExecutablePath!
+                    : SoftwareExecutableResolver.ResolveUvExecutable(_pythonExecutablePath);
+                uninstallArgs = ["tool", "uninstall", packageName];
+                verifyArgs = ["tool", "list"];
+                break;
+            default:
+                return new SoftwareUninstallResult(false, false, $"不支持的包管理器卸载类型：{uninstall.Kind}");
+        }
+
+        var removed = await _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = fileName,
+                Arguments = uninstallArgs,
+                Timeout = TimeSpan.FromMinutes(10)
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (removed.ExitCode != 0)
+        {
+            return new SoftwareUninstallResult(false, false, $"包管理器卸载失败（退出码 {removed.ExitCode}），可尝试手动执行：{FormatCommand(kind, packageName)}");
+        }
+
+        var verify = await _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = fileName,
+                Arguments = verifyArgs,
+                Timeout = TimeSpan.FromMinutes(1)
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        // filePaths 同时复查其它安装渠道产物（如 uv 的 WinGet Links / .local\bin），防止 pip 未命中却误报已卸干净。
+        var fileStillPresent = _filePathMatcher(item.DetectionFilePaths);
+        var gone = kind == "pip"
+            ? verify.ExitCode != 0 && !fileStillPresent
+            : verify.ExitCode == 0 && !ToolListContainsPackage(verify.StandardOutput, packageName) && !fileStillPresent;
+        if (gone)
+        {
+            return new SoftwareUninstallResult(true, true, $"已通过 {FormatCommand(kind, packageName)} 卸载并确认包已移除。");
+        }
+
+        return new SoftwareUninstallResult(
+            true,
+            false,
+            fileStillPresent
+                ? $"已执行 {FormatCommand(kind, packageName)}，但仍检测到文件路径对应的工具（可能由 WinGet 等其它渠道安装），请用对应渠道卸载后点「刷新状态」。"
+                : $"已执行 {FormatCommand(kind, packageName)}，但复核时仍检测到该包（或复核命令不可用），请点击「刷新状态」复查。");
+    }
+
+    private static string FormatCommand(string kind, string packageName)
+        => kind == "pip"
+            ? $"python -m pip uninstall -y {packageName}"
+            : $"uv tool uninstall {packageName}";
+
+    private static bool ToolListContainsPackage(string output, string packageName)
+    {
+        foreach (var rawLine in (output ?? string.Empty).Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            var separator = line.IndexOfAny([' ', '\t']);
+            var token = separator < 0 ? line : line[..separator];
+            if (string.Equals(token, packageName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>拆分 UninstallString 为可执行文件与参数列表。</summary>

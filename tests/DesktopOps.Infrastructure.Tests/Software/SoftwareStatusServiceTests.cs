@@ -310,6 +310,172 @@ public sealed class SoftwareStatusServiceTests
         result.Message.Should().Contain("程序和功能");
     }
 
+    [Fact]
+    public async Task Uninstall_Pip_Rule_Executes_Pip_Uninstall_And_Verifies_With_Pip_Show()
+    {
+        var filePresent = true;
+        var runner = new FakeProcessRunner();
+        runner.OnRun = request =>
+        {
+            var isVerify = request.Arguments.Contains("show");
+            if (!isVerify)
+            {
+                filePresent = false;
+            }
+
+            return new ProcessResult(isVerify ? 1 : 0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        };
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            pythonExecutable: "python-test.exe",
+            filePathMatcher: _ => filePresent);
+
+        var result = await service.UninstallAsync("uv");
+
+        result.Succeeded.Should().BeTrue();
+        result.Uninstalled.Should().BeTrue();
+        runner.Requests.Should().HaveCount(2);
+        runner.Requests[0].FileName.Should().Be("python-test.exe");
+        runner.Requests[0].Arguments.Should().Equal("-m", "pip", "uninstall", "-y", "uv");
+        runner.Requests[1].Arguments.Should().Equal("-m", "pip", "show", "uv");
+    }
+
+    [Fact]
+    public async Task Uninstall_UvTool_Rule_Uses_Tool_Package_Name_Not_Shim_Name()
+    {
+        var filePresent = true;
+        var runner = new FakeProcessRunner();
+        runner.OnRun = request =>
+        {
+            var isVerify = request.Arguments.Count >= 2 && request.Arguments[0] == "tool" && request.Arguments[1] == "list";
+            if (!isVerify)
+            {
+                filePresent = false;
+            }
+
+            var output = isVerify ? "ww-manager-extra v1.0.0\n" : string.Empty;
+            return new ProcessResult(0, output, string.Empty, TimeSpan.FromSeconds(1));
+        };
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            uvExecutable: "uv-test.exe",
+            filePathMatcher: _ => filePresent);
+
+        var result = await service.UninstallAsync("ww-climanager");
+
+        result.Succeeded.Should().BeTrue();
+        result.Uninstalled.Should().BeTrue("ww-manager-extra 不能被误判为仍在安装的 ww-manager");
+        runner.Requests.Should().HaveCount(2);
+        runner.Requests[0].FileName.Should().Be("uv-test.exe");
+        runner.Requests[0].Arguments.Should().Equal("tool", "uninstall", "ww-manager");
+        runner.Requests[1].Arguments.Should().Equal("tool", "list");
+    }
+
+    [Fact]
+    public async Task Uninstall_Pip_Rule_Does_Not_Report_Completed_When_Verify_Still_Finds_Package()
+    {
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, "Name: uv", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            pythonExecutable: "python-test.exe",
+            filePathMatcher: _ => false);
+
+        var result = await service.UninstallAsync("uv");
+
+        result.Succeeded.Should().BeTrue();
+        result.Uninstalled.Should().BeFalse();
+        result.Message.Should().Contain("刷新状态");
+    }
+
+    [Fact]
+    public async Task Uninstall_Pip_Rule_Does_Not_Claim_WinGet_File_Is_Gone_When_Pip_Show_Fails()
+    {
+        var runner = new FakeProcessRunner();
+        runner.OnRun = request => request.Arguments.Contains("uninstall")
+            ? new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1))
+            : new ProcessResult(1, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            pythonExecutable: "python-test.exe",
+            filePathMatcher: _ => true);
+
+        var result = await service.UninstallAsync("uv");
+
+        result.Uninstalled.Should().BeFalse();
+        result.Message.Should().Contain("其它渠道");
+    }
+
+    [Fact]
+    public async Task Uninstall_Scoop_Bootstrap_Is_Not_Automatically_Removed()
+    {
+        var runner = new FakeProcessRunner();
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            filePathMatcher: _ => true);
+
+        var result = await service.UninstallAsync("scoop");
+
+        result.Succeeded.Should().BeFalse();
+        result.Uninstalled.Should().BeFalse();
+        result.Message.Should().Contain("手动卸载").And.Contain("卡片");
+        runner.Requests.Should().BeEmpty("Scoop 本体自动卸载会连带删除全部 Scoop 应用，不能由卡片触发");
+    }
+
+    [Fact]
+    public async Task Uninstall_FilePaths_Only_Entry_Reports_Not_Detected_When_Files_Are_Absent()
+    {
+        var runner = new FakeProcessRunner();
+        var service = new SoftwareStatusService(
+            SoftwareCatalogTests.FindCatalogPath(),
+            new FakeInstalledSource([]),
+            new FakeLatestResolver(_ => null),
+            runner,
+            filePathMatcher: _ => false);
+
+        var result = await service.UninstallAsync("scoop");
+
+        result.Succeeded.Should().BeFalse();
+        result.Uninstalled.Should().BeFalse();
+        result.Message.Should().Be("未在本机检测到该软件。");
+        runner.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Card_Uninstall_Support_Follows_Package_Rule_Or_FilePaths()
+    {
+        var scoopLike = new SoftwareCatalogItem("s", "Scoop", "p", "latest", "工具", "", "")
+        {
+            DetectionFilePaths = ["%USERPROFILE%\\scoop\\shims\\scoop.cmd"]
+        };
+        var uvLike = new SoftwareCatalogItem("uv", "uv", "p", "latest", "工具", "", "")
+        {
+            DetectionFilePaths = ["%USERPROFILE%\\uv.exe"],
+            UninstallKind = "pip",
+            UninstallPackageName = "uv"
+        };
+        var registryLike = new SoftwareCatalogItem("7z", "7-Zip", "p", "latest", "工具", "", "");
+
+        scoopLike.SupportsCardUninstall.Should().BeFalse();
+        uvLike.SupportsCardUninstall.Should().BeTrue();
+        uvLike.UninstallCommandText.Should().Be("python -m pip uninstall -y uv");
+        registryLike.SupportsCardUninstall.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("7.2.4", "7.2.x", false)]
     [InlineData("7.1.9", "7.2.x", true)]
