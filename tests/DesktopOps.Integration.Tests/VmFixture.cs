@@ -18,7 +18,7 @@ public sealed class VmFixture : IDisposable
     {
         Settings = VmTestSettings.Load();
         RepositoryRoot = VmTestSettings.FindRepositoryRoot();
-        if (!Settings.Enabled)
+        if (!Settings.Enabled || !VmTestSettings.RunVmTestsRequested)
         {
             EvidenceDirectory = string.Empty;
             Executor = null!;

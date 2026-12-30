@@ -89,6 +89,7 @@ DesktopOps.Cli image <inspect|cache list|cache clean> [选项]
 
 ```text
 DesktopOps.Cli deploy --plan --target <host> --iso <file> [选项]
+DesktopOps.Cli deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]
 DesktopOps.Cli deploy --stage host   [--dry-run|--allow-mutations] --vmx <file> --iso <file> [选项]
 DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ... [选项]
 ```
@@ -106,7 +107,7 @@ DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ..
 | `--port` / `--credential` | 默认 5985 / `vm` |
 | `--manifest-root` / `--templates-root` / `--cache-root` / `--out` | 覆盖默认路径 |
 
-输出会写清：目标盘/分区、ESP 决策、features、确认串样例、`BCD-OVERWRITE-OK` 提醒、模板预览、证据文件路径、阻断原因（若有）。
+输出会写清：目标盘/分区、ESP 决策、features、主确认串样例、`BCD 覆盖授权：signedEnvelopeV1（需要 CNG 签名的 BCDSIG-v1 授权信封，绑定本计划哈希与目标；旧静态口令已废弃）`、模板预览、证据文件路径、阻断原因（若有）。
 
 ### 3.2 `--stage host`（闸门 3：宿主机段）
 
@@ -114,12 +115,14 @@ DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ..
 
 ### 3.3 `--stage deploy`（闸门 3：WinRE 段）
 
-执行链：环境/提权/确认串守门 → 盘符 → 复测 → 格式化 → Apply-Image → bcdboot → NetFx3 → unattend。参数很多，常用的有：
+执行链：环境/提权/确认串守门（G03/D06 含 BCD 签名授权信封验签）→ 盘符 → 复测 → 格式化 → Apply-Image → 离线驱动/补丁 → **D09d 一次性消费账本** → 清除旧 ESP BCD → bcdboot → NetFx3 → unattend。参数很多，常用的有：
 
 | 参数 | 说明 |
 |---|---|
 | `--confirm-token <DEPLOY-R-...>` | 四要素主确认串，例如 `DEPLOY-R-0-3-WINDOWS-63` |
-| `--bcd-token <BCD-OVERWRITE-OK>` | BCD 覆盖独立确认串 |
+| `--bcd-token <BCDSIG-v1...>` | BCD 覆盖签名授权信封（**只接受 `BCDSIG-v1.<payload>.<signature>`**；旧静态口令 `BCD-OVERWRITE-OK` 会报迁移错误；需先用 `deploy bcd-authorize` 签发，≤10 分钟有效） |
+| `--bcd-public-key <file>` | 验签用信任公钥路径（通常为暂存目录的 `security\bcd-trust-v1.pub`）；缺省无法验签会阻断 |
+| `--bcd-plan-sha256 <64hex>` / `--bcd-job-id <text>` | 信封绑定的计划哈希与作业标识，**必须成对提供**；少一个或对不上验签失败 |
 | `--disk` / `--windows-partition` / `--esp-partition` / `--windows-size-gb` / `--index` | 目标磁盘与索引；缺省取 `manifests/p4c/deploy.yaml` 的 `stage` 段 |
 | `--share-unc` / `--share-letter` / `--windows-letter` / `--esp-letter` / `--windows-label` / `--discriminator` | 介质共享、盘符与卷标；`--discriminator` 用于构造主确认串的卷标/SN 判别串 |
 | `--media-root` | 覆盖 WinPE 下的 ISO 挂载根（默认自动探测） |
@@ -130,6 +133,34 @@ DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ..
 | `--force` | 强制推进（谨慎使用） |
 
 > 注意：部署规则 C02 要求“目标盘 GPT 且 UEFI 启动”；`--boot-mode legacy` 是 PE 内探测参数，与规则库的默认放行条件不完全一致，使用前请看 [support-matrix.md](support-matrix.md)。
+
+### 3.4 `deploy bcd-authorize`（CNG 签发一次性 BCD 授权信封）
+
+**这是什么 / 为什么要这样**：方案 R 覆盖 BCD 前需要一把“会过期的签名钥匙”。这条命令在**交互桌面**里用本机 CNG 机器密钥（`DesktopOps-BcdApproval-v1`，私钥不可导出，首次建钥/使用会弹 `ForceHighProtection` 保护窗口）签发 `BCDSIG-v1` 信封，并把信任公钥写到计划目录的 `security\bcd-trust-v1.pub`。
+
+**窗口怎么点**：Windows 安全中心会弹 CNG 保护窗口——首次建钥是“此应用需要创建加密密钥”，需设置并确认“创建密码/确认密码”（这是 CNG 密钥保护口令，DesktopOps 不保存；请自行记住）后点“确定”；之后每次签发是“需要凭据”，输入该密码后点“允许”。点“取消/不允许”即失败退出码 2，不会输出信封。
+
+```powershell
+# 手动模式：不改计划文件，打印信封（同时落一份纯文本到 envelope.txt）
+DesktopOps.Cli deploy bcd-authorize --plan C:\DesktopOpsPE\deploy-plan.json --out C:\Users\me\envelope.txt
+
+# 自动模式（auto）：签发后自动把 bcdApproval（v2）或 bcdToken（v1）写回计划，并补齐 v2 的一次性人工授权
+DesktopOps.Cli deploy bcd-authorize --plan C:\DesktopOpsPE\deploy-plan.json
+```
+
+| 项 | 说明 |
+|---|---|
+| `--plan <deploy-plan.json>` | 必填；支持 v1 与 v2 计划；`probe` 计划不需要授权，直接退出码 2 |
+| `--out <file>` | 可选；把信封原文按 UTF-8 无 BOM 写入文件（`manual` 模式粘贴给 PE 用） |
+| 输出 | 计划哈希、作业标识、公钥 `keyId`、有效期至、信任公钥路径、信封全文；**CNG 弹窗取消/失败不输出信封** |
+| 对计划的影响 | `auto` 计划写回签名信封（v2 还会在缺失时补 `Authorization(ExpertFinal)`）并重新 Final 校验；`manual` 计划文件不改（手动模式计划不得固化信封） |
+| 退出码 | `0` 成功；`2` 缺少 `--plan`/文件不存在/读取或校验失败/`probe` 计划/CNG 取消或失败/签发自检失败/写回后校验失败 |
+| 前提 | 必须在有交互桌面的会话（非 Session 0、未重定向标准输入输出）中运行；WinRM/服务等无交互会话会在签名前直接报 `非交互会话无法显示 CNG 确认弹窗…` 并退出码 2，不会挂起等待也不会降级 |
+| 密钥保护密码 | 首次建钥由 Windows 安全中心要求设置并确认；之后每次签名要求输入该密码并点“允许”；DesktopOps 不保存/不记录密码，忘记后需人工删除本机 CNG 密钥与信任公钥后重建 |
+
+**出错了会怎样**：CNG 弹窗取消、无交互桌面、无有效计划或计划校验失败、`probe` 计划都会退出码 2，且不会产生有效信封、不会写部分授权；旧口令 `BCD-OVERWRITE-OK` 会被当作非法值拒绝并提示迁移。
+
+**怎么自己检查**：看 `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` 与计划目录 `security\bcd-trust-v1.pub` 是否存在（72 字节，ACL 仅 Administrators + SYSTEM）；`auto` 计划 JSON 里是否有 `bcdApproval.token`（v2，`BCDSIG-v1...`）或 `bcdToken`（v1）；信封有效期不超过 10 分钟，过期需重新签发。
 
 ---
 
@@ -164,21 +195,27 @@ DesktopOps.Cli pe-guided prepare --staging <dir> --disk <n> --windows-partition 
         [--media-root <dir>] [--share-unc <unc> --share-letter <x:>] [--windows-letter W:] [--esp-letter S:]
         [--windows-label WINDOWS] [--driver-dirs a;b] [--driver-packages a;b] [--description <text>]
         [--templates-root <dir>]
-        [--confirm-token <DEPLOY-R-...> --bcd-token BCD-OVERWRITE-OK --reboot-on-success]   # 仅 --mode auto
+        [--confirm-token <DEPLOY-R-...> --bcd-token <BCDSIG-v1...> --reboot-on-success]   # 仅 --mode auto
         [--v2]
+
+# 手动模式：先签发一张 ≤10 分钟有效的 BCD 授权信封，再在 PE 里粘贴
+DesktopOps.Cli deploy bcd-authorize --plan <staging>\deploy-plan.json --out <envelope.txt>
 ```
 
 | 项 | 说明 |
 |---|---|
-| PE 侧流程 | 定位 `deploy-plan.json` → 环境/提权守门 → 确认串（`auto` 模式还要命令行带 `--auto`）→ 复用 deploy 执行链 → 结果回写 RAM 卷/暂存/目标盘/ESP → 重启询问 |
-| `manual` | PE 内人工键入主确认串与 `BCD-OVERWRITE-OK`，最多 3 次；计划内不得固化确认串 |
-| `auto` | 确认串由准备端固化进计划且必须与四要素匹配；PE 侧仍需 `--auto` 双保险；仅 `rebootOnSuccess=true` 时自动重启（10 秒） |
+| PE 侧流程 | 定位 `deploy-plan.json` → 环境/提权守门 → 计划校验与 BCD 授权验签（D08 之前）→ 确认串（`auto` 模式还要命令行带 `--auto`）→ 复用 deploy 执行链（含 **G03/D06 复验** 与 **D09d 一次性消费账本**）→ 结果回写 RAM 卷/暂存/目标盘/ESP → 重启询问 |
+| `manual` | PE 内人工键入主确认串 `DEPLOY-R-...`，再粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封（先用 `deploy bcd-authorize --plan <计划>` 签发，10 分钟内有效），最多 3 次；计划内不得固化确认串/信封 |
+| `auto` | 主确认串与 `BCDSIG-v1` 签名授权信封由准备端固化进计划（信封必须与计划哈希/目标/作业完全匹配）；PE 侧仍需 `--auto` 双保险；仅 `rebootOnSuccess=true` 时自动重启（10 秒） |
 | `probe` | 只渲染 dry-run 计划并回写结果，零变更、不重启 |
-| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动计算 `planSha256`、写入暂存期望文件清单；`--mode auto` 时额外写入一次性授权（绑定计划哈希，PE 侧缺授权即拒绝） |
-| 守门 | 非 WinPE 退出（NotPe）；非管理员（非终末地）/未提权拒绝（Guard）；结构非法、确认串不匹配、缺少 `--auto` 一律 fail-closed |
-| 结果文件 | `deploy-result.json`（kind=`desktopops.pe-guided-result`），回写暂存目录与 `X:\DesktopOps` |
+| `--bcd-token` | 仅接受 `BCDSIG-v1.<payload>.<signature>` 信封；给旧口令 `BCD-OVERWRITE-OK` 会报迁移错误。prepare `--mode auto` 未给 `--bcd-token` 时在交互桌面弹 CNG 确认签发；非交互会话必须显式给出有效信封，否则退出码 2（不会降级） |
+| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动计算 `planSha256`、写入暂存期望文件清单；`--mode auto` 时写入一次性授权 `Authorization(ExpertFinal)` 与 `bcdApproval`（绑定计划哈希，PE 侧缺授权或信封即拒绝） |
+| 守门 | 非 WinPE 退出（NotPe）；非管理员（非终末地）/未提权拒绝（Guard）；结构非法、确认串不匹配、缺少 `--auto`、信封被改/过期/换盘/换作业、信任公钥缺失或路径含重解析点一律 fail-closed（退出码 2） |
+| 结果文件 | `deploy-result.json`（kind=`desktopops.pe-guided-result`），回写暂存目录与 `X:\DesktopOps`；`deploy-result.json` 的步骤消息会显示 G03/D06 验签通过（keyId/有效期）与 D09d 账本消费结果 |
 
 > 主机端 `prepare` 需要 `--templates-root` 或当前目录树里能找到 `templates/diskpart`，否则报错退出。
+>
+> 信任公钥：首次 `deploy bcd-authorize` / 交互签名会在 `<计划目录>\security\bcd-trust-v1.pub` 放一份 72 字节公钥（仅 Administrators + SYSTEM 可写）；PE 只从这个固定相对路径读公钥，**不会相信信封里自报的公钥**。
 
 ---
 
@@ -266,5 +303,10 @@ drivers fetch        --backup-dir <dir> [--updates-root <dir>] [--dry-run | --al
 | `凭据不存在` | 先跑 `scripts\vm-credential.ps1 -Name <名字>`，并注意要用**同一个 Windows 用户**（DPAPI CurrentUser） |
 | `--approve` 后步骤仍 Skipped | 清单里该项 `approved: false`，或审批前缀没匹配到步骤 ID |
 | `pe-guided` 直接退出 | 不在 WinPE（NotPe），或没提权（Guard），或计划/确认串不合法（fail-closed） |
+| 报错 `静态口令 BCD-OVERWRITE-OK 已废弃` | 旧固定口令已作废；先运行 `deploy bcd-authorize --plan <deploy-plan.json>`（或 `pe-guided prepare --mode auto` 交互重签）再继续 |
+| CNG 确认框被取消 / 无交互桌面 / `非交互会话无法显示 CNG 确认弹窗` | 信封没有签发（不会降级为旧口令）。在可见桌面的会话里重新执行 `deploy bcd-authorize`；远程/服务会话改用 `--bcd-token <BCDSIG-v1...>` 传入预先签发好的信封；退出码 2 |
+| 提示“BCD 签名授权信封已过期”/“签发时间晚于当前时间” | 信封有效期 ≤10 分钟；重新 `deploy bcd-authorize` 签发，并检查 PE/主机系统时钟是否一致 |
+| 提示计划哈希/目标磁盘/作业标识不一致或“未找到 BCD 授权信任公钥” | 计划在签名后被改过、换盘/换分区，或暂存缺 `security\bcd-trust-v1.pub`（或路径含重解析点/大小不对）。重新 `prepare`/`deploy bcd-authorize` 并在计划定稿后签发 |
+| D09d 报“拒绝跨作业/跨计划重放”或账本写失败 | 账本已被其他 job/plan 消费，或 ESP/目标卷不可写；此时尚未执行 D09e/D10（没碰 BCD）。确认计划与作业号；同一 job+plan 重签可幂等重试，改用新作业需重新生成计划与信封 |
 
 更多排查见 [failure-recovery.md](failure-recovery.md)。

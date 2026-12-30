@@ -42,6 +42,32 @@ public sealed class StructuredLoggerTests
         sink.Snapshot().Select(entry => entry.Message).Should().Equal("two", "three");
     }
 
+    [Fact]
+    public async Task Redacts_Credentials_At_Pipeline_For_All_Sinks()
+    {
+        var first = new InMemoryLogSink();
+        var second = new InMemoryLogSink();
+        var logger = new StructuredLogger([first, second]);
+        var entry = LogEntry.Create(
+            LogLevel.Warning,
+            "<Password>P@ssw0rd!</Password> {\"token\":\"tok-xyz\"} https://alice:url-pass@example.test",
+            properties: new Dictionary<string, object?> { ["password"] = "prop-secret" },
+            exception: "--password bare-secret");
+
+        await logger.LogAsync(entry);
+
+        foreach (var sink in new[] { first, second })
+        {
+            var stored = sink.Snapshot().Should().ContainSingle().Which;
+            var serialized = System.Text.Json.JsonSerializer.Serialize(stored);
+            serialized.Should().NotContain("P@ssw0rd!").And.NotContain("tok-xyz")
+                .And.NotContain("url-pass").And.NotContain("prop-secret").And.NotContain("bare-secret");
+            stored.Message.Should().Contain("<redacted:sha256:").And.Contain("<redacted:sha256:").And.Contain("@");
+            stored.Message.Should().NotContain("***@");
+            stored.Properties!["password"]!.ToString().Should().StartWith("<redacted:sha256:");
+        }
+    }
+
     private sealed class ThrowingSink : IStructuredLogSink
     {
         public Task WriteAsync(LogEntry entry, CancellationToken cancellationToken = default)

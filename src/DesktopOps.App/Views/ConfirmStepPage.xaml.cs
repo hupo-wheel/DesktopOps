@@ -121,10 +121,10 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
             // 软件目录不可用时保留会话原值，摘要按现有选择展示。
         }
 
-        UpdatePostInstallSummary();
+        await UpdatePostInstallSummaryAsync();
     }
 
-    private void UpdatePostInstallSummary()
+    private async Task UpdatePostInstallSummaryAsync()
     {
         if (PostInstallSummaryText is null)
         {
@@ -138,7 +138,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
             return;
         }
 
-        var names = PostInstallSoftwareViewModel.ResolveDisplayNames(selection);
+        var names = await PostInstallSoftwareViewModel.ResolveDisplayNamesAsync(selection);
         var shown = names.Count <= 8
             ? string.Join("、", names)
             : string.Join("、", names.Take(8)) + " 等";
@@ -302,7 +302,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         const int countdownSeconds = 10;
         var remaining = countdownSeconds;
         var content = new ReinstallConfirmContent();
-        content.SetActionItems(Review.BuildFinalConfirmItems());
+        content.SetActionItems(await Review.BuildFinalConfirmItemsAsync());
         content.SetCountdown(countdownSeconds, remaining);
 
         var dialog = new ContentDialog

@@ -39,7 +39,7 @@
                             <Button
                                 Click="OnRefreshStatusClick"
                                 Content="{StaticResource Software.RefreshStatusButton}"
-                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.CanOperate, Mode=OneWay}"
                                 Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                             <Button
                                 Click="OnUpdateAllClick"
@@ -49,12 +49,12 @@
                             <Button
                                 Click="OnPlanClick"
                                 Content="{StaticResource Software.PlanButton}"
-                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.CanOperate, Mode=OneWay}"
                                 Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                             <Button
                                 Click="OnDownloadClick"
                                 Content="{StaticResource Software.DownloadSelectedButton}"
-                                IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                                IsEnabled="{x:Bind ViewModel.CanOperate, Mode=OneWay}"
                                 Style="{StaticResource AccentButtonStyle}" />
                         </StackPanel>
                     </Grid>

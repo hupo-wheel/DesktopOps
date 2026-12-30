@@ -3,7 +3,7 @@ kind: p4c.deploy
 metadata:
   id: deploy
   displayName: 破坏性部署（Mode A）
-  description: 方案 R 保留布局重装最小闭环；stage 段固化闸门 3 实跑参数；默认 dry-run，真实执行需三重闸门与独立确认串
+  description: 方案 R 保留布局重装最小闭环；stage 段固化闸门 3 实跑参数；默认 dry-run，真实执行需三重闸门、四要素主确认串与 CNG 签名 BCD 授权信封
   requiresApproval: true
 mode:
   default: R
@@ -24,7 +24,7 @@ cache:
   directoryName: wimcache
   spaceMarginPercent: 10
 confirm:
-  bcdOverwriteToken: BCD-OVERWRITE-OK
+  bcdApprovalMode: signedEnvelopeV1
   rTokenFormat: DEPLOY-R-<disk>-<partition>-<labelOrSnLast4>-<capacityGB>
   rTokenExpected: DEPLOY-R-0-3-WINDOWS-63
 stage:

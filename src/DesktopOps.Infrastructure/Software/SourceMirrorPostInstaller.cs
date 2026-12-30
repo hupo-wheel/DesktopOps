@@ -8,8 +8,15 @@ namespace DesktopOps.Infrastructure.Software;
 public sealed record SourceMirrorPostInstallOutcome(
     string GroupId,
     string Message,
-    bool FellBackToOfficial,
-    IReadOnlyList<string> Commands);
+    MirrorSelectionStatus? Status,
+    IReadOnlyList<string> Commands)
+{
+    /// <summary>是否回退官方源（只读兼容属性）。</summary>
+    public bool FellBackToOfficial => Status == MirrorSelectionStatus.OfficialFallback;
+
+    /// <summary>是否未实测降级排序（只读兼容属性）。</summary>
+    public bool DegradedFallback => Status == MirrorSelectionStatus.ProbelessDegraded;
+}
 
 /// <summary>安装后软件源镜像配置器：按实测选优结果幂等写入 scoop config / bucket 源。</summary>
 public sealed class SourceMirrorPostInstaller
@@ -57,7 +64,7 @@ public sealed class SourceMirrorPostInstaller
             }
             catch (InvalidOperationException exception)
             {
-                outcomes.Add(new SourceMirrorPostInstallOutcome(groupId, "跳过：" + exception.Message, false, []));
+                outcomes.Add(new SourceMirrorPostInstallOutcome(groupId, "跳过：" + exception.Message, null, []));
                 continue;
             }
 
@@ -80,22 +87,28 @@ public sealed class SourceMirrorPostInstaller
                 notes.Add(await ApplyPipConfigAsync(entry.PipConfigKey!, url, winnerId, commands, cancellationToken).ConfigureAwait(false));
             }
 
-            if (choice.FellBackToOfficial)
+            var statusLabel = choice.Status switch
             {
-                notes.Add("（" + choice.Reason + "）");
-            }
+                MirrorSelectionStatus.MeasuredBest => "实测胜出",
+                MirrorSelectionStatus.ProbelessDegraded => "未实测降级排序",
+                _ => "实测失败回退官方源"
+            };
+            notes.Insert(0, statusLabel + (choice.Status == MirrorSelectionStatus.MeasuredBest
+                ? string.Empty
+                : "（" + choice.Reason + "）"));
 
             await LogAsync(LogLevel.Information, "software.install.sourceMirrorConfig", new Dictionary<string, object?>
             {
                 ["group"] = groupId,
                 ["winner"] = winnerId,
+                ["status"] = choice.Status.ToString(),
                 ["fellBack"] = choice.FellBackToOfficial,
                 ["commands"] = commands
             }).ConfigureAwait(false);
             outcomes.Add(new SourceMirrorPostInstallOutcome(
                 groupId,
                 string.Join("；", notes.Where(note => note.Length > 0)),
-                choice.FellBackToOfficial,
+                choice.Status,
                 commands));
         }
 

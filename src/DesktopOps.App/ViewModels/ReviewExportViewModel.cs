@@ -462,7 +462,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
 
     /// <summary>构造最终确认窗口的待执行项目清单（来自当前会话与优化计划）。</summary>
     /// <returns>逐行项目清单。</returns>
-    public IReadOnlyList<string> BuildFinalConfirmItems()
+    public async Task<IReadOnlyList<string>> BuildFinalConfirmItemsAsync(CancellationToken cancellationToken = default)
     {
         var target = _session.DeployTarget.Summary;
         var items = new List<string>
@@ -493,12 +493,12 @@ public sealed partial class ReviewExportViewModel : ObservableObject
                 "Review.FinalItemOptimize",
                 phases.Count,
                 phases.Count(phase => phase.RebootRequired)));
-        items.Add(BuildPostInstallSoftwareItem());
+        items.Add(await BuildPostInstallSoftwareItemAsync(cancellationToken).ConfigureAwait(false));
         return items;
     }
 
     /// <summary>构造“重装后自动软件”最终确认条目（未选择时明确说明首登仍会打开软件页但不会自动安装）。</summary>
-    private string BuildPostInstallSoftwareItem()
+    private async Task<string> BuildPostInstallSoftwareItemAsync(CancellationToken cancellationToken)
     {
         var selection = _session.SoftwareSelection;
         if (selection is null || selection.Count == 0)
@@ -506,7 +506,7 @@ public sealed partial class ReviewExportViewModel : ObservableObject
             return "重装后自动软件：未选择（首登后仍会自动打开软件安装页，不会自动安装任何软件）";
         }
 
-        var names = PostInstallSoftwareViewModel.ResolveDisplayNames(selection);
+        var names = await PostInstallSoftwareViewModel.ResolveDisplayNamesAsync(selection, cancellationToken).ConfigureAwait(false);
         var shown = names.Count <= 8
             ? string.Join("、", names)
             : string.Join("、", names.Take(8)) + " 等";

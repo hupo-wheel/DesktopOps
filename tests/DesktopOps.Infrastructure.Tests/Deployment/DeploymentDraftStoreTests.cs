@@ -270,7 +270,6 @@ public sealed class DeploymentDraftStoreTests : IDisposable
         RebootOnSuccess = true,
         EmitFirstBootEvidence = true,
         Force = false,
-        ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
-        BcdToken = "BCD-OVERWRITE-OK"
+        ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63"
     };
 }

@@ -294,6 +294,62 @@ public sealed class DebloatScriptBuilderTests
         phase.Script.Should().Contain("Invoke-AppxRemoval");
     }
 
+    [Fact]
+    public void ResultFile_Failures_Are_Reported_And_Log_Failures_Are_Warnings()
+    {
+        var phases = DebloatScriptBuilder.BuildPhases(LoadSet(), dryRun: false);
+        var scripts = phases.Select(phase => phase.Script).ToList();
+        scripts.AddRange(DebloatScriptBuilder.BuildFirstLogonCommands(LoadSet())
+            .Select(command => DecodeCommandLine(command.CommandLine)));
+
+        foreach (var script in scripts.ToArray())
+        {
+            foreach (Match match in Regex.Matches(script, @"FromBase64String\('([^']+)'\)"))
+            {
+                try
+                {
+                    scripts.Add(Encoding.UTF8.GetString(Convert.FromBase64String(match.Groups[1].Value)));
+                }
+                catch (FormatException)
+                {
+                    // 非脚本文本负载忽略。
+                }
+            }
+        }
+
+        var withResultPath = scripts.Where(script => script.Contains("result-write-failed", StringComparison.Ordinal)).ToList();
+        withResultPath.Should().NotBeEmpty();
+        foreach (var script in withResultPath)
+        {
+            script.Should().Contain("$result.verified = $false")
+                .And.Contain("$result.errors = @($result.errors) + @('result-write-failed: ' + $_.Exception.Message)")
+                .And.NotContain("catch { }");
+        }
+
+        phases.Single(phase => phase.StepId == "debloat-defender").Script
+            .Should().Contain("log-write-failed").And.Contain("$result.warnings = @($warnings)");
+        scripts.Where(script => script.Contains("summary-write-failed", StringComparison.Ordinal))
+            .Should().OnlyContain(script => script.Contains("[void]$warnings.Add('summary-write-failed:"));
+    }
+
+    [Fact]
+    public void SystemTaskPhase_Monitors_Task_State_And_Preserves_Inner_Errors()
+    {
+        var phases = DebloatScriptBuilder.BuildPhases(LoadSet(), dryRun: false);
+        var optimize = phases.Single(phase => phase.StepId == "debloat-optimize").Script;
+
+        optimize.Should().Contain("function Protect-Log")
+            .And.Contain("function Get-PhaseWaitAction")
+            .And.Contain("New-Object -ComObject Schedule.Service")
+            .And.Contain("LastRunTime")
+            .And.Contain("task.Stop(0)")
+            .And.Contain("$innerResult.errors")
+            .And.Contain("$innerResult.warnings")
+            .And.Contain("inner-result-missing")
+            .And.NotContain("while (-not [IO.File]::Exists($resultPath)");
+        optimize.Should().Contain("$errors = New-Object System.Collections.ArrayList");
+    }
+
     private static JsonElement ReadPayload(string script)
     {
         var match = Regex.Match(script, @"FromBase64String\('([^']+)'\)");

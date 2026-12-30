@@ -60,6 +60,13 @@ public sealed record VmTestSettings(bool Enabled, string Host, int Port, string 
         return new VmTestSettings(enabled, host.Trim(), port, credential.Trim());
     }
 
+    /// <summary>是否显式请求运行 VM 集成测试（必须设置 DESKTOPOPS_RUN_VM_TESTS=1）。</summary>
+    public static bool RunVmTestsRequested
+        => string.Equals(
+            Environment.GetEnvironmentVariable("DESKTOPOPS_RUN_VM_TESTS")?.Trim(),
+            "1",
+            StringComparison.Ordinal);
+
     /// <summary>从测试输出目录向上定位仓库根（包含 DesktopOps.sln）。</summary>
     /// <returns>仓库根目录。</returns>
     public static string FindRepositoryRoot()
@@ -103,7 +110,7 @@ public sealed record VmTestSettings(bool Enabled, string Host, int Port, string 
         };
 }
 
-/// <summary>仅在启用 TestSettings:VmEnabled 时运行；未启用时标记为跳过并给出配置指引。</summary>
+/// <summary>仅在启用 TestSettings:VmEnabled 且显式设置 DESKTOPOPS_RUN_VM_TESTS=1 时运行；否则标记跳过。</summary>
 public sealed class VmFactAttribute : FactAttribute
 {
     /// <summary>创建 VM 事实特性。</summary>
@@ -113,6 +120,10 @@ public sealed class VmFactAttribute : FactAttribute
         if (!settings.Enabled)
         {
             Skip = "未启用 TestSettings:VmEnabled（tests/TestSettings.local.json 或 DESKTOPOPS_TESTSETTINGS__VMENABLED=true）";
+        }
+        else if (!VmTestSettings.RunVmTestsRequested)
+        {
+            Skip = "已配置 VM 但未显式设置 DESKTOPOPS_RUN_VM_TESTS=1；请先确认一次性 VM 已开机并打好快照";
         }
     }
 }

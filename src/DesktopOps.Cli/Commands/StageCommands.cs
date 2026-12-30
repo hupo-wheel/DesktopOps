@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Paths;
@@ -109,6 +110,10 @@ internal static class StageCommands
         // 缺省参数优先取 manifests/p4c/deploy.yaml 的 stage 段（闸门 3 实跑固化）；
         // 单文件发布到 WinPE 时清单不可用，此时必须显式传参。
         var stage = LoadStageManifest(options);
+        var diskNumber = ResolveInt(options, "disk", stage?.Target?.Disk);
+        var windowsPartition = ResolveInt(options, "windows-partition", stage?.Target?.WindowsPartition);
+        var espPartition = ResolveIntOptional(options, "esp-partition", stage?.Target?.EspPartition) ?? 0;
+        var bootMode = ParseBootMode(Optional(options, "boot-mode"));
         var request = new DeployStageRequest
         {
             MediaRoot = Optional(options, "media-root") ?? string.Empty,
@@ -116,10 +121,10 @@ internal static class StageCommands
                 ?? throw new UsageException("必须提供 --share-unc，或在 manifests/p4c/deploy.yaml 的 stage.shareUnc 固化共享 UNC。"),
             ShareLetter = Optional(options, "share-letter") ?? stage?.ShareLetter
                 ?? throw new UsageException("必须提供 --share-letter，或在 manifests/p4c/deploy.yaml 的 stage.shareLetter 固化盘符。"),
-            DiskNumber = ResolveInt(options, "disk", stage?.Target?.Disk),
-            WindowsPartitionNumber = ResolveInt(options, "windows-partition", stage?.Target?.WindowsPartition),
-            EspPartitionNumber = ResolveIntOptional(options, "esp-partition", stage?.Target?.EspPartition) ?? 0,
-            BootMode = ParseBootMode(Optional(options, "boot-mode")),
+            DiskNumber = diskNumber,
+            WindowsPartitionNumber = windowsPartition,
+            EspPartitionNumber = espPartition,
+            BootMode = bootMode,
             WindowsCapacityGb = ResolveInt(options, "windows-size-gb", stage?.Target?.WindowsSizeGb),
             Discriminator = Optional(options, "discriminator") ?? stage?.Discriminator
                 ?? throw new UsageException("必须提供 --discriminator，或在 manifests/p4c/deploy.yaml 的 stage.discriminator 固化判别串。"),
@@ -132,6 +137,9 @@ internal static class StageCommands
                 ?? throw new UsageException("必须提供 --windows-label，或在 manifests/p4c/deploy.yaml 的 stage.windowsLabel 固化卷标。"),
             ConfirmToken = Optional(options, "confirm-token"),
             BcdToken = Optional(options, "bcd-token"),
+            BcdApprovalContext = BuildBcdApprovalContext(
+                options, diskNumber, windowsPartition, espPartition, bootMode),
+            BcdTrustPublicKeyPath = Optional(options, "bcd-public-key"),
             DriverDirs = SplitList(Optional(options, "driver-dirs")),
             DriverPackages = SplitList(Optional(options, "driver-packages")),
             TemplatesRoot = templatesRoot,
@@ -141,6 +149,36 @@ internal static class StageCommands
         };
         var executor = new DeployStageExecutor(runner, new ProcessEnvironmentProbe(runner));
         return await executor.RunAsync(request, execution).ConfigureAwait(false);
+    }
+
+    private static BcdApprovalContext? BuildBcdApprovalContext(
+        CommandOptions options,
+        int diskNumber,
+        int windowsPartition,
+        int espPartition,
+        DeployBootMode bootMode)
+    {
+        var planSha256 = Optional(options, "bcd-plan-sha256");
+        var jobId = Optional(options, "bcd-job-id");
+        if (string.IsNullOrWhiteSpace(planSha256) && string.IsNullOrWhiteSpace(jobId))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(planSha256) || string.IsNullOrWhiteSpace(jobId))
+        {
+            throw new UsageException("--bcd-plan-sha256 与 --bcd-job-id 必须成对提供（用于校验 BCDSIG-v1 信封绑定）。");
+        }
+
+        var esp = bootMode == DeployBootMode.Legacy || espPartition <= 0 ? (int?)null : espPartition;
+        var approvalBootMode = bootMode switch
+        {
+            DeployBootMode.Auto => BcdBootMode.Auto,
+            DeployBootMode.Uefi => BcdBootMode.Uefi,
+            DeployBootMode.Legacy => BcdBootMode.Legacy,
+            _ => throw new UsageException("--boot-mode 非法。")
+        };
+        return new BcdApprovalContext(planSha256, jobId, diskNumber, windowsPartition, esp, approvalBootMode);
     }
 
     private static P4CStageManifest? LoadStageManifest(CommandOptions options)

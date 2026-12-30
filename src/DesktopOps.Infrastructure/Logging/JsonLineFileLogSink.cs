@@ -19,6 +19,7 @@ public sealed class JsonLineFileLogSink : IStructuredLogSink, IDisposable
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _filePath;
+    private volatile bool _disposed;
 
     /// <summary>创建 JSONL 文件日志接收器。</summary>
     /// <param name="filePath">日志文件路径。</param>
@@ -31,10 +32,10 @@ public sealed class JsonLineFileLogSink : IStructuredLogSink, IDisposable
     /// <summary>日志文件绝对路径。</summary>
     public string FilePath => _filePath;
 
-    /// <summary>释放写入锁。</summary>
+    /// <summary>标记接收器已释放；释放后的写入请求静默丢弃，避免退出阶段日志竞态。</summary>
     public void Dispose()
     {
-        _gate.Dispose();
+        _disposed = true;
         GC.SuppressFinalize(this);
     }
 
@@ -42,13 +43,22 @@ public sealed class JsonLineFileLogSink : IStructuredLogSink, IDisposable
     public async Task WriteAsync(LogEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (_disposed)
+        {
+            return;
+        }
 
-        var json = JsonSerializer.Serialize(entry, SerializerOptions);
+        var json = JsonSerializer.Serialize(LogRedactor.Redact(entry), SerializerOptions);
         var directory = Path.GetDirectoryName(_filePath);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             if (!string.IsNullOrEmpty(directory))
             {
                 Directory.CreateDirectory(directory);

@@ -19,6 +19,7 @@ using DesktopOps.Infrastructure.Pe.Bcd;
 using DesktopOps.Infrastructure.Pe.Guided;
 using DesktopOps.Infrastructure.Pe.Injection;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Security;
 using DesktopOps.Infrastructure.Software;
 
 namespace DesktopOps.App.Services;
@@ -50,9 +51,6 @@ public sealed record PeDeployPlanOptions
 
     /// <summary>四要素主确认串（仅 auto 模式生效）。</summary>
     public string? ConfirmToken { get; init; }
-
-    /// <summary>BCD 覆盖确认串（仅 auto 模式生效）。</summary>
-    public string? BcdToken { get; init; }
 
     /// <summary>部署成功后自动重启（仅 auto 模式生效）。</summary>
     public bool RebootOnSuccess { get; init; }
@@ -199,6 +197,11 @@ public sealed class PeDeployService
     /// <summary>最近一次驱动准备结果（虚拟机跳过、备份、存储控制器与版本选择）。</summary>
     public DriverPreparationResult? LastDriverPreparation => _lastDriverPreparation;
 
+    /// <summary>CNG 确认弹窗父窗口句柄提供器（App 启动时设置为当前主窗口）。</summary>
+    public Func<nint>? ParentWindowHandleProvider { get; set; }
+
+    private nint ResolveParentWindowHandle() => ParentWindowHandleProvider?.Invoke() ?? 0;
+
     /// <summary>探测 FirPE 载体：结构校验 + 源指纹（只读，不写盘）。</summary>
     /// <param name="source">载体来源。</param>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -280,14 +283,42 @@ public sealed class PeDeployService
             return new PeDeployPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
         }
 
+        planInput = PeGuidedPlanFactory.WithAutoConfirmToken(planInput);
         var plan = PeGuidedPlanFactory.Build(planInput);
-        var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
+        if (plan.Mode == PeGuidedMode.Auto)
+        {
+            try
+            {
+                using var bcd = new CngBcdApprovalService(_runner, _paths);
+                var signed = await bcd.SignAsync(
+                    new CngBcdApprovalRequest(
+                        BcdApprovalPlanBinding.CreateV1Context(plan),
+                        ResolveParentWindowHandle()),
+                    cancellationToken).ConfigureAwait(false);
+                plan = plan with { BcdToken = signed.Token };
+            }
+            catch (BcdApprovalException exception)
+            {
+                return new PeDeployPrepareResult(
+                    false,
+                    string.Empty,
+                    string.Empty,
+                    0,
+                    null,
+                    ["CNG 签发 BCD 授权信封失败：" + exception.Message]);
+            }
+        }
+
+        using var trustStager = new CngBcdApprovalService(_runner, _paths);
+        var orchestrator = new PeGuidedOrchestrator(
+            _runner, new ProcessEnvironmentProbe(_runner), null, _logger, null, trustStager);
         var outcome = await orchestrator.PrepareAsync(
             new PeGuidedPrepareRequest
             {
                 StagingDirectory = options.StagingDirectory.Trim(),
                 TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
-                Plan = plan
+                Plan = plan,
+                ParentWindowHandle = ResolveParentWindowHandle()
             },
             cancellationToken).ConfigureAwait(false);
         return new PeDeployPrepareResult(
@@ -325,7 +356,7 @@ public sealed class PeDeployService
             return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
         }
 
-        planInput = PeGuidedPlanFactory.WithAutoTokens(planInput);
+        planInput = PeGuidedPlanFactory.WithAutoConfirmToken(planInput);
 
         // 介质落位：把 install 映像放到非目标分区的 DesktopOpsMedia\sources\（格式化目标分区后 PE 仍可读取）。
         MediaStageResult? mediaStage = null;
@@ -469,7 +500,7 @@ public sealed class PeDeployService
                     return new DeploymentPrepareResult(false, string.Empty, string.Empty, 0, null, errors);
                 }
 
-                planInput = PeGuidedPlanFactory.WithAutoTokens(planInput);
+                planInput = PeGuidedPlanFactory.WithAutoConfirmToken(planInput);
             }
         }
 
@@ -503,7 +534,9 @@ public sealed class PeDeployService
             DriverFirstLogon = BuildDriverFirstLogonNode()
         });
 
-        var orchestrator = new PeGuidedOrchestrator(_runner, new ProcessEnvironmentProbe(_runner), null, _logger);
+        using var trustStager = new CngBcdApprovalService(_runner, _paths);
+        var orchestrator = new PeGuidedOrchestrator(
+            _runner, new ProcessEnvironmentProbe(_runner), null, _logger, null, trustStager);
         var outcome = await orchestrator.PrepareDeploymentPlanAsync(
             new DeploymentPlanPrepareRequest
             {
@@ -511,7 +544,8 @@ public sealed class PeDeployService
                 TemplatesRoot = Path.Combine(AppContext.BaseDirectory, "templates", "diskpart"),
                 Plan = plan,
                 UnattendContent = unattendContent,
-                FirstLogonScripts = firstLogonScripts
+                FirstLogonScripts = firstLogonScripts,
+                ParentWindowHandle = ResolveParentWindowHandle()
             },
             cancellationToken).ConfigureAwait(false);
         if (outcome.Succeeded)
@@ -948,7 +982,6 @@ public sealed class PeDeployService
                 DriverDirs = driverDirs,
                 DriverPackages = driverPackages,
                 ConfirmToken = options.ConfirmToken,
-                BcdToken = options.BcdToken,
                 RebootOnSuccess = options.RebootOnSuccess,
                 EmitFirstBootEvidence = options.EmitFirstBootEvidence
             };
@@ -982,8 +1015,8 @@ public sealed class PeDeployService
         ArgumentNullException.ThrowIfNull(request);
         if (request.Apply)
         {
-            // 真实写 BCD 前先把人工确认落进 v2 计划的授权记录（绑定计划内容哈希）。
-            var authError = TryAuthorizeStagedPlan(request.StagingDirectory);
+            // 真实写 BCD 前先把人工确认（及 auto 的 CNG 签名 BCD 授权信封）落进 v2 计划（绑定计划内容哈希）。
+            var authError = await TryAuthorizeStagedPlanAsync(request.StagingDirectory, cancellationToken).ConfigureAwait(false);
             if (authError is not null)
             {
                 return new PeBootOutcome(null, null, null, null, [authError]);
@@ -999,8 +1032,11 @@ public sealed class PeDeployService
         return outcome;
     }
 
-    /// <summary>给暂存目录的 v2 计划写入一次性授权（v1 计划或无计划时跳过；已授权时幂等保留）。</summary>
-    private string? TryAuthorizeStagedPlan(string stagingDirectory)
+    /// <summary>
+    /// 给暂存目录的 v2 计划写入一次性授权：auto 需 CNG 签名 BCDSIG-v1 信封（绑定计划哈希/目标/作业，弹窗确认）；
+    /// manual 仅写人工授权并确保信任公钥已暂存（PE 内由用户粘贴主机端签发信封）；失败/取消不写部分授权。
+    /// </summary>
+    private async Task<string?> TryAuthorizeStagedPlanAsync(string stagingDirectory, CancellationToken cancellationToken)
     {
         try
         {
@@ -1019,26 +1055,73 @@ public sealed class PeDeployService
             if (plan.SchemaVersion < DeploymentPlan.CurrentSchemaVersion
                 || !string.Equals(plan.Kind, DeploymentPlan.PlanKind, StringComparison.Ordinal))
             {
-                return null; // v1 计划（pe-guided v1）：无 v2 授权节点，保持原行为。
+                return null; // v1 计划（pe-guided v1）：无 v2 授权节点。
             }
 
-            if (plan.Authorization is not null)
+            if (plan.Mode == DeploymentPlanMode.Probe)
             {
-                return null; // 已授权：幂等保留首次授权记录。
+                return null; // probe 只读预演，不需要 BCD 授权。
             }
 
+            if (plan.Mode == DeploymentPlanMode.Auto
+                && plan.Authorization is not null
+                && plan.BcdApproval is not null)
+            {
+                return null; // 已完整授权：幂等保留首次授权记录。
+            }
+
+            var stagingDirectoryFull = Path.GetDirectoryName(planFile)!;
             var source = _settings?.WizardMode == WizardMode.Expert
                 ? AuthorizationSource.ExpertFinal
                 : AuthorizationSource.NoviceStep3;
-            var authorized = DeploymentPlanHasher.Authorize(plan, source, DateTimeOffset.UtcNow);
-            var errors = DeploymentPlanValidator.Validate(authorized);
-            if (errors.Count > 0)
+            using var bcd = new CngBcdApprovalService(_runner, _paths);
+            var parentWindowHandle = ResolveParentWindowHandle();
+            if (plan.Mode == DeploymentPlanMode.Auto)
             {
-                return "部署计划授权校验失败：" + string.Join("；", errors);
+                var context = BcdApprovalPlanBinding.CreateV2Context(plan);
+                var signed = await bcd.SignAsync(
+                    new CngBcdApprovalRequest(context, parentWindowHandle),
+                    cancellationToken).ConfigureAwait(false);
+                var authorized = plan.Authorization is null
+                    ? DeploymentPlanHasher.Authorize(plan, source, DateTimeOffset.UtcNow)
+                    : plan;
+                var updated = authorized with { BcdApproval = new DeploymentBcdApproval(signed.Token) };
+                var errors = DeploymentPlanValidator.Validate(updated);
+                if (errors.Count > 0)
+                {
+                    return "部署计划授权校验失败：" + string.Join("；", errors);
+                }
+
+                await bcd.StageTrustAnchorAsync(stagingDirectoryFull, cancellationToken).ConfigureAwait(false);
+                DeploymentPlanStore.Save(updated, stagingDirectoryFull);
+                return null;
             }
 
-            DeploymentPlanStore.Save(authorized, Path.GetDirectoryName(planFile)!);
+            // manual：先确保 CNG 密钥/信任公钥存在并暂存，成功后再写人工授权（失败不写部分授权）。
+            await bcd.EnsureAndStageTrustAnchorAsync(stagingDirectoryFull, parentWindowHandle, cancellationToken)
+                .ConfigureAwait(false);
+            if (plan.Authorization is not null)
+            {
+                return null;
+            }
+
+            var authorizedManual = DeploymentPlanHasher.Authorize(plan, source, DateTimeOffset.UtcNow);
+            var manualErrors = DeploymentPlanValidator.Validate(authorizedManual);
+            if (manualErrors.Count > 0)
+            {
+                return "部署计划授权校验失败：" + string.Join("；", manualErrors);
+            }
+
+            DeploymentPlanStore.Save(authorizedManual, stagingDirectoryFull);
             return null;
+        }
+        catch (BcdApprovalException exception)
+        {
+            return "CNG 签发/暂存 BCD 授权失败：" + exception.Message;
+        }
+        catch (FilePermissionLockException exception)
+        {
+            return "收紧 BCD 授权信任锚 ACL 失败（fail-closed）：" + exception.Message;
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -1318,7 +1401,6 @@ public sealed class PeDeployService
             draft.RebootOnSuccess = options.RebootOnSuccess;
             draft.EmitFirstBootEvidence = options.EmitFirstBootEvidence;
             draft.ConfirmToken = options.ConfirmToken ?? string.Empty;
-            draft.BcdToken = options.BcdToken ?? string.Empty;
             if (draft.SoftwareSelection is null && options.PostInstallSoftwareIds is not null)
             {
                 draft.SoftwareSelection = options.PostInstallSoftwareIds

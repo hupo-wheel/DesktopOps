@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using DesktopOps.Core.Logging;
 
 namespace DesktopOps.Infrastructure.Processes;
@@ -10,14 +9,6 @@ namespace DesktopOps.Infrastructure.Processes;
 /// <summary>基于 <see cref="Process"/> 的异步进程执行器。</summary>
 public sealed class ProcessRunner : IProcessRunner
 {
-    private static readonly Regex UrlCredentialRegex = new(
-        @"(?<=://)[^/\s:@]+:[^/\s@]+@",
-        RegexOptions.Compiled);
-
-    private static readonly Regex SecretValueRegex = new(
-        @"(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)(\s*[=:]\s*)([^\s;,]+)",
-        RegexOptions.Compiled);
-
     private readonly IStructuredLogger? _logger;
 
     /// <summary>创建进程执行器。</summary>
@@ -116,7 +107,7 @@ public sealed class ProcessRunner : IProcessRunner
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start())
         {
-            throw new InvalidOperationException($"进程未能启动：{(commandLine)}");
+            throw new InvalidOperationException($"进程未能启动：{loggedCommandLine}");
         }
 
         var standardOutputTask = ReadStandardOutputAsync(process.StandardOutput, request.StandardOutputReceived);
@@ -206,17 +197,8 @@ public sealed class ProcessRunner : IProcessRunner
         }
     }
 
-    /// <summary>对日志文本做基础脱敏：URL userinfo 与常见键值凭据。</summary>
-    public static string RedactForLog(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
-
-        var redacted = UrlCredentialRegex.Replace(text, "***@");
-        return SecretValueRegex.Replace(redacted, "$1$2***");
-    }
+    /// <summary>对日志文本做脱敏；日志管道层也会再次强制脱敏。</summary>
+    public static string RedactForLog(string? text) => LogRedactor.RedactText(text);
 
     private static bool IsWindowsBatchFile(string fileName)
         => fileName.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)

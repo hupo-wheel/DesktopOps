@@ -4,7 +4,9 @@ using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Fonts;
 using DesktopOps.Infrastructure.Processes;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using WinRT.Interop;
 
 namespace DesktopOps.App;
 
@@ -14,6 +16,7 @@ namespace DesktopOps.App;
 public partial class App : Application
 {
     private Window? _window;
+    private readonly WindowShutdownCoordinator _shutdownCoordinator = new(TimeSpan.FromSeconds(5));
     private readonly BundledFontProvisionResult? _fontProvisioning;
     private AppStartupOptions _startupOptions = new(null, false);
     private PostLogonStartupGate _postLogonGate = PostLogonStartupGate.Immediate;
@@ -68,9 +71,9 @@ public partial class App : Application
             _window = new PostLogonWaitWindow(
                 Services,
                 _postLogonGate == PostLogonStartupGate.OptimizationFailed);
-            _window.Activated += OnWindowActivated;
+            AttachWindowEvents(_window);
             _window.Activate();
-            _ = InitializeAsync();
+            Services.TrackStartup(InitializeAsync(Services.ShutdownRequested));
             return;
         }
 
@@ -81,54 +84,93 @@ public partial class App : Application
 
         Services.SetInitialRoute(options.Route ?? (options.PostDeploy ? "software" : null));
         _window = new MainWindow();
-        _window.Closed += OnWindowClosed;
-        _window.Activated += OnWindowActivated;
+        AttachWindowEvents(_window);
         _window.Activate();
         _ = Services.Theme.RefreshWallpaperAsync();
-        _ = InitializeAsync();
+        Services.TrackStartup(InitializeAsync(Services.ShutdownRequested));
     }
 
-    private async Task InitializeAsync()
+    private void AttachWindowEvents(Window window)
     {
-        await Services.Logger.LogAsync(
-            LogEntry.Create(
-                LogLevel.Information,
-                "app.started",
-                properties: new Dictionary<string, object?>
-                {
-                    ["version"] = "0.2.0-p2",
-                    ["logFile"] = Services.LogFilePath,
-                    ["cacheRoot"] = Services.Paths.CacheRoot
-                }),
-            CancellationToken.None);
-
-        await Services.ShellIconOverlayRepair.RepairAndLogAsync(CancellationToken.None);
-
-        if (_startupOptions.PostDeploy
-            && _postLogonGate is PostLogonStartupGate.Immediate or PostLogonStartupGate.ReadyAfterReboot)
+        if (Services.PeDeploy is { } peDeploy)
         {
-            await HandlePostDeployStartupAsync();
+            peDeploy.ParentWindowHandleProvider = () => WindowNative.GetWindowHandle(window);
         }
 
-        var fontLevel = _fontProvisioning is { } fontResult
-            && fontResult.BundledCount >= BundledFontProvisioner.KnownFonts.Count
-                ? LogLevel.Information
-                : LogLevel.Warning;
-        await Services.Logger.LogAsync(
-            LogEntry.Create(
-                fontLevel,
-                "app.fonts.provisioned",
-                properties: new Dictionary<string, object?>
-                {
-                    ["bundled"] = _fontProvisioning?.BundledCount ?? 0,
-                    ["copied"] = _fontProvisioning?.CopiedCount ?? 0,
-                    ["registered"] = _fontProvisioning?.RegisteredCount ?? 0,
-                    ["changed"] = _fontProvisioning?.Changed ?? false,
-                    ["error"] = _fontProvisioning is null ? UiFontBootstrap.LastError : null
-                }),
-            CancellationToken.None);
+        window.AppWindow.Closing += OnWindowClosing;
+        window.Activated += OnWindowActivated;
+    }
 
-        await Services.StartupSelfCheck.RunAsync();
+    private async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    LogLevel.Information,
+                    "app.started",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["version"] = "0.2.0-p2",
+                        ["logFile"] = Services.LogFilePath,
+                        ["cacheRoot"] = Services.Paths.CacheRoot
+                    }),
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await Services.ShellIconOverlayRepair.RepairAndLogAsync(cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_startupOptions.PostDeploy
+                && _postLogonGate is PostLogonStartupGate.Immediate or PostLogonStartupGate.ReadyAfterReboot)
+            {
+                await HandlePostDeployStartupAsync(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var fontLevel = _fontProvisioning is { } fontResult
+                && fontResult.BundledCount >= BundledFontProvisioner.KnownFonts.Count
+                    ? LogLevel.Information
+                    : LogLevel.Warning;
+            await Services.Logger.LogAsync(
+                LogEntry.Create(
+                    fontLevel,
+                    "app.fonts.provisioned",
+                    properties: new Dictionary<string, object?>
+                    {
+                        ["bundled"] = _fontProvisioning?.BundledCount ?? 0,
+                        ["copied"] = _fontProvisioning?.CopiedCount ?? 0,
+                        ["registered"] = _fontProvisioning?.RegisteredCount ?? 0,
+                        ["changed"] = _fontProvisioning?.Changed ?? false,
+                        ["error"] = _fontProvisioning is null ? UiFontBootstrap.LastError : null
+                    }),
+                cancellationToken);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await Services.StartupSelfCheck.RunAsync();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // 窗口关闭导致启动初始化取消。
+        }
+        catch (Exception exception)
+        {
+            // 启动初始化失败不产生未观察任务异常。
+            try
+            {
+                await Services.Logger.LogAsync(
+                    LogEntry.Create(
+                        LogLevel.Warning,
+                        "app.initialize.failed",
+                        exception: exception.Message),
+                    CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // 关闭过程中日志接收器可能已释放，忽略收尾写日志失败。
+            }
+        }
     }
 
     private static PostLogonStartupGate EvaluatePostLogonGate(bool postDeploy)
@@ -164,7 +206,7 @@ public partial class App : Application
         return PostLogonStartupGate.WaitForOptimization;
     }
 
-    private async Task HandlePostDeployStartupAsync()
+    private async Task HandlePostDeployStartupAsync(CancellationToken cancellationToken)
     {
         await Services.Logger.LogAsync(
             LogEntry.Create(
@@ -176,9 +218,10 @@ public partial class App : Application
                     ["postDeploy"] = _startupOptions.PostDeploy,
                     ["arguments"] = string.Join(' ', StartupArguments)
                 }),
-            CancellationToken.None);
+            cancellationToken);
 
-        await TryDeleteLaunchTaskAsync();
+        await TryDeleteLaunchTaskAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
@@ -192,9 +235,9 @@ public partial class App : Application
                         ["created"] = shortcuts,
                         ["baseDirectory"] = AppContext.BaseDirectory
                     }),
-                CancellationToken.None);
+                cancellationToken);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             await Services.Logger.LogAsync(
                 LogEntry.Create(
@@ -205,11 +248,11 @@ public partial class App : Application
                         ["created"] = 0,
                         ["error"] = exception.Message
                     }),
-                CancellationToken.None);
+                cancellationToken);
         }
     }
 
-    private async Task TryDeleteLaunchTaskAsync()
+    private async Task TryDeleteLaunchTaskAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -220,7 +263,7 @@ public partial class App : Application
                     Arguments = ["/delete", "/f", "/tn", PostDeployConstants.LaunchTaskName],
                     Timeout = TimeSpan.FromSeconds(30)
                 },
-                CancellationToken.None);
+                cancellationToken);
             await Services.Logger.LogAsync(
                 LogEntry.Create(
                     result.Succeeded ? LogLevel.Information : LogLevel.Warning,
@@ -233,7 +276,11 @@ public partial class App : Application
                         ["timedOut"] = result.TimedOut,
                         ["error"] = result.Succeeded ? null : result.StandardError
                     }),
-                CancellationToken.None);
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {
@@ -248,22 +295,47 @@ public partial class App : Application
                         ["succeeded"] = false,
                         ["error"] = exception.Message
                     }),
-                CancellationToken.None);
+                cancellationToken);
         }
     }
 
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
     {
+        if (_shutdownCoordinator.Phase != ShutdownPhase.Idle)
+        {
+            return;
+        }
+
         if (args.WindowActivationState != WindowActivationState.Deactivated)
         {
             _ = Services.Theme.RefreshWallpaperAsync();
         }
     }
 
-    private void OnWindowClosed(object sender, WindowEventArgs args)
+    private async void OnWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        Services.Shutdown();
-        _window = null;
+        var window = _window;
+        if (window is PostLogonWaitWindow waitWindow)
+        {
+            waitWindow.PrepareForClose();
+        }
+
+        await _shutdownCoordinator.HandleClosingAsync(
+            requestCancel: () => args.Cancel = true,
+            shutdown: cancellationToken => Services.ShutdownAsync(cancellationToken),
+            detach: () =>
+            {
+                sender.Closing -= OnWindowClosing;
+                if (window is not null)
+                {
+                    window.Activated -= OnWindowActivated;
+                }
+            },
+            close: () =>
+            {
+                _window = null;
+                window?.Close();
+            });
     }
 
     private enum PostLogonStartupGate

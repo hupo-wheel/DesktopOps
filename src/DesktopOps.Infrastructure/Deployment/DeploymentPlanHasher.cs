@@ -15,13 +15,19 @@ public static class DeploymentPlanHasher
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
-    /// <summary>计算计划内容哈希（排除 planSha256 / authorization / progress 三个非内容字段）。</summary>
+    /// <summary>计算计划内容哈希（排除 planSha256 / authorization / bcdApproval / progress 四个非内容字段）。</summary>
     /// <param name="plan">计划。</param>
     /// <returns>64 位小写十六进制 SHA256。</returns>
     public static string Compute(DeploymentPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var canonical = plan with { PlanSha256 = null, Authorization = null, Progress = null };
+        var canonical = plan with
+        {
+            PlanSha256 = null,
+            Authorization = null,
+            BcdApproval = null,
+            Progress = null
+        };
         var json = JsonSerializer.Serialize(canonical, CanonicalOptions);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     }

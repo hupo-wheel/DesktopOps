@@ -27,13 +27,13 @@ public sealed class DeployConfirmTokenTests
     }
 
     [Fact]
-    public void Bcd_Overwrite_Token_Is_Separate_From_R_Token()
+    public void Legacy_Bcd_Overwrite_Token_Is_Not_A_Valid_R_Token()
     {
         var rToken = DeployConfirmTokens.BuildRToken(0, 3, "WIN11", 100 * Gib);
 
-        DeployConfirmTokens.MatchesBcdOverwrite(DeployConfirmTokens.BcdOverwriteToken).Should().BeTrue();
-        DeployConfirmTokens.MatchesBcdOverwrite(rToken).Should().BeFalse();
-        DeployConfirmTokens.MatchesRToken(DeployConfirmTokens.BcdOverwriteToken, rToken).Should().BeFalse();
+        DeployConfirmTokens.MatchesRToken("BCD-OVERWRITE-OK", rToken).Should().BeFalse();
+        BcdApprovalEnvelope.IsLegacyRejectedToken("BCD-OVERWRITE-OK").Should().BeTrue();
+        BcdApprovalEnvelope.Parse("BCD-OVERWRITE-OK").Valid.Should().BeFalse();
     }
 
     [Theory]

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -12,6 +13,7 @@ using DesktopOps.Infrastructure.Manifests.P4C;
 using DesktopOps.Infrastructure.Paths;
 using DesktopOps.Infrastructure.Processes;
 using DesktopOps.Infrastructure.Remote;
+using DesktopOps.Infrastructure.Pe.Guided;
 using DesktopOps.Infrastructure.Security;
 
 namespace DesktopOps.Cli.Commands;
@@ -56,6 +58,10 @@ internal static class DeployCommands
         else if (string.Equals(args[0], "plan", StringComparison.OrdinalIgnoreCase))
         {
             optionsArguments = args[1..];
+        }
+        else if (string.Equals(args[0], "bcd-authorize", StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunBcdAuthorizeAsync(CommandOptions.Parse(args[1..])).ConfigureAwait(false);
         }
         else
         {
@@ -340,8 +346,8 @@ internal static class DeployCommands
             new DeployConfirmSection(
                 tokenSample,
                 P4CDeployPolicy.RTokenFormat,
-                P4CDeployPolicy.BcdOverwriteToken,
-                BcdOverwriteRequired: true),
+                P4CDeployPolicy.BcdApprovalMode,
+                BcdApprovalRequired: true),
             blockedReasons.Count > 0,
             blockedReasons);
 
@@ -362,6 +368,189 @@ internal static class DeployCommands
 
         PrintSummary(report, outputPath);
         return report.Blocked ? 2 : 0;
+    }
+
+    private static async Task<int> RunBcdAuthorizeAsync(CommandOptions options)
+    {
+        var planPath = options.Get("plan");
+        if (string.IsNullOrWhiteSpace(planPath) || planPath == "true")
+        {
+            throw new UsageException("deploy bcd-authorize 必须提供 --plan <deploy-plan.json>。");
+        }
+
+        var fullPlanPath = Path.GetFullPath(planPath);
+        if (!File.Exists(fullPlanPath))
+        {
+            throw new UsageException("计划文件不存在：" + fullPlanPath);
+        }
+
+        var schemaVersion = PeekSchemaVersion(fullPlanPath);
+        DeploymentPlan? v2Plan = null;
+        PeGuidedPlan? v1Plan = null;
+        BcdApprovalContext context;
+        var modeIsProbe = false;
+        var modeIsAuto = false;
+        if (schemaVersion >= DeploymentPlan.CurrentSchemaVersion)
+        {
+            v2Plan = DeploymentPlanStore.TryLoad(fullPlanPath, out var v2Error)
+                ?? throw new UsageException("读取 v2 部署计划失败：" + v2Error);
+            var errors = DeploymentPlanValidator.Validate(v2Plan, DeploymentPlanValidationMode.Prepare);
+            if (errors.Count > 0)
+            {
+                Console.Error.WriteLine("部署计划校验失败：");
+                foreach (var error in errors)
+                {
+                    Console.Error.WriteLine("  - " + error);
+                }
+
+                return 2;
+            }
+
+            modeIsProbe = v2Plan.Mode == DeploymentPlanMode.Probe;
+            modeIsAuto = v2Plan.Mode == DeploymentPlanMode.Auto;
+            context = BcdApprovalPlanBinding.CreateV2Context(v2Plan);
+        }
+        else
+        {
+            v1Plan = PeGuidedPlanStore.TryLoad(fullPlanPath, out var v1Error)
+                ?? throw new UsageException("读取 v1 部署计划失败：" + v1Error);
+            var errors = PeGuidedPlanValidator.Validate(v1Plan, validateBcdApproval: false);
+            if (errors.Count > 0)
+            {
+                Console.Error.WriteLine("部署计划校验失败：");
+                foreach (var error in errors)
+                {
+                    Console.Error.WriteLine("  - " + error);
+                }
+
+                return 2;
+            }
+
+            modeIsProbe = v1Plan.Mode == PeGuidedMode.Probe;
+            modeIsAuto = v1Plan.Mode == PeGuidedMode.Auto;
+            context = BcdApprovalPlanBinding.CreateV1Context(v1Plan);
+        }
+
+        if (modeIsProbe)
+        {
+            Console.Error.WriteLine("probe 模式只渲染 dry-run 计划，不需要 BCD 授权信封。");
+            return 2;
+        }
+
+        if (!BcdApprovalCli.IsInteractiveConsole())
+        {
+            Console.Error.WriteLine(
+                "BCD 授权签发失败：非交互会话无法显示 CNG 确认弹窗：请在已登录的可见交互桌面运行 deploy bcd-authorize（或在交互桌面用 pe-guided prepare --mode auto 签发）；不会降级为静态口令，也不会在无桌面会话内挂起等待。");
+            return 2;
+        }
+
+        using var sink = CliRuntime.CreateLogger(out var logger);
+        var runner = new ProcessRunner(logger);
+        var planDirectory = Path.GetDirectoryName(fullPlanPath)!;
+        CngBcdApprovalResult signed;
+        try
+        {
+            using var service = BcdApprovalCli.CreateService(runner);
+            signed = await service.SignAsync(new CngBcdApprovalRequest(
+                    context,
+                    BcdApprovalCli.ConsoleWindowHandle))
+                .ConfigureAwait(false);
+            await service.StageTrustAnchorAsync(planDirectory).ConfigureAwait(false);
+        }
+        catch (BcdApprovalException exception)
+        {
+            Console.Error.WriteLine("BCD 授权签发失败：" + exception.Message);
+            return 2;
+        }
+
+        var selfCheckErrors = BcdApprovalCli.VerifyWithTrustAnchor(
+            signed.TrustFilePath, signed.Token, context, DateTimeOffset.UtcNow);
+        if (selfCheckErrors.Count > 0)
+        {
+            Console.Error.WriteLine("签发自检失败：" + string.Join("；", selfCheckErrors));
+            return 2;
+        }
+
+        if (modeIsAuto)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (v2Plan is not null)
+            {
+                var authorized = v2Plan.Authorization is null
+                    ? DeploymentPlanHasher.Authorize(v2Plan, AuthorizationSource.ExpertFinal, now)
+                    : v2Plan;
+                var updated = authorized with { BcdApproval = new DeploymentBcdApproval(signed.Token) };
+                var errors = DeploymentPlanValidator.Validate(updated);
+                if (errors.Count > 0)
+                {
+                    Console.Error.WriteLine("写入 bcdApproval 后计划校验失败：" + string.Join("；", errors));
+                    return 2;
+                }
+
+                DeploymentPlanStore.Save(updated, planDirectory);
+            }
+            else if (v1Plan is not null)
+            {
+                var updated = v1Plan with { BcdToken = signed.Token };
+                var errors = PeGuidedPlanValidator.Validate(updated);
+                if (errors.Count > 0)
+                {
+                    Console.Error.WriteLine("写入 bcdToken 后计划校验失败：" + string.Join("；", errors));
+                    return 2;
+                }
+
+                PeGuidedPlanStore.Save(updated, planDirectory);
+            }
+        }
+
+        var outPath = options.Get("out");
+        if (!string.IsNullOrWhiteSpace(outPath) && outPath != "true")
+        {
+            var fullOut = Path.GetFullPath(outPath);
+            var outDirectory = Path.GetDirectoryName(fullOut);
+            if (!string.IsNullOrEmpty(outDirectory))
+            {
+                Directory.CreateDirectory(outDirectory);
+            }
+
+            await File.WriteAllTextAsync(fullOut, signed.Token, Utf8NoBom).ConfigureAwait(false);
+        }
+
+        Console.WriteLine("BCD 签名授权信封已签发：");
+        Console.WriteLine("  计划哈希：" + context.PlanSha256);
+        Console.WriteLine("  作业标识：" + context.JobId);
+        Console.WriteLine("  公钥 keyId：" + signed.KeyId);
+        Console.WriteLine("  有效期至：" + signed.Payload.ExpiresAtUtc.ToString("o", CultureInfo.InvariantCulture));
+        Console.WriteLine("  信任公钥：" + BcdTrustAnchorStore.GetStagedTrustPath(planDirectory));
+        if (!string.IsNullOrWhiteSpace(outPath) && outPath != "true")
+        {
+            Console.WriteLine("  信封文件：" + Path.GetFullPath(outPath));
+        }
+
+        Console.WriteLine(modeIsAuto
+            ? "  已把 bcdApproval 写回 auto 计划并补齐一次性人工授权。"
+            : "  手动模式：计划文件不固化信封；请在 PE 向导粘贴下方信封（有效期不超过 10 分钟）。");
+        Console.WriteLine();
+        Console.WriteLine(signed.Token);
+        return 0;
+    }
+
+    private static int PeekSchemaVersion(string planFile)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(planFile));
+            if (document.RootElement.TryGetProperty("schemaVersion", out var element)
+                && element.TryGetInt32(out var version))
+            {
+                return version;
+            }
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return 1;
     }
 
     private static ProbeVolume? FindSystemVolume(EspProbeSnapshot snapshot)
@@ -509,7 +698,8 @@ internal static class DeployCommands
             CultureInfo.InvariantCulture,
             $"规则：Blocked {blocked}｜Warning {warnings}｜待执行前复核 {notEvaluated}｜Pass {report.Rules.Count - blocked - warnings - notEvaluated}（逐条结果见 JSON）"));
         Console.WriteLine("确认串样例：" + (report.Confirm.RConfirmTokenSample ?? "（尚不可构造）"));
-        Console.WriteLine("BCD 覆盖独立确认：" + report.Confirm.BcdOverwriteToken + "（与主确认串分离，执行前单独输入）");
+        Console.WriteLine("BCD 覆盖授权：" + report.Confirm.BcdApprovalMode
+            + "（需要 CNG 签名的 BCDSIG-v1 授权信封，绑定本计划哈希与目标；旧静态口令已废弃）");
         Console.WriteLine("模板预览（方案 R）：");
         foreach (var line in report.Template.RenderedPreview.Split('\n'))
         {
@@ -536,6 +726,7 @@ internal static class DeployCommands
     private static void PrintUsage()
     {
         Console.WriteLine("用法：DesktopOps.Cli deploy --plan --target <host> --iso <file> [选项]");
+        Console.WriteLine("      DesktopOps.Cli deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]");
         Console.WriteLine("      DesktopOps.Cli deploy --stage host [--dry-run|--allow-mutations] --vmx <file> --iso <file> [--snapshot-name <name>] [--vmrun <path>] [--out <json>]");
         Console.WriteLine("      DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] [--disk <n>] [--windows-partition <n>] [--esp-partition <n>] [--windows-size-gb <n>] [--index <n>] [选项]");
         Console.WriteLine();
@@ -553,7 +744,14 @@ internal static class DeployCommands
         Console.WriteLine("  --vmrun <path>      vmrun.exe 路径（默认 C:\\Program Files\\VMware\\VMware Workstation\\vmrun.exe）");
         Console.WriteLine("  --stage deploy      WinRE 段：环境/提权/确认串守门→盘符→复测→格式化→Apply-Image→bcdboot→NetFx3→unattend");
         Console.WriteLine("  --confirm-token     deploy 段四要素主确认串（如 DEPLOY-R-0-3-WINDOWS-63）");
-        Console.WriteLine("  --bcd-token         deploy 段 BCD 覆盖独立确认串（BCD-OVERWRITE-OK）");
+        Console.WriteLine("  --bcd-token         deploy 段 BCD 覆盖签名授权信封（BCDSIG-v1.<payload>.<signature>；旧静态口令已废弃）");
+        Console.WriteLine("  --bcd-public-key    deploy 段 BCD 授权信任公钥路径（暂存目录 security\\bcd-trust-v1.pub）");
+        Console.WriteLine("  --bcd-plan-sha256   deploy 段信封绑定的计划哈希（与 --bcd-token 配套，64 位十六进制）");
+        Console.WriteLine("  --bcd-job-id        deploy 段信封绑定的作业标识（与 --bcd-token 配套）");
+        Console.WriteLine();
+        Console.WriteLine("BCD 授权：deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]");
+        Console.WriteLine("  通过本机 CNG 私钥（ForceHighProtection 弹窗确认）签发 BCDSIG-v1 信封，绑定计划哈希/目标/作业，有效期 <=10 分钟；");
+        Console.WriteLine("  首次使用会创建不可导出的机器密钥并把信任公钥写入暂存目录 security\\bcd-trust-v1.pub；auto 计划会写回 bcdApproval。");
         Console.WriteLine("  --disk/--windows-partition/--esp-partition/--windows-size-gb/--index  目标磁盘与映像索引；缺省取 manifests/p4c/deploy.yaml 的 stage 段");
         Console.WriteLine("  --share-unc/--share-letter/--windows-letter/--esp-letter/--windows-label/--discriminator  同上；--manifest-root 可显式指定清单目录");
         Console.WriteLine("  --media-root        覆盖 WinPE 下的 ISO 挂载根（默认自动探测）");

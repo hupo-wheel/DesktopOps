@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using DesktopOps.Core.Logging;
 using DesktopOps.Core.Remote;
 
 namespace DesktopOps.Integration.Tests;
@@ -52,7 +53,14 @@ public sealed class RecordingRemoteExecutor : IRemoteExecutor
             durationMs = result.Duration.TotalMilliseconds,
             stdoutLength = result.StandardOutput.Length,
             stderrLength = result.StandardError.Length,
-            message = result.Message
+            message = LogRedactor.RedactText(result.Message)
+        };
+        var sanitizedResult = result with
+        {
+            Json = LogRedactor.RedactAndTruncate(result.Json, 100_000),
+            StandardOutput = LogRedactor.RedactAndTruncate(result.StandardOutput, 4000) ?? string.Empty,
+            StandardError = LogRedactor.RedactAndTruncate(result.StandardError, 4000) ?? string.Empty,
+            Message = LogRedactor.RedactText(result.Message)
         };
 
         lock (_gate)
@@ -60,18 +68,27 @@ public sealed class RecordingRemoteExecutor : IRemoteExecutor
             File.AppendAllText(
                 Path.Combine(_directory, "commands.jsonl"),
                 JsonSerializer.Serialize(record) + Environment.NewLine);
+
+            var callIndex = Interlocked.Increment(ref _counter);
+            var callPath = Path.Combine(
+                _directory,
+                "calls",
+                string.Create(CultureInfo.InvariantCulture, $"{caseId}-{callIndex:D3}.json"));
+            File.WriteAllText(
+                callPath,
+                JsonSerializer.Serialize(
+                    new
+                    {
+                        request = new
+                        {
+                            request.Name,
+                            ScriptText = LogRedactor.RedactText(request.ScriptText)
+                        },
+                        result = sanitizedResult
+                    },
+                    IndentedOptions));
         }
 
-        var callIndex = Interlocked.Increment(ref _counter);
-        var callPath = Path.Combine(
-            _directory,
-            "calls",
-            string.Create(CultureInfo.InvariantCulture, $"{caseId}-{callIndex:D3}.json"));
-        File.WriteAllText(
-            callPath,
-            JsonSerializer.Serialize(
-                new { request = new { request.Name, request.ScriptText }, result },
-                IndentedOptions));
         return result;
     }
 

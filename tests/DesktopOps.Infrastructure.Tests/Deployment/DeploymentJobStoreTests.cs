@@ -43,7 +43,6 @@ public sealed class DeploymentJobStoreTests
             InstallIndex = 2,
             BootMode = DeployBootMode.Uefi,
             ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
-            BcdToken = "BCD-OVERWRITE-OK",
             RebootOnSuccess = true,
             PeCarrier = new DeploymentPeCarrier(
                 FirpeCarrierKind.Directory, null, null, "DesktopOps-PE-11PEX64.WIM", null, null, "onBootFinished", null)
@@ -119,7 +118,6 @@ public sealed class DeploymentJobStoreTests
             InstallIndex = 2,
             BootMode = DeployBootMode.Uefi,
             ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
-            BcdToken = "BCD-OVERWRITE-OK",
             RebootOnSuccess = true,
             PlanSha256 = "a".PadLeft(64, 'a'),
             Authorization = new DeploymentAuthorization(

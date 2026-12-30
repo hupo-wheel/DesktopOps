@@ -543,6 +543,17 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         var downloadKind = item.Download?.Type?.ToLowerInvariant() ?? "manual";
         var name = item.Name!;
         var id = item.Id!;
+        if (item.Install?.TimeoutMinutes is < 1 or > 240)
+        {
+            return new SoftwareStepResult(
+                id,
+                name,
+                Succeeded: false,
+                Skipped: false,
+                RebootRequired: false,
+                $"items.install.timeoutMinutes 必须在 1-240：{item.Install.TimeoutMinutes}");
+        }
+
         var timeout = TimeSpan.FromMinutes(item.Install?.TimeoutMinutes ?? 30);
         var successCodes = item.Install?.SuccessExitCodes ?? [0];
 
@@ -1199,7 +1210,12 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
 
         var official = SourceMirrorSelector.GetOfficialCandidate(group);
-        return new MirrorGroupChoice(groupId, official, [official], FellBackToOfficial: true, "未配置选路器，直接使用官方源。", new HashSet<string>(StringComparer.Ordinal) { official.Id! });
+        return MirrorGroupChoice.OfficialFallback(
+            groupId,
+            official,
+            [official],
+            "未配置选路器，直接使用官方源。",
+            new HashSet<string>(StringComparer.Ordinal) { official.Id! });
     }
 
     /// <summary>按本机是否有 git 选出生效候选：无 git 时官方 install.ps1 走 zip 分支，优先取健康且带 zipUrl 的候选，再回退官方 zip。</summary>
@@ -1851,34 +1867,90 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             reboot ? "安装完成，需重启后生效（退出码 3010）。" : "安装完成。");
     }
 
-    private static List<string> SplitArguments(string text)
+    internal static List<string> SplitArguments(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
         var arguments = new List<string>();
         var current = new System.Text.StringBuilder();
         var inQuotes = false;
-        foreach (var ch in text.Trim())
+        var tokenStarted = false;
+        var index = 0;
+        while (index < text.Length)
         {
-            if (ch == '"')
+            var ch = text[index];
+            if (ch == '\\')
             {
-                inQuotes = !inQuotes;
-                continue;
-            }
-
-            if (char.IsWhiteSpace(ch) && !inQuotes)
-            {
-                if (current.Length > 0)
+                var slashCount = 0;
+                while (index < text.Length && text[index] == '\\')
                 {
-                    arguments.Add(current.ToString());
-                    current.Clear();
+                    slashCount++;
+                    index++;
+                }
+
+                tokenStarted = true;
+                if (index < text.Length && text[index] == '"')
+                {
+                    current.Append('\\', slashCount / 2);
+                    if (slashCount % 2 == 0)
+                    {
+                        inQuotes = !inQuotes;
+                    }
+                    else
+                    {
+                        current.Append('"');
+                    }
+
+                    index++;
+                }
+                else
+                {
+                    current.Append('\\', slashCount);
                 }
 
                 continue;
             }
 
+            if (ch == '"')
+            {
+                if (inQuotes && index + 1 < text.Length && text[index + 1] == '"')
+                {
+                    // Microsoft C 规则：引号模式内成对 "" 表示一个字面双引号，不结束引号模式。
+                    current.Append('"');
+                    tokenStarted = true;
+                    index += 2;
+                    continue;
+                }
+
+                inQuotes = !inQuotes;
+                tokenStarted = true;
+                index++;
+                continue;
+            }
+
+            if ((ch == ' ' || ch == '\t') && !inQuotes)
+            {
+                if (tokenStarted)
+                {
+                    arguments.Add(current.ToString());
+                    current.Clear();
+                    tokenStarted = false;
+                }
+
+                index++;
+                continue;
+            }
+
             current.Append(ch);
+            tokenStarted = true;
+            index++;
         }
 
-        if (current.Length > 0)
+        if (inQuotes)
+        {
+            throw new SoftwareCatalogException("安装参数包含未闭合的双引号。");
+        }
+
+        if (tokenStarted)
         {
             arguments.Add(current.ToString());
         }

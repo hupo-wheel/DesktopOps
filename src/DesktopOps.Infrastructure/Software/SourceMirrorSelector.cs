@@ -1,13 +1,93 @@
 namespace DesktopOps.Infrastructure.Software;
 
+/// <summary>镜像组选优结果状态（唯一真源，UI 与日志据此区分实测/降级/官方回退）。</summary>
+public enum MirrorSelectionStatus
+{
+    /// <summary>已通过实测探测选出健康最优镜像。</summary>
+    MeasuredBest,
+
+    /// <summary>未执行实测探测，按选路器降级排序选出非官方候选。</summary>
+    ProbelessDegraded,
+
+    /// <summary>实测全部失败或未配置选路器，回退官方源。</summary>
+    OfficialFallback
+}
+
 /// <summary>镜像组选优结果。</summary>
-public sealed record MirrorGroupChoice(
-    string GroupId,
-    SourceMirrorCandidateDefinition Best,
-    IReadOnlyList<SourceMirrorCandidateDefinition> Ranked,
-    bool FellBackToOfficial,
-    string Reason,
-    IReadOnlySet<string> HealthyCandidateIds);
+public sealed record MirrorGroupChoice
+{
+    private MirrorGroupChoice(
+        string groupId,
+        SourceMirrorCandidateDefinition best,
+        IReadOnlyList<SourceMirrorCandidateDefinition> ranked,
+        MirrorSelectionStatus status,
+        string reason,
+        IReadOnlySet<string> healthyCandidateIds)
+    {
+        GroupId = groupId;
+        Best = best;
+        Ranked = ranked;
+        Status = status;
+        Reason = reason;
+        HealthyCandidateIds = healthyCandidateIds;
+    }
+
+    /// <summary>镜像组 ID。</summary>
+    public string GroupId { get; }
+
+    /// <summary>选出的最优候选。</summary>
+    public SourceMirrorCandidateDefinition Best { get; }
+
+    /// <summary>排序后的候选列表。</summary>
+    public IReadOnlyList<SourceMirrorCandidateDefinition> Ranked { get; }
+
+    /// <summary>选优状态唯一真源。</summary>
+    public MirrorSelectionStatus Status { get; }
+
+    /// <summary>选优说明。</summary>
+    public string Reason { get; }
+
+    /// <summary>探测健康的候选 ID 集合。</summary>
+    public IReadOnlySet<string> HealthyCandidateIds { get; }
+
+    /// <summary>是否回退官方源（由 <see cref="Status"/> 派生，只读兼容属性）。</summary>
+    public bool FellBackToOfficial => Status == MirrorSelectionStatus.OfficialFallback;
+
+    /// <summary>是否未实测降级排序（由 <see cref="Status"/> 派生，只读兼容属性）。</summary>
+    public bool DegradedFallback => Status == MirrorSelectionStatus.ProbelessDegraded;
+
+    /// <summary>创建“实测胜出”结果。</summary>
+    public static MirrorGroupChoice MeasuredBest(
+        string groupId,
+        SourceMirrorCandidateDefinition best,
+        IReadOnlyList<SourceMirrorCandidateDefinition> ranked,
+        string reason,
+        IReadOnlySet<string> healthyCandidateIds)
+        => new(groupId, best, ranked, MirrorSelectionStatus.MeasuredBest, reason, healthyCandidateIds);
+
+    /// <summary>创建“未实测降级排序”结果。</summary>
+    public static MirrorGroupChoice ProbelessDegraded(
+        string groupId,
+        SourceMirrorCandidateDefinition best,
+        IReadOnlyList<SourceMirrorCandidateDefinition> ranked,
+        string reason)
+        => new(
+            groupId,
+            best,
+            ranked,
+            MirrorSelectionStatus.ProbelessDegraded,
+            reason,
+            new HashSet<string>(StringComparer.Ordinal));
+
+    /// <summary>创建“实测失败回退官方源”结果。</summary>
+    public static MirrorGroupChoice OfficialFallback(
+        string groupId,
+        SourceMirrorCandidateDefinition official,
+        IReadOnlyList<SourceMirrorCandidateDefinition> ranked,
+        string reason,
+        IReadOnlySet<string> healthyCandidateIds)
+        => new(groupId, official, ranked, MirrorSelectionStatus.OfficialFallback, reason, healthyCandidateIds);
+}
 
 /// <summary>软件源镜像组选优接口（rate-mirrors 思路：实测延迟/吞吐排序）。</summary>
 public interface ISourceMirrorSelector
@@ -31,9 +111,25 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
         _groups = new Dictionary<string, SourceMirrorGroupDefinition>(StringComparer.Ordinal);
         foreach (var group in _policy.SourceMirrorGroups)
         {
-            if (!string.IsNullOrWhiteSpace(group.Id))
+            if (string.IsNullOrWhiteSpace(group.Id))
             {
-                _groups[group.Id!] = group;
+                continue;
+            }
+
+            if (!_groups.TryAdd(group.Id!, group))
+            {
+                throw new SoftwareCatalogException("sourceMirrorGroups.id 重复：" + group.Id);
+            }
+
+            var candidateIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in group.Candidates)
+            {
+                if (!candidateIds.Add(candidate.Id ?? string.Empty))
+                {
+                    throw new SoftwareCatalogException("sourceMirrorGroups.candidates.id 重复：" + group.Id + "/" + candidate.Id);
+                }
+
+                ValidateCandidateUrls(candidate, group.Id!);
             }
         }
     }
@@ -81,7 +177,11 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
             var orderedFallback = ranked.Where(candidate => candidate.Official != true)
                 .Concat(ranked.Where(candidate => candidate.Official == true))
                 .ToList();
-            return new MirrorGroupChoice(groupId!, orderedFallback[0], orderedFallback, FellBackToOfficial: false, choice.Reason, new HashSet<string>(StringComparer.Ordinal));
+            return MirrorGroupChoice.ProbelessDegraded(
+                groupId!,
+                orderedFallback[0],
+                orderedFallback,
+                choice.Reason + "（未执行实测探测，降级排序）");
         }
 
         var healthyIds = choice.Probes
@@ -95,7 +195,12 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
         {
             var fallbackRanked = new List<SourceMirrorCandidateDefinition> { official };
             fallbackRanked.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, official)));
-            return new MirrorGroupChoice(groupId!, official, fallbackRanked, FellBackToOfficial: true, "全部镜像探测失败，回退官方源。", healthyIds);
+            return MirrorGroupChoice.OfficialFallback(
+                groupId!,
+                official,
+                fallbackRanked,
+                "全部镜像探测失败，回退官方源。",
+                healthyIds);
         }
 
         // CN 优先：只要存在健康的非官方镜像，official 不参与 Best 选取并排在非官方之后。
@@ -103,6 +208,21 @@ public sealed class SourceMirrorSelector : ISourceMirrorSelector
         var ordered = new List<SourceMirrorCandidateDefinition> { best };
         ordered.AddRange(ranked.Where(candidate => !ReferenceEquals(candidate, best) && candidate.Official != true));
         ordered.AddRange(ranked.Where(candidate => candidate.Official == true));
-        return new MirrorGroupChoice(groupId!, best, ordered, FellBackToOfficial: false, choice.Reason, healthyIds);
+        return MirrorGroupChoice.MeasuredBest(groupId!, best, ordered, choice.Reason, healthyIds);
     }
+
+    private static void ValidateCandidateUrls(SourceMirrorCandidateDefinition candidate, string groupId)
+    {
+        if (!IsHttps(candidate.Url)
+            || (!string.IsNullOrWhiteSpace(candidate.ZipUrl) && !IsHttps(candidate.ZipUrl))
+            || (!string.IsNullOrWhiteSpace(candidate.ProbeUrl) && !IsHttps(candidate.ProbeUrl)))
+        {
+            throw new SoftwareCatalogException($"sourceMirrorGroups 候选 url/zipUrl/probeUrl 必须为 HTTPS 绝对地址：{groupId}/{candidate.Id}");
+        }
+    }
+
+    private static bool IsHttps(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && string.IsNullOrEmpty(uri.UserInfo);
 }

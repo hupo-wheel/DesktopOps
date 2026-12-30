@@ -24,7 +24,7 @@ public sealed class StructuredLogger : IStructuredLogger
         {
             try
             {
-                await sink.WriteAsync(entry, cancellationToken).ConfigureAwait(false);
+                await sink.WriteAsync(LogRedactor.Redact(entry), cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

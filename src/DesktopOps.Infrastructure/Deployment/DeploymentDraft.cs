@@ -201,8 +201,6 @@ public sealed class DeploymentDraft
     /// <summary>专家手动覆盖的四要素确认串（空 = 自动生成）。</summary>
     public string ConfirmToken { get; set; } = string.Empty;
 
-    /// <summary>专家手动覆盖的 BCD 覆盖确认串（空 = 自动填入）。</summary>
-    public string BcdToken { get; set; } = string.Empty;
 
     /// <summary>本地账户配置（不含密码）。</summary>
     public DeploymentDraftAccount Account { get; set; } = new();

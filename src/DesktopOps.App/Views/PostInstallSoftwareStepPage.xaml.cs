@@ -52,7 +52,7 @@ public sealed partial class PostInstallSoftwareStepPage : Page
 
     private void OnNextClick(object sender, RoutedEventArgs e)
     {
-        if (ViewModel.IsBusy)
+        if (ViewModel.IsBusy || !ViewModel.IsCatalogAvailable)
         {
             return;
         }

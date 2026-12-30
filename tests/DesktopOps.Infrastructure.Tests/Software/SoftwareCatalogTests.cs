@@ -1162,6 +1162,76 @@ public sealed class SoftwareCatalogTests
             {{items}}
             """;
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("241")]
+    [InlineData("-5")]
+    public void Loader_Rejects_TimeoutMinutes_Outside_1_To_240(string timeout)
+    {
+        using var workspace = new TestWorkspace();
+        var yaml = File.ReadAllText(FindCatalogPath()).Replace("timeoutMinutes: 20", $"timeoutMinutes: {timeout}", StringComparison.Ordinal);
+        var path = workspace.CreateFile("catalog.yaml", yaml);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*timeoutMinutes*1-240*");
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("240")]
+    public void Loader_Accepts_TimeoutMinutes_Boundaries(string timeout)
+    {
+        using var workspace = new TestWorkspace();
+        var yaml = File.ReadAllText(FindCatalogPath()).Replace("timeoutMinutes: 20", $"timeoutMinutes: {timeout}", StringComparison.Ordinal);
+        var path = workspace.CreateFile("catalog.yaml", yaml);
+
+        SoftwareCatalogManifestLoader.Load(path).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Loader_Aggregates_All_Invalid_Timeouts_In_One_Error()
+    {
+        var source = File.ReadAllText(FindCatalogPath());
+        var first = source.IndexOf("timeoutMinutes: 20", StringComparison.Ordinal);
+        var second = source.IndexOf("timeoutMinutes: 20", first + 1, StringComparison.Ordinal);
+        second.Should().BeGreaterThan(first);
+        var yaml = source[..first] + "timeoutMinutes: 0"
+            + source[(first + "timeoutMinutes: 20".Length)..second] + "timeoutMinutes: 241"
+            + source[(second + "timeoutMinutes: 20".Length)..];
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile("aggregate.yaml", yaml);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        var exception = act.Should().Throw<SoftwareCatalogException>().Which;
+        exception.Message.Should().Contain(": 0").And.Contain(": 241").And.Contain("请修改清单后重试");
+        exception.Message.Split('；').Length.Should().BeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public void Loader_Rejects_Duplicate_And_NonHttps_SourceMirror_Fields()
+    {
+        var source = File.ReadAllText(FindCatalogPath());
+        using var workspace = new TestWorkspace();
+
+        var duplicatePath = workspace.CreateFile("dup.yaml", source.Replace("- id: gh-proxy", "- id: official", StringComparison.Ordinal));
+        var dupAct = () => SoftwareCatalogManifestLoader.Load(duplicatePath);
+        dupAct.Should().Throw<SoftwareCatalogException>().WithMessage("*重复*");
+
+        foreach (var (oldUrl, badUrl, field) in new[]
+        {
+            ("https://pypi.org/simple/uv/", "http://pypi.org/simple/uv/", "probeUrl"),
+            ("https://github.com/ScoopInstaller/Scoop/archive/master.zip", "ftp://github.com/a.zip", "zipUrl"),
+            ("https://github.com/ScoopInstaller/Scoop.git", "not-a-uri", "url")
+        })
+        {
+            var badPath = workspace.CreateFile(field + ".yaml", source.Replace(oldUrl, badUrl, StringComparison.Ordinal));
+            var act = () => SoftwareCatalogManifestLoader.Load(badPath);
+            act.Should().Throw<SoftwareCatalogException>().WithMessage($"*{field}*HTTPS*");
+        }
+    }
+
     internal static string FindCatalogPath()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

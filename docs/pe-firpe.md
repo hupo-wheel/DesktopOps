@@ -81,9 +81,9 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 
 | 模式 | 确认方式 | 行为 |
 |---|---|---|
-| `manual` | PE 里人工键入主确认串与 `BCD-OVERWRITE-OK`（最多 3 次） | 实跑部署链；重启由用户按键确认 |
-| `auto` | 确认串由准备端固化在计划里（`--confirm-token`、`--bcd-token`），PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
-| `probe` | 无需确认串 | 只演练渲染，零变更、不重启 |
+| `manual` | PE 里人工键入主确认串，再粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封（先用 `deploy bcd-authorize --plan <计划>` 签发，≤10 分钟有效；最多 3 次） | 实跑部署链；重启由用户按键确认 |
+| `auto` | 确认串由准备端固化在计划里；BCD 签名信封在交互桌面由 CNG 弹窗签发（或显式 `--bcd-token <BCDSIG-v1...>`），PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
+| `probe` | 无需确认串/信封 | 只演练渲染，零变更、不重启 |
 
 其它常用参数：
 
@@ -94,7 +94,8 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 | `--windows-letter` / `--esp-letter` / `--windows-label` | 盘符与卷标，默认 `W:` / `S:` / `WINDOWS` |
 | `--driver-dirs a;b` / `--driver-packages a;b` | 离线驱动目录与补丁包（`.msu`/`.cab`） |
 | `--first-boot-evidence` / `--first-boot-evidence-share <unc>` | 注册首登 SYSTEM 任务回收证据与清理报告（执行后自删）；可选额外复制到共享 |
-| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动算 `planSha256`、写暂存期望文件清单；`--mode auto` 时写入一次性授权，PE 侧缺授权即拒绝 |
+| `--bcd-token <BCDSIG-v1...>` | 仅接受签名授权信封（旧口令 `BCD-OVERWRITE-OK` 已废弃）；auto 模式未给时在交互桌面弹 CNG 保护窗口（首次建钥设置并确认保护密码，之后输入该密码并允许），非交互会话必须显式提供否则直接退出码 2 |
+| `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动算 `planSha256`、写暂存期望文件清单；`--mode auto` 时写入一次性授权 `Authorization` 与 `bcdApproval`，PE 侧缺授权/信封即拒绝 |
 
 > 新版本计划建议用 `--v2`：它把计划内容和授权绑在一起，PE 侧改一个字节都能发现。
 
@@ -103,8 +104,8 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 PE 里的 `pe-guided`（无子命令）会：
 
 1. 定位 `deploy-plan.json`（默认在暂存根如 `C:\DesktopOpsPE`，或 `--plan`/`--staging` 指定）；
-2. 环境守门：不是 WinPE 退出（NotPe）；没提权退出（Guard）；计划结构非法、确认串不匹配、`auto` 缺 `--auto` 一律 fail-closed；
-3. 确认串守门通过后，复用部署执行链：环境/提权守门 → 盘符 → 复测 → 格式化 → `Apply-Image` → `bcdboot` → NetFx3 → `unattend.xml`；
+2. 环境守门：不是 WinPE 退出（NotPe）；没提权退出（Guard）；计划结构非法、确认串不匹配、`auto` 缺 `--auto`、旧口令/篡改/过期信封、信任公钥缺失或路径含重解析点一律 fail-closed（Guard，退出码 2）；在 D08 格式化之前完成 BCD 签名信封验签；
+3. 确认串 + 签名信封守门通过后，复用部署执行链：环境/提权守门 → 盘符 → 复测 → 格式化 → `Apply-Image` → 离线驱动/补丁 → **D09d 一次性消费账本** → 清除旧 ESP BCD → `bcdboot` → NetFx3 → `unattend.xml`；D09d 写账本失败或跨作业/跨计划重放会立即阻断，不碰 BCD；
 4. 结果写进 `deploy-result.json`（kind=`desktopops.pe-guided-result`），回写 RAM 卷、暂存目录、目标盘与 ESP；
 5. 重启询问：`manual` 由用户按键确认，`auto` 仅 `rebootOnSuccess=true` 自动重启（10 秒），`probe` 永不重启。
 
@@ -114,6 +115,7 @@ PE 里的 `pe-guided`（无子命令）会：
 |---|---|---|
 | D02 | 计划没配共享（本地介质）时跳过 `net use` | 否则 PE 非交互环境下 `net use` 会等凭据输入挂住 |
 | D08a | 格式化前若镜像位于将被格式化的目标分区，先把整个介质目录复制到非目标固定分区（要求剩余空间 > 镜像 + 1 GB） | 否则格式化时把 `install.wim` 一起删了 |
+| D09d | 在 D09e 清旧 BCD / D10 `bcdboot` 之前把 BCD 授权信封写入一次性消费账本（UEFI：`S:\EFI\DesktopOps\bcd-approval-consumed.json`；Legacy：`W:\DesktopOps\bcd-approval-consumed.json`） | 同 job+plan 幂等、跨 job/plan 重放拒绝；写失败立即阻断，避免改完引导才发现授权无效 |
 | D09e | UEFI 下 `bcdboot` 前删除 ESP 旧 `BCD` 及 `.LOG/.LOG1/.LOG2` | 否则旧 BCD 指向已格式化系统，部署后报 `0xc000000f` |
 
 ### 7.1 控制台进度条（pacman / ILoveCandy 风格）

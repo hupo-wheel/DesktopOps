@@ -123,7 +123,7 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
     private static readonly string[] NonAutoInstallKinds =
         ["manual", "manualImport", "manualDownload", "interactive", "local"];
 
-    private static readonly Lazy<Dictionary<string, string>> CatalogNames = new(LoadCatalogNames);
+    private static readonly Lazy<Task<Dictionary<string, string>>> CatalogNames = new(LoadCatalogNamesAsync);
 
     private readonly WizardSession _session;
     private readonly DeploymentDraftStore _drafts;
@@ -133,6 +133,8 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
     private readonly List<PostInstallSoftwareItemViewModel> _all = [];
     private bool _loaded;
     private bool _handlingToggle;
+    private bool _isCatalogAvailable = true;
+    private string _catalogError = string.Empty;
 
     /// <summary>创建视图模型。</summary>
     /// <param name="session">向导共享状态。</param>
@@ -166,10 +168,34 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
     /// <summary>是否正在加载目录。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
+    [NotifyPropertyChangedFor(nameof(CanOperate))]
     public partial bool IsBusy { get; set; }
 
     /// <summary>非忙碌状态（用于禁用“下一步”）。</summary>
     public bool IsNotBusy => !IsBusy;
+
+    /// <summary>软件目录是否可用；不可用时不允许继续或执行软件选择。</summary>
+    public bool IsCatalogAvailable
+    {
+        get => _isCatalogAvailable;
+        private set
+        {
+            if (SetProperty(ref _isCatalogAvailable, value))
+            {
+                OnPropertyChanged(nameof(CanOperate));
+            }
+        }
+    }
+
+    /// <summary>目录不可用时的错误说明。</summary>
+    public string CatalogError
+    {
+        get => _catalogError;
+        private set => SetProperty(ref _catalogError, value);
+    }
+
+    /// <summary>是否允许继续向导/保存选择（目录可用且不忙）。</summary>
+    public bool CanOperate => !IsBusy && IsCatalogAvailable;
 
     /// <summary>状态栏是否可见。</summary>
     public bool IsStatusOpen => StatusText.Length > 0;
@@ -241,10 +267,12 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
     /// <summary>把软件标识解析为显示名（清单不可用时回退为标识本身）。</summary>
     /// <param name="ids">软件标识列表。</param>
     /// <returns>与输入顺序一致的显示名列表。</returns>
-    public static IReadOnlyList<string> ResolveDisplayNames(IReadOnlyList<string> ids)
+    public static async Task<IReadOnlyList<string>> ResolveDisplayNamesAsync(
+        IReadOnlyList<string> ids,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var names = CatalogNames.Value;
+        var names = await CatalogNames.Value.ConfigureAwait(false);
         return ids
             .Select(id => names.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name) ? name : id)
             .ToList();
@@ -274,10 +302,21 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
             }
 
             StatusText = result.Message ?? string.Empty;
+            IsCatalogAvailable = result.Available;
+            CatalogError = result.Available
+                ? string.Empty
+                : (string.IsNullOrWhiteSpace(result.Message) ? "软件目录不可用。" : result.Message);
             _all.Clear();
             _byId.Clear();
             Groups.Clear();
             _explicit.Clear();
+            if (!result.Available)
+            {
+                SummaryText = string.Empty;
+                StatusText = CatalogError;
+                return;
+            }
+
             foreach (var model in result.Items)
             {
                 var item = new PostInstallSoftwareItemViewModel(model, OnItemToggled);
@@ -487,7 +526,7 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
         }
     }
 
-    private static Dictionary<string, string> LoadCatalogNames()
+    private static async Task<Dictionary<string, string>> LoadCatalogNamesAsync()
     {
         try
         {
@@ -497,7 +536,7 @@ public sealed partial class PostInstallSoftwareViewModel : ObservableObject
                 return new Dictionary<string, string>(StringComparer.Ordinal);
             }
 
-            var result = new ManifestSoftwareCatalogProvider(path).GetCatalogAsync().GetAwaiter().GetResult();
+            var result = await new ManifestSoftwareCatalogProvider(path).GetCatalogAsync().ConfigureAwait(false);
             var names = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var item in result.Items)
             {

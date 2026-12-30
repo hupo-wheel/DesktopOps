@@ -88,7 +88,7 @@ public static class DeployRuleCatalog
         new("R02", DeployRuleSegment.PlanR, DeployRuleSeverity.Blocked, "选定 ESP 必须写入部署计划，执行前复测一致"),
         new("R03", DeployRuleSegment.PlanR, DeployRuleSeverity.Warning, "保留布局必须存在 MSR 分区"),
         new("R04", DeployRuleSegment.PlanR, DeployRuleSeverity.Warning, "恢复分区应紧邻 Windows 分区且满足最小空间"),
-        new("R05", DeployRuleSegment.PlanR, DeployRuleSeverity.Blocked, "BCD 覆盖风险必须独立输入 BCD-OVERWRITE-OK"),
+        new("R05", DeployRuleSegment.PlanR, DeployRuleSeverity.Blocked, "BCD 覆盖风险必须提供 CNG 签名的 BCDSIG-v1 授权信封（绑定计划哈希，旧静态口令已废弃）"),
         new("R06", DeployRuleSegment.PlanR, DeployRuleSeverity.Blocked, "方案 R 主确认串必须为 DEPLOY-R-<disk>-<part>-<labelOrSn>-<gb> 四要素")
     ];
 
@@ -260,8 +260,8 @@ public static class DeployRuleEvaluator
             "未发现 MSR：保留布局假设不成立，建议改用 F/C 或人工确认。"),
         "R04" => EvaluateRecovery(rule, inputs),
         "R05" => inputs.PlanMode
-            ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前需独立输入 BCD-OVERWRITE-OK（与主确认串分离）。")
-            : Verdict(rule, inputs.BcdOverwriteProvided, "BCD 覆盖确认串已提供。", "缺少独立的 BCD-OVERWRITE-OK 确认。"),
+            ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前需提供 CNG 签发的 BCDSIG-v1 签名授权信封（绑定计划哈希/目标/作业，有效期不超过 10 分钟）。")
+            : Verdict(rule, inputs.BcdOverwriteProvided, "BCD 签名授权信封已提供并通过验签。", "缺少或无效的 BCDSIG-v1 签名授权信封。"),
         "R06" => inputs.PlanMode
             ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前校验四要素主确认串与磁盘/分区/卷标/容量完全一致。")
             : Verdict(rule, inputs.ConfirmTokenProvided, "四要素主确认串已校验。", "缺少或校验失败的四要素主确认串。"),

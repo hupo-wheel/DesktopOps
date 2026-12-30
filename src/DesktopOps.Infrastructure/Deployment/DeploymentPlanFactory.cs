@@ -32,6 +32,9 @@ public sealed record DeploymentPlanInput
     /// <summary>人工授权记录（可选）。</summary>
     public DeploymentAuthorization? Authorization { get; init; }
 
+    /// <summary>BCD 覆盖授权签名信封（可选；仅 auto 模式，由 CNG 签发）。</summary>
+    public DeploymentBcdApproval? BcdApproval { get; init; }
+
     /// <summary>一次性引导策略（可选）。</summary>
     public DeploymentBoot? Boot { get; init; }
 
@@ -67,6 +70,7 @@ public static class DeploymentPlanFactory
             PeCarrier = input.PeCarrier,
             Staging = input.Staging,
             Authorization = input.Authorization,
+            BcdApproval = input.BcdApproval,
             Boot = input.Boot,
             Cleanup = input.Cleanup,
             DriverFirstLogon = input.DriverFirstLogon,

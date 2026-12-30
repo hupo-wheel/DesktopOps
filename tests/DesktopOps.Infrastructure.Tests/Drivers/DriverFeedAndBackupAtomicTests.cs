@@ -153,19 +153,22 @@ public sealed class DriverFeedAndBackupAtomicTests
                 .Succeeded.Should().BeFalse();
         }
 
-        var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
+        var unsigned = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             JobId = "job-fault",
-            Base = DesktopOps.Infrastructure.Pe.Guided.PeGuidedPlanFactory.WithAutoTokens(new DesktopOps.Infrastructure.Pe.Guided.PeGuidedPlanInput
-            {
-                Mode = DesktopOps.Infrastructure.Pe.Guided.PeGuidedMode.Auto,
-                DiskNumber = 0,
-                WindowsPartitionNumber = 3,
-                WindowsPartitionSizeBytes = 64L * 1024 * 1024 * 1024,
-                InstallIndex = 1,
-                DriverDirs = result.OfflineBackupDirectories.ToList()
-            })
+            Base = DesktopOps.Infrastructure.Pe.Guided.PeGuidedPlanFactory.WithAutoConfirmToken(
+                new DesktopOps.Infrastructure.Pe.Guided.PeGuidedPlanInput
+                {
+                    Mode = DesktopOps.Infrastructure.Pe.Guided.PeGuidedMode.Auto,
+                    DiskNumber = 0,
+                    WindowsPartitionNumber = 3,
+                    WindowsPartitionSizeBytes = 64L * 1024 * 1024 * 1024,
+                    InstallIndex = 1,
+                    DriverDirs = result.OfflineBackupDirectories.ToList()
+                })
         });
+        using var key = new BcdApprovalTestKey();
+        var plan = BcdApprovalTestFactory.SignedV2(unsigned, key);
         DeploymentPlanValidator.Validate(plan).Should().BeEmpty();
     }
 

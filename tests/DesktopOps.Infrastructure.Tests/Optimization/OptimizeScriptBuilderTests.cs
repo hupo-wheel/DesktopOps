@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using DesktopOps.Infrastructure.Optimization;
 using FluentAssertions;
 
@@ -95,6 +96,40 @@ public sealed class OptimizeScriptBuilderTests
         """;
 
     private static OptimizeCatalog LoadFixture() => OptimizeCatalogLoader.Parse(Fixture, "fixture.yaml");
+
+    [Fact]
+    public void Generated_Scripts_Are_Ascii_And_Logs_Are_Redacted_With_Explicit_Utf8()
+    {
+        var commands = OptimizeScriptBuilder.BuildFirstLogonCommands(
+            LoadFixture(),
+            new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
+            "unit");
+
+        commands.Should().NotBeEmpty();
+        foreach (var command in commands)
+        {
+            var script = Encoding.Unicode.GetString(
+                Convert.FromBase64String(command.CommandLine[EncodedPrefix.Length..]));
+            script.All(character => character < 128).Should().BeTrue(command.Description);
+            script.Should().NotContain("灏忛奔").And.NotContain("Add-Content -Path $optLog");
+        }
+
+        var dataScript = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[^1].CommandLine[EncodedPrefix.Length..]));
+        dataScript.Should().Contain("Protect-Log")
+            .And.Contain("<log-redaction-unavailable>")
+            .And.Contain("[IO.File]::AppendAllText")
+            .And.Contain("summary-write-failed");
+
+        var helperWrapper = Encoding.Unicode.GetString(
+            Convert.FromBase64String(commands[0].CommandLine[EncodedPrefix.Length..]));
+        var payloadMatch = Regex.Match(helperWrapper, @"FromBase64String\('([^']+)'\)");
+        payloadMatch.Success.Should().BeTrue();
+        using var compressed = new MemoryStream(Convert.FromBase64String(payloadMatch.Groups[1].Value));
+        using var deflate = new System.IO.Compression.DeflateStream(compressed, System.IO.Compression.CompressionMode.Decompress);
+        using var reader = new StreamReader(deflate, Encoding.UTF8);
+        reader.ReadToEnd().Should().Contain("function Protect-Log");
+    }
 
     [Fact]
     public void BuildScript_Renders_Guard_Mask_And_Compare_Semantics()

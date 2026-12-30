@@ -385,6 +385,21 @@ public static class SoftwareCatalogManifestLoader
         Require(document.Metadata.RequiresApproval == true, "metadata.requiresApproval 必须为 true。");
         Require(document.Items.Count > 0, "items 不能为空。");
 
+        var invalidTimeouts = new List<string>();
+        foreach (var item in document.Items)
+        {
+            if (item.Install?.TimeoutMinutes is int minutes && (minutes < 1 || minutes > 240))
+            {
+                invalidTimeouts.Add((item.Id ?? "(缺少 id)") + ": " + minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        if (invalidTimeouts.Count > 0)
+        {
+            throw new SoftwareCatalogException(
+                "items.install.timeoutMinutes 必须在 1-240：" + string.Join("；", invalidTimeouts) + "。请修改清单后重试。");
+        }
+
         var mirrorGroupIds = new HashSet<string>(StringComparer.Ordinal);
         var mirrorGroupsById = new Dictionary<string, SourceMirrorGroupDefinition>(StringComparer.Ordinal);
         if (document.RoutePolicy is { } policy)
@@ -636,7 +651,7 @@ public static class SoftwareCatalogManifestLoader
         Require(install!.SuccessExitCodes.Count > 0, "items.install.successExitCodes 不能为空：" + item.Id);
         Require(install.SuccessExitCodes.All(code => code is >= 0 and <= 2_147_483_647),
             "items.install.successExitCodes 非法：" + item.Id);
-        Require(install.TimeoutMinutes is null or (> 0 and <= 24 * 60), "items.install.timeoutMinutes 必须在 1-1440：" + item.Id);
+        Require(install.TimeoutMinutes is null or (>= 1 and <= 240), "items.install.timeoutMinutes 必须在 1-240：" + item.Id);
         if (string.Equals(install.Kind, "powershellBundle", StringComparison.OrdinalIgnoreCase))
         {
             Require(install.Scripts.Count > 0, "powershellBundle.scripts 不能为空：" + item.Id);

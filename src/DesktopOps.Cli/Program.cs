@@ -18,6 +18,15 @@ internal static class Program
         {
         }
 
+        return await RunAsync(args).ConfigureAwait(false);
+    }
+
+    /// <summary>执行命令分发与异常到退出码映射（测试直接调用，不修改控制台编码）。</summary>
+    /// <param name="args">命令行参数。</param>
+    /// <returns>退出码。</returns>
+    internal static async Task<int> RunAsync(string[] args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
         if (args.Length == 0)
         {
             PrintUsage();
@@ -88,6 +97,7 @@ internal static class Program
         Console.WriteLine("  image cache list [--cache-root <dir>]");
         Console.WriteLine("  image cache clean --iso-sha256 <64hex> | --all --yes");
         Console.WriteLine("  deploy --plan    --target <host> --iso <file> [--esp <disk>:<part>] [--index <n>] [--mode R]");
+        Console.WriteLine("  deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]（CNG 签发 BCDSIG-v1 一次性 BCD 授权信封）");
         Console.WriteLine("  pe build         --source <PE.iso> --output <dir> [--payload <dir>] [--manifest-root <dir>] [--allow-mutations]");
         Console.WriteLine("  pe boot register --wim <WIM> [--sdi <BOOT.SDI>] [--staging <dir>] [--description <text>] [--allow-mutations] [--force]");
         Console.WriteLine("  pe boot status");

@@ -31,12 +31,18 @@ public sealed class PeGuidedPlanValidatorTests
     [Fact]
     public void Auto_Plan_Requires_Matching_Tokens()
     {
+        using var key = new BcdApprovalTestKey();
         var plan = ManualPlan() with { Mode = PeGuidedMode.Auto };
 
         PeGuidedPlanValidator.Validate(plan)
             .Should().Contain(error => error.Contains("固化四要素主确认串"));
 
-        var good = plan with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63", BcdToken = "BCD-OVERWRITE-OK" };
+        var legacy = plan with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63", BcdToken = "BCD-OVERWRITE-OK" };
+        PeGuidedPlanValidator.Validate(legacy)
+            .Should().Contain(error => error.Contains("已废弃"));
+
+        var good = BcdApprovalTestFactory.SignedV1(
+            plan with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63" }, key);
         PeGuidedPlanValidator.Validate(good).Should().BeEmpty();
 
         var mismatched = good with { ConfirmToken = "DEPLOY-R-0-3-WINDOWS-99" };
@@ -88,7 +94,6 @@ public sealed class PeGuidedPlanStoreTests
         Discriminator = "WINDOWS",
         InstallIndex = 2,
         ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
-        BcdToken = "BCD-OVERWRITE-OK",
         RebootOnSuccess = true
     };
 
@@ -192,16 +197,26 @@ public sealed class PeGuidedOrchestratorTests
         EspPartitionNumber = 1,
         WindowsCapacityGb = 63,
         Discriminator = "WINDOWS",
-        InstallIndex = 2
+        InstallIndex = 2,
+        GeneratedAtUtc = new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero)
     };
 
-    private static PeGuidedPlan AutoPlan() => ManualPlan() with
-    {
-        Mode = PeGuidedMode.Auto,
-        ConfirmToken = ExpectedToken,
-        BcdToken = "BCD-OVERWRITE-OK",
-        RebootOnSuccess = true
-    };
+    private static readonly BcdApprovalTestKey ApprovalKey = new();
+
+    private static PeGuidedPlan AutoPlan() => BcdApprovalTestFactory.SignedV1(
+        ManualPlan() with
+        {
+            Mode = PeGuidedMode.Auto,
+            ConfirmToken = ExpectedToken,
+            RebootOnSuccess = true
+        },
+        ApprovalKey);
+
+    private static string TokenFor(PeGuidedPlan plan) =>
+        BcdApprovalTestFactory.SignedV1(plan, ApprovalKey).BcdToken!;
+
+    private static string TokenFor(DeploymentPlan plan) =>
+        BcdApprovalTestFactory.SignV2Token(plan, ApprovalKey);
 
     private static PeGuidedInteraction Interact(params string?[] lines)
     {
@@ -214,6 +229,7 @@ public sealed class PeGuidedOrchestratorTests
         var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
         File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
         PeGuidedPlanStore.Save(plan, workspace.Root);
+        ApprovalKey.WriteTrustFile(workspace.Root);
         return workspace.Root;
     }
 
@@ -244,7 +260,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(ManualPlan())));
 
             outcome.Succeeded.Should().BeTrue();
             lines.Should().Contain(line => line.Contains("[完成]") && line.Contains("G01.preflight-pe"));
@@ -331,7 +347,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging },
-                Interact("WRONG", "BCD-OVERWRITE-OK", "WRONG", "WRONG", "WRONG", "WRONG"));
+                Interact("WRONG", "WRONG", "WRONG", "WRONG", "WRONG", "WRONG"));
 
             outcome.ExitCode.Should().Be(StageExitCodes.Guard);
             outcome.Summary.Should().Contain("确认串校验失败");
@@ -354,16 +370,17 @@ public sealed class PeGuidedOrchestratorTests
             var orchestrator = new PeGuidedOrchestrator(
                 new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
 
+            var token = TokenFor(ManualPlan());
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, token));
 
             outcome.Succeeded.Should().BeTrue();
             capture.Calls.Should().Be(1);
             capture.Options!.AllowMutatingOperations.Should().BeTrue();
             capture.Options.DryRun.Should().BeFalse();
             capture.Request!.ConfirmToken.Should().Be(ExpectedToken);
-            capture.Request.BcdToken.Should().Be("BCD-OVERWRITE-OK");
+            capture.Request.BcdToken.Should().Be(token);
             outcome.RebootIssued.Should().BeFalse();
         }
         finally
@@ -427,6 +444,238 @@ public sealed class PeGuidedOrchestratorTests
             runner.Verify(item => item.RunAsync(
                 It.Is<ProcessRequest>(request => request.FileName == "shutdown.exe"),
                 It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_With_Legacy_Static_Token_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var legacy = BcdApprovalTestFactory.SignedV1(
+                ManualPlan() with
+                {
+                    Mode = PeGuidedMode.Auto,
+                    ConfirmToken = ExpectedToken,
+                    RebootOnSuccess = true
+                },
+                ApprovalKey) with
+            {
+                BcdToken = "BCD-OVERWRITE-OK"
+            };
+            var staging = PrepareStaging(workspace, legacy);
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("计划校验失败");
+            outcome.Errors.Should().Contain(error => error.Contains("已废弃"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_With_Envelope_Signed_By_Untrusted_Key_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            using var otherKey = new BcdApprovalTestKey();
+            var plan = BcdApprovalTestFactory.SignedV1(
+                ManualPlan() with
+                {
+                    Mode = PeGuidedMode.Auto,
+                    ConfirmToken = ExpectedToken,
+                    RebootOnSuccess = true
+                },
+                otherKey);
+            var staging = PrepareStaging(workspace, plan);
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("BCD 签名授权信封校验失败");
+            outcome.Errors.Should().Contain(error => error.Contains("keyId"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_With_Expired_Envelope_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var plan = BcdApprovalTestFactory.SignedV1(
+                ManualPlan() with
+                {
+                    Mode = PeGuidedMode.Auto,
+                    ConfirmToken = ExpectedToken,
+                    RebootOnSuccess = true
+                },
+                ApprovalKey,
+                DateTimeOffset.UtcNow.AddMinutes(-30));
+            var staging = PrepareStaging(workspace, plan);
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("BCD 签名授权信封校验失败");
+            outcome.Errors.Should().Contain(error => error.Contains("过期"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_With_Envelope_Bound_To_Other_Plan_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var unsigned = ManualPlan() with
+            {
+                Mode = PeGuidedMode.Auto,
+                ConfirmToken = ExpectedToken,
+                RebootOnSuccess = true
+            };
+            var otherContext = BcdApprovalPlanBinding.CreateV1Context(unsigned with { WindowsCapacityGb = 64 });
+            var plan = unsigned with { BcdToken = ApprovalKey.Sign(otherContext, DateTimeOffset.UtcNow) };
+            var staging = PrepareStaging(workspace, plan);
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Errors.Should().Contain(error => error.Contains("计划哈希"));
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Auto_Plan_Missing_Trust_Anchor_Is_Rejected()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
+            File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
+            PeGuidedPlanStore.Save(AutoPlan(), workspace.Root);
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = workspace.Root, AutoFlag = true }, Interact());
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("信任公钥");
+            capture.Calls.Should().Be(0);
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Manual_Prompt_Does_Not_Display_Legacy_Static_Token()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var transcript = new List<string>();
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+            var lines = new Queue<string?>([ExpectedToken, TokenFor(ManualPlan())]);
+            var interaction = new PeGuidedInteraction(
+                () => lines.Count > 0 ? lines.Dequeue() : null,
+                transcript.Add);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging }, interaction);
+
+            outcome.Succeeded.Should().BeTrue();
+            transcript.Should().NotContain(line => line.Contains("BCD-OVERWRITE-OK"));
+            transcript.Should().Contain(line => line.Contains("BCDSIG-v1"));
+        }
+        finally
+        {
+            workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Manual_Mode_Rejects_Legacy_Static_Token_At_Prompt()
+    {
+        var workspace = new TestWorkspace();
+        try
+        {
+            var staging = PrepareStaging(workspace, ManualPlan());
+            var transcript = new List<string>();
+            var capture = new DeployCapture();
+            var orchestrator = new PeGuidedOrchestrator(
+                new Mock<IProcessRunner>().Object, new FakeProbe(isPe: true, elevated: true), capture.Run);
+            var lines = new Queue<string?>(
+            [
+                ExpectedToken, "BCD-OVERWRITE-OK",
+                ExpectedToken, "BCD-OVERWRITE-OK",
+                ExpectedToken, "BCD-OVERWRITE-OK"
+            ]);
+            var interaction = new PeGuidedInteraction(
+                () => lines.Count > 0 ? lines.Dequeue() : null,
+                transcript.Add);
+
+            var outcome = await orchestrator.RunAsync(
+                new PeGuidedRunRequest { StagingDirectory = staging }, interaction);
+
+            outcome.Succeeded.Should().BeFalse();
+            outcome.ExitCode.Should().Be(StageExitCodes.Guard);
+            outcome.Summary.Should().Contain("确认串校验失败");
+            transcript.Should().Contain(line => line.Contains("已废弃"));
+            capture.Calls.Should().Be(0);
         }
         finally
         {
@@ -512,7 +761,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(plan)));
 
             outcome.Succeeded.Should().BeTrue();
             calls.Should().Equal("net", "deploy");
@@ -540,7 +789,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging, Force = true },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(ManualPlan())));
 
             outcome.Succeeded.Should().BeTrue();
             capture.Calls.Should().Be(1);
@@ -566,7 +815,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = staging },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact());
 
             outcome.Succeeded.Should().BeFalse();
             outcome.ExitCode.Should().Be(StageExitCodes.Guard);
@@ -674,7 +923,7 @@ public sealed class PeGuidedOrchestratorTests
             DeploymentPlanMode.Probe => PeGuidedMode.Probe,
             _ => PeGuidedMode.Manual
         };
-        return DeploymentPlanFactory.Build(new DeploymentPlanInput
+        var plan = DeploymentPlanFactory.Build(new DeploymentPlanInput
         {
             Base = new PeGuidedPlanInput
             {
@@ -686,12 +935,12 @@ public sealed class PeGuidedOrchestratorTests
                 WindowsVolumeLabel = "WINDOWS",
                 InstallIndex = 2,
                 BootMode = DeployBootMode.Uefi,
-                ConfirmToken = auto ? "DEPLOY-R-0-3-WINDOWS-63" : null,
-                BcdToken = auto ? "BCD-OVERWRITE-OK" : null
+                ConfirmToken = auto ? "DEPLOY-R-0-3-WINDOWS-63" : null
             },
             JobId = "job-v2-auth",
             Boot = new DeploymentBoot("DesktopOps PE 部署", true, true)
         });
+        return auto ? BcdApprovalTestFactory.SignedV2(plan, ApprovalKey) : plan;
     }
 
     [Fact]
@@ -703,6 +952,7 @@ public sealed class PeGuidedOrchestratorTests
             var templates = workspace.CreateDirectory(Path.Combine("templates", "diskpart"));
             File.WriteAllText(Path.Combine(templates, "assign-letters.tpl"), "dummy");
             DeploymentPlanStore.Save(V2Plan(DeploymentPlanMode.Auto), workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture();
             var orchestrator = new PeGuidedOrchestrator(
@@ -733,6 +983,7 @@ public sealed class PeGuidedOrchestratorTests
             var authorized = DeploymentPlanHasher.Authorize(
                 V2Plan(DeploymentPlanMode.Auto), AuthorizationSource.ExpertFinal, DateTimeOffset.UtcNow);
             DeploymentPlanStore.Save(authorized, workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture();
             var orchestrator = new PeGuidedOrchestrator(
@@ -765,6 +1016,7 @@ public sealed class PeGuidedOrchestratorTests
                 Unattend = new DeploymentUnattend("unattend.xml", null, true)
             });
             DeploymentPlanStore.Save(plan, workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture
             {
@@ -776,7 +1028,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(plan)));
 
             outcome.Succeeded.Should().BeTrue();
             capture.Calls.Should().Be(1);
@@ -805,6 +1057,7 @@ public sealed class PeGuidedOrchestratorTests
                 Unattend = new DeploymentUnattend("unattend.xml", null, true)
             });
             DeploymentPlanStore.Save(plan, workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture
             {
@@ -819,7 +1072,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(plan)));
 
             outcome.Succeeded.Should().BeTrue();
             capture.Calls.Should().Be(1);
@@ -846,6 +1099,7 @@ public sealed class PeGuidedOrchestratorTests
                 Unattend = new DeploymentUnattend("unattend.xml", null, true)
             });
             DeploymentPlanStore.Save(plan, workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture();
             var orchestrator = new PeGuidedOrchestrator(
@@ -853,7 +1107,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(plan)));
 
             outcome.Succeeded.Should().BeFalse();
             outcome.ExitCode.Should().Be(StageExitCodes.Guard);
@@ -921,7 +1175,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact());
 
             outcome.Succeeded.Should().BeFalse();
             outcome.ExitCode.Should().Be(StageExitCodes.Guard);
@@ -958,7 +1212,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact());
 
             outcome.Succeeded.Should().BeFalse();
             outcome.ExitCode.Should().Be(StageExitCodes.Guard);
@@ -988,6 +1242,7 @@ public sealed class PeGuidedOrchestratorTests
                 ])
             });
             DeploymentPlanStore.Save(plan, workspace.Root);
+            ApprovalKey.WriteTrustFile(workspace.Root);
 
             var capture = new DeployCapture();
             var orchestrator = new PeGuidedOrchestrator(
@@ -995,7 +1250,7 @@ public sealed class PeGuidedOrchestratorTests
 
             var outcome = await orchestrator.RunAsync(
                 new PeGuidedRunRequest { StagingDirectory = workspace.Root },
-                Interact(ExpectedToken, "BCD-OVERWRITE-OK"));
+                Interact(ExpectedToken, TokenFor(plan)));
 
             outcome.Succeeded.Should().BeTrue();
             capture.Calls.Should().Be(1);

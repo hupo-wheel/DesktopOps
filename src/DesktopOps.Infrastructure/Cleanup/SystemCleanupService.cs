@@ -121,7 +121,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                 try
                 {
                     estimated = await Task.Run(
-                        () => MeasureItem(item, nowUtc, cancellationToken),
+                        () => MeasureItemAsync(item, nowUtc, cancellationToken),
                         cancellationToken).ConfigureAwait(false);
                 }
                 catch (CleanupPathException exception)
@@ -231,9 +231,9 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                 }
 
                 var result = request.DryRun
-                    ? await Task.Run(() => BuildDryRunResult(item, ItemProgress, cancellationToken), cancellationToken).ConfigureAwait(false)
+                    ? await Task.Run(() => BuildDryRunResultAsync(item, ItemProgress, cancellationToken), cancellationToken).ConfigureAwait(false)
                     : await Task.Run(
-                        () => ExecuteItem(item, DateTime.UtcNow, ItemProgress, cancellationToken),
+                        () => ExecuteItemAsync(item, DateTime.UtcNow, ItemProgress, cancellationToken),
                         cancellationToken).ConfigureAwait(false);
                 results.Add(result);
                 progress?.Report((double)(index + 1) / total);
@@ -331,15 +331,15 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return _catalogs;
     }
 
-    private CleanupItemResult BuildDryRunResult(CleanupItem item, Action<int, int> itemProgress, CancellationToken cancellationToken)
+    private async Task<CleanupItemResult> BuildDryRunResultAsync(CleanupItem item, Action<int, int> itemProgress, CancellationToken cancellationToken)
     {
-        var estimated = MeasureItem(item, DateTime.UtcNow, cancellationToken);
+        var estimated = await MeasureItemAsync(item, DateTime.UtcNow, cancellationToken).ConfigureAwait(false);
         var details = new List<string>();
         foreach (var operation in item.Operations)
         {
             if (operation.Kind == "pythonScript")
             {
-                details.Add(RunPythonScript(operation, "scan", cancellationToken).Message);
+                details.Add((await RunPythonScriptAsync(operation, "scan", cancellationToken).ConfigureAwait(false)).Message);
             }
         }
 
@@ -356,7 +356,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return new CleanupItemResult(item.Id!, true, message, estimated);
     }
 
-    private long MeasureItem(CleanupItem item, DateTime nowUtc, CancellationToken cancellationToken)
+    private async Task<long> MeasureItemAsync(CleanupItem item, DateTime nowUtc, CancellationToken cancellationToken)
     {
         long bytes = 0;
         foreach (var operation in item.Operations)
@@ -374,7 +374,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     bytes += CleanupFileEngine.MeasureRecycleBin(CleanupFileEngine.FindRecycleBinRoots(), nowUtc).Bytes;
                     break;
                 case "pythonScript":
-                    bytes += RunPythonScript(operation, "scan", cancellationToken).FreedBytes;
+                    bytes += (await RunPythonScriptAsync(operation, "scan", cancellationToken).ConfigureAwait(false)).FreedBytes;
                     break;
                 case "shellNewOrphans":
                 case "restorePointsKeepLatest":
@@ -387,7 +387,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return bytes;
     }
 
-    private CleanupItemResult ExecuteItem(
+    private async Task<CleanupItemResult> ExecuteItemAsync(
         CleanupItem item,
         DateTime nowUtc,
         Action<int, int> itemProgress,
@@ -489,7 +489,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
 
                 case "restorePointsKeepLatest":
                 {
-                    var outcome = DeleteOldRestorePoints(cancellationToken);
+                    var outcome = await DeleteOldRestorePointsAsync(cancellationToken).ConfigureAwait(false);
                     if (!outcome.Succeeded)
                     {
                         failed = true;
@@ -523,7 +523,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
 
                 case "pythonScript":
                 {
-                    var outcome = RunPythonScript(operation, "execute", cancellationToken);
+                    var outcome = await RunPythonScriptAsync(operation, "execute", cancellationToken).ConfigureAwait(false);
                     freed += outcome.FreedBytes;
                     if (!outcome.Succeeded)
                     {
@@ -536,7 +536,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
 
                 case "command":
                 {
-                    var outcome = RunCommand(operation, cancellationToken);
+                    var outcome = await RunCommandAsync(operation, cancellationToken).ConfigureAwait(false);
                     if (!outcome.Succeeded)
                     {
                         failed = true;
@@ -555,7 +555,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
             freed);
     }
 
-    private (bool Succeeded, long FreedBytes, string Message) RunPythonScript(
+    private async Task<(bool Succeeded, long FreedBytes, string Message)> RunPythonScriptAsync(
         CleanupOperation operation,
         string mode,
         CancellationToken cancellationToken)
@@ -594,7 +594,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         PythonExecutionResult result;
         try
         {
-            result = _python.ExecuteAsync(
+            result = await _python.ExecuteAsync(
                 new PythonExecutionRequest
                 {
                     ScriptPath = fullScript,
@@ -602,7 +602,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
                     WorkingDirectory = _scriptsRoot,
                     Timeout = TimeSpan.FromMinutes(timeoutMinutes)
                 },
-                cancellationToken).ConfigureAwait(false).GetAwaiter().GetResult();
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -646,10 +646,10 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         }
     }
 
-    private (bool Succeeded, string Message) RunCommand(CleanupOperation operation, CancellationToken cancellationToken)
+    private async Task<(bool Succeeded, string Message)> RunCommandAsync(CleanupOperation operation, CancellationToken cancellationToken)
     {
         var timeoutMinutes = operation.TimeoutMinutes > 0 ? operation.TimeoutMinutes : 30;
-        var result = RunProcess(operation.FileName!, operation.Args ?? [], timeoutMinutes, cancellationToken);
+        var result = await RunProcessAsync(operation.FileName!, operation.Args ?? [], timeoutMinutes, cancellationToken).ConfigureAwait(false);
         var okCodes = operation.OkExitCodes is { Count: > 0 } ? operation.OkExitCodes : [0];
         if (result.TimedOut)
         {
@@ -664,10 +664,10 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return (false, $"{operation.FileName} 执行失败（退出码 {result.ExitCode}）：{Snippet(result.StandardError, result.StandardOutput)}");
     }
 
-    private (bool Succeeded, string Message) DeleteOldRestorePoints(CancellationToken cancellationToken)
+    private async Task<(bool Succeeded, string Message)> DeleteOldRestorePointsAsync(CancellationToken cancellationToken)
     {
         var drive = GetSystemDriveSpec();
-        var listResult = RunProcess("vssadmin", ["list", "shadows", $"/for={drive}"], 2, cancellationToken);
+        var listResult = await RunProcessAsync("vssadmin", ["list", "shadows", $"/for={drive}"], 2, cancellationToken).ConfigureAwait(false);
         if (!listResult.Succeeded)
         {
             return (false, $"读取系统还原点失败（退出码 {listResult.ExitCode}）：{Snippet(listResult.StandardError, listResult.StandardOutput)}");
@@ -683,11 +683,11 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         for (var index = 0; index < toDelete; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var deleteResult = RunProcess(
+            var deleteResult = await RunProcessAsync(
                 "vssadmin",
                 ["delete", "shadows", $"/for={drive}", "/oldest", "/quiet"],
                 15,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
             if (!deleteResult.Succeeded)
             {
                 return (false, $"删除旧还原点失败（已删除 {index}/{toDelete}，退出码 {deleteResult.ExitCode}）：{Snippet(deleteResult.StandardError, deleteResult.StandardOutput)}");
@@ -697,7 +697,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
         return (true, $"已删除 {toDelete} 个较旧的系统还原点，保留最新 1 个。");
     }
 
-    private ProcessResult RunProcess(
+    private Task<ProcessResult> RunProcessAsync(
         string fileName,
         IReadOnlyList<string> arguments,
         int timeoutMinutes,
@@ -709,7 +709,7 @@ public sealed partial class SystemCleanupService : ISystemCleanupService
             Arguments = arguments,
             Timeout = TimeSpan.FromMinutes(timeoutMinutes)
         };
-        return _processRunner.RunAsync(request, cancellationToken).GetAwaiter().GetResult();
+        return _processRunner.RunAsync(request, cancellationToken);
     }
 
     private string GetSystemDriveSpec()

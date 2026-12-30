@@ -84,14 +84,12 @@ public sealed class PostLogonWaitWindow : Window
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(2);
         _timer.Tick += OnTick;
-        Closed += (_, _) =>
-        {
-            _timer.Stop();
-            _services.Shutdown();
-        };
         UpdateFromState();
         _timer.Start();
     }
+
+    /// <summary>窗口关闭或开始自动重启前停止状态轮询。</summary>
+    public void PrepareForClose() => _timer.Stop();
 
     private void OnTick(DispatcherQueueTimer sender, object args) => UpdateFromState();
 
@@ -145,13 +143,14 @@ public sealed class PostLogonWaitWindow : Window
 
     private async Task RequestRebootAsync()
     {
+        _timer.Stop();
         try
         {
             await _services.ProcessRunner.RunAsync(
                 new ProcessRequest
                 {
                     FileName = "shutdown.exe",
-                    Arguments = ["/r", "/t", "5", "/c", "DesktopOps optimization complete"],
+                    Arguments = ["/r", "/t", "10", "/c", "DesktopOps optimization complete"],
                     Timeout = TimeSpan.FromSeconds(15)
                 },
                 CancellationToken.None);
@@ -159,6 +158,16 @@ public sealed class PostLogonWaitWindow : Window
         catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             _ = exception;
+        }
+
+        try
+        {
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _services.ShutdownAsync(timeoutCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // 有界清理超时也会释放资源并让系统重启继续。
         }
     }
 }

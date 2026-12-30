@@ -83,7 +83,7 @@ public sealed record PeGuidedPlan
     /// <summary>四要素主确认串（仅 auto 模式固化）。</summary>
     public string? ConfirmToken { get; init; }
 
-    /// <summary>BCD 覆盖确认串（仅 auto 模式固化；恒为 BCD-OVERWRITE-OK）。</summary>
+    /// <summary>BCD 覆盖授权签名信封（仅 auto 模式固化；内容必须为 BCDSIG-v1 且绑定本计划）。</summary>
     public string? BcdToken { get; init; }
 
     /// <summary>部署成功后自动重启（仅 auto 模式允许；计划内显式固化）。</summary>
@@ -121,10 +121,17 @@ public static class PeGuidedPlanValidator
         }
     }
 
-    /// <summary>校验计划。</summary>
+    /// <summary>校验计划（含 BCD 授权信封的结构与计划绑定校验）。</summary>
     /// <param name="plan">计划。</param>
     /// <returns>错误列表；为空表示通过。</returns>
     public static IReadOnlyList<string> Validate(PeGuidedPlan plan)
+        => Validate(plan, validateBcdApproval: true);
+
+    /// <summary>校验计划结构；<paramref name="validateBcdApproval"/> 为 false 时跳过 v1 BCD 授权信封检查（供 v2 校验器调用）。</summary>
+    /// <param name="plan">计划。</param>
+    /// <param name="validateBcdApproval">是否校验 v1 BCD 授权信封。</param>
+    /// <returns>错误列表；为空表示通过。</returns>
+    public static IReadOnlyList<string> Validate(PeGuidedPlan plan, bool validateBcdApproval)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var errors = new List<string>();
@@ -208,9 +215,26 @@ public static class PeGuidedPlanValidator
                     errors.Add("auto 模式固化的主确认串与计划参数不匹配（期望 " + expected + "）。");
                 }
 
-                if (!DeployConfirmTokens.MatchesBcdOverwrite(plan.BcdToken))
+                if (validateBcdApproval)
                 {
-                    errors.Add("auto 模式必须在计划中固化 BCD 覆盖确认串（" + DeployConfirmTokens.BcdOverwriteToken + "）。");
+                    if (string.IsNullOrWhiteSpace(plan.BcdToken))
+                    {
+                        errors.Add("auto 模式必须在计划中固化 BCDSIG-v1 签名授权信封（deploy bcd-authorize 签发或 CNG 签名确认）。");
+                    }
+                    else
+                    {
+                        var parse = BcdApprovalEnvelope.Parse(plan.BcdToken);
+                        if (!parse.Valid)
+                        {
+                            errors.AddRange(parse.Errors.Select(error => "BCD 授权信封非法：" + error));
+                        }
+                        else
+                        {
+                            var context = BcdApprovalPlanBinding.CreateV1Context(plan);
+                            errors.AddRange(BcdApprovalEnvelope.ValidateBinding(parse.Payload!, context)
+                                .Select(error => "BCD 授权信封绑定校验失败：" + error));
+                        }
+                    }
                 }
 
                 break;
@@ -308,6 +332,9 @@ public sealed record PeGuidedPrepareRequest
 
     /// <summary>计划。</summary>
     public required PeGuidedPlan Plan { get; init; }
+
+    /// <summary>CNG 确认弹窗父窗口句柄（0 表示无父窗口）。</summary>
+    public nint ParentWindowHandle { get; init; }
 }
 
 /// <summary>主机端 prepare 结果。</summary>
@@ -340,6 +367,9 @@ public sealed record DeploymentPlanPrepareRequest
 
     /// <summary>外置首登脚本（随暂存目录写入 firstlogon\ 子目录，PE 侧在格式化前读入并落盘到目标系统）。</summary>
     public IReadOnlyList<FirstLogonScriptFile> FirstLogonScripts { get; init; } = [];
+
+    /// <summary>CNG 确认弹窗父窗口句柄（0 表示无父窗口）。</summary>
+    public nint ParentWindowHandle { get; init; }
 }
 
 /// <summary>主机端 prepare（v2 闭环计划）结果。</summary>

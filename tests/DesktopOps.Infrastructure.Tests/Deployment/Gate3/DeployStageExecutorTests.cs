@@ -1,11 +1,14 @@
 using System.Globalization;
+using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Security;
 using FluentAssertions;
 using Moq;
 
 namespace DesktopOps.Infrastructure.Tests.Deployment.Gate3;
 
+[Collection("StageExecutorSerial")]
 public sealed class DeployStageExecutorTests
 {
     private const string ExpectedToken = "DEPLOY-R-0-3-WINDOWS-63";
@@ -43,13 +46,57 @@ public sealed class DeployStageExecutorTests
 
     private static StageExecutionOptions RealOptions() => new() { DryRun = false, AllowMutatingOperations = true };
 
+    private static readonly Lazy<BcdApprovalTestKey> SharedBcdKey = new(() => new BcdApprovalTestKey());
+
+    private static readonly Lazy<string> TrustRoot = new(() =>
+    {
+        var root = Path.Combine(Path.GetTempPath(), "DesktopOps.Tests", "bcd-trust-" + Guid.NewGuid().ToString("N"));
+        SharedBcdKey.Value.WriteTrustFile(root);
+        return root;
+    });
+
+    private static string NewLedgerPath()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "DesktopOps.Tests", "ledgers");
+        Directory.CreateDirectory(directory);
+        return Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json");
+    }
+
+    private static DeployStageRequest SignRequest(DeployStageRequest request, DateTimeOffset? issuedAtUtc = null)
+    {
+        var esp = request.BootMode == DeployBootMode.Legacy || request.EspPartitionNumber <= 0
+            ? (int?)null
+            : request.EspPartitionNumber;
+        var bootMode = request.BootMode switch
+        {
+            DeployBootMode.Auto => BcdBootMode.Auto,
+            DeployBootMode.Uefi => BcdBootMode.Uefi,
+            DeployBootMode.Legacy => BcdBootMode.Legacy,
+            _ => throw new ArgumentOutOfRangeException(nameof(request))
+        };
+        var context = new BcdApprovalContext(
+            new string('a', 64),
+            "stage-test-job",
+            request.DiskNumber,
+            request.WindowsPartitionNumber,
+            esp,
+            bootMode);
+        return request with
+        {
+            BcdToken = SharedBcdKey.Value.Sign(context, issuedAtUtc ?? Clock),
+            BcdApprovalContext = context,
+            BcdTrustPublicKeyPath = BcdTrustAnchorStore.GetStagedTrustPath(TrustRoot.Value)
+        };
+    }
+
     private static DeployStageRequest Request(
         string templatesRoot,
         string mediaRoot = "",
         string? confirmToken = ExpectedToken,
-        string? bcdToken = "BCD-OVERWRITE-OK",
+        string? bcdToken = "auto",
         string? unattendPath = null)
-        => new()
+    {
+        var request = new DeployStageRequest
         {
             MediaRoot = mediaRoot,
             DiskNumber = 0,
@@ -59,10 +106,18 @@ public sealed class DeployStageExecutorTests
             Discriminator = "WINDOWS",
             InstallIndex = 2,
             ConfirmToken = confirmToken,
-            BcdToken = bcdToken,
             TemplatesRoot = templatesRoot,
-            UnattendPathOverride = unattendPath
+            UnattendPathOverride = unattendPath,
+            BcdConsumptionLedgerPathOverride = NewLedgerPath()
         };
+        if (bcdToken is null)
+        {
+            return request;
+        }
+
+        var signed = SignRequest(request);
+        return bcdToken == "auto" ? signed : signed with { BcdToken = bcdToken };
+    }
 
     private static DeployStageExecutor CreateExecutor(
         Mock<IProcessRunner> runner,
@@ -88,7 +143,8 @@ public sealed class DeployStageExecutorTests
             "D00.firmware",
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
-            "D09b.drivers", "D09c.packages", "D09e.clear-esp-bcd", "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D09b.drivers", "D09c.packages", "D09d.bcd-approval-consume", "D09e.clear-esp-bcd",
+            "D10.bcdboot", "D11.feature", "D12.unattend");
         report.Steps.Single(step => step.StepId == "D00.firmware").Message.Should().Contain("UEFI");
         report.Steps.Single(step => step.StepId == "D01.wpeinit").Message.Should().Contain("跳过");
         report.Steps.Single(step => step.StepId == "D02.share").Message.Should().Contain("跳过");
@@ -150,7 +206,7 @@ public sealed class DeployStageExecutorTests
         report.ExitCode.Should().Be(0);
         var tokenStep = report.Steps.Single(step => step.StepId == "D06.confirm-tokens");
         tokenStep.Outcome.Should().Be(StageStepOutcome.NotEvaluated);
-        tokenStep.Message.Should().Contain(ExpectedToken).And.Contain("BCD-OVERWRITE-OK");
+        tokenStep.Message.Should().Contain(ExpectedToken).And.Contain("BCDSIG-v1");
     }
 
     [Fact]
@@ -193,11 +249,11 @@ public sealed class DeployStageExecutorTests
     public async Task DryRun_Explicit_BootMode_Skips_Firmware_Probe()
     {
         var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
-        var request = Request(FindTemplatesRoot(), NoMediaRoot()) with
+        var request = SignRequest(Request(FindTemplatesRoot(), NoMediaRoot()) with
         {
             BootMode = DeployBootMode.Legacy,
             EspPartitionNumber = 0
-        };
+        });
 
         var report = await CreateExecutor(runner, firmware: null).RunAsync(request, DryRunOptions());
 
@@ -266,11 +322,11 @@ public sealed class DeployStageExecutorTests
                     string.Empty,
                     TimeSpan.Zero);
             });
-        var request = Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath) with
+        var request = SignRequest(Request(FindTemplatesRoot(), mediaRoot, unattendPath: unattendPath) with
         {
             BootMode = DeployBootMode.Legacy,
             EspPartitionNumber = 0
-        };
+        });
 
         var report = await CreateExecutor(runner, rootExists: _ => false, firmware: DeployBootMode.Legacy)
             .RunAsync(request, RealOptions());
@@ -378,6 +434,77 @@ public sealed class DeployStageExecutorTests
     }
 
     [Fact]
+    public async Task Real_Preflight_Legacy_Static_Bcd_Token_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+
+        var report = await CreateExecutor(runner)
+            .RunAsync(Request(FindTemplatesRoot(), bcdToken: "BCD-OVERWRITE-OK"), RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("G03.preflight-tokens");
+        report.Steps[^1].Message.Should().Contain("已废弃");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Preflight_Expired_Bcd_Envelope_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var request = Request(FindTemplatesRoot());
+        request = request with
+        {
+            BcdToken = SharedBcdKey.Value.Sign(request.BcdApprovalContext!, Clock.AddMinutes(-30))
+        };
+
+        var report = await CreateExecutor(runner).RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("G03.preflight-tokens");
+        report.Steps[^1].Message.Should().Contain("过期");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Preflight_Bcd_Envelope_Bound_To_Other_Plan_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var request = Request(FindTemplatesRoot());
+        var otherContext = request.BcdApprovalContext! with
+        {
+            PlanSha256 = new string('c', 64)
+        };
+        request = request with { BcdToken = SharedBcdKey.Value.Sign(otherContext, Clock) };
+
+        var report = await CreateExecutor(runner).RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("G03.preflight-tokens");
+        report.Steps[^1].Message.Should().Contain("计划哈希不一致");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Real_Preflight_Bcd_Envelope_From_Untrusted_Key_Blocks_Before_Any_Process()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        using var otherKey = new BcdApprovalTestKey();
+        var request = Request(FindTemplatesRoot());
+        request = request with { BcdToken = otherKey.Sign(request.BcdApprovalContext!, Clock) };
+
+        var report = await CreateExecutor(runner).RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("G03.preflight-tokens");
+        report.Steps[^1].Message.Should().Contain("keyId");
+        runner.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task Real_Missing_Media_Blocks_Before_Format()
     {
         var runner = new Mock<IProcessRunner>();
@@ -455,7 +582,8 @@ public sealed class DeployStageExecutorTests
             "G01.preflight-pe", "G02.preflight-elevation", "G03.preflight-tokens", "D00.firmware",
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
-            "D09b.drivers", "D09c.packages", "D09e.clear-esp-bcd", "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D09b.drivers", "D09c.packages", "D09d.bcd-approval-consume", "D09e.clear-esp-bcd",
+            "D10.bcdboot", "D11.feature", "D12.unattend");
         requests.Select(request => request.FileName).Should().Equal(
             "ipconfig.exe", "wpeinit.exe", "net.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
             "dism.exe", "bcdboot.exe", "dism.exe");
@@ -464,6 +592,99 @@ public sealed class DeployStageExecutorTests
         applyRequest.Arguments.Should().Contain("/ImageFile:" + mediaRoot + @"\sources\install.wim");
         File.Exists(unattendPath).Should().BeTrue();
         File.ReadAllText(unattendPath).Should().Contain("JoinWorkgroup");
+    }
+
+    [Fact]
+    public async Task Real_D09d_Blocks_When_Ledger_Consumed_By_Other_Job_Before_Bcdboot()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var ledger = NewLedgerPath();
+        var seeded = BcdApprovalConsumptionStore.Consume(
+            ledger, "other-job-nonce", new string('f', 64), "other-job", Clock);
+        seeded.Succeeded.Should().BeTrue();
+
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var request = Request(FindTemplatesRoot(), mediaRoot) with
+        {
+            BcdConsumptionLedgerPathOverride = ledger
+        };
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("D09d.bcd-approval-consume");
+        report.Steps[^1].Outcome.Should().Be(StageStepOutcome.Blocked);
+        report.Steps[^1].Message.Should().Contain("重放");
+        report.Steps.Should().NotContain(step => step.StepId == "D09e.clear-esp-bcd");
+        report.Steps.Should().NotContain(step => step.StepId == "D10.bcdboot");
+        requests.Should().NotContain(item => item.FileName == "bcdboot.exe");
+        BcdApprovalConsumptionStore.TryRead(ledger)!.JobId.Should().Be("other-job");
+    }
+
+    [Fact]
+    public async Task Real_D09d_FailsClosed_When_Ledger_Write_Fails_Before_Bcdboot()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.CreateFile(@"media\sources\install.wim", "wim");
+        workspace.CreateDirectory(@"media\sources\sxs");
+        var mediaRoot = Path.Combine(workspace.Root, "media");
+        var blocker = workspace.CreateFile("ledger-blocker", "x");
+        var unwritableLedger = Path.Combine(blocker, "bcd-approval-consumed.json");
+
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                if (request.FileName == "net.exe" && request.Arguments.Count == 2)
+                {
+                    return new ProcessResult(
+                        2, string.Empty, "The network connection could not be found.", TimeSpan.Zero);
+                }
+
+                return new ProcessResult(
+                    0,
+                    request.FileName == "diskpart.exe" ? DiskpartVerifyEcho : string.Empty,
+                    string.Empty,
+                    TimeSpan.Zero);
+            });
+
+        var request = Request(FindTemplatesRoot(), mediaRoot) with
+        {
+            BcdConsumptionLedgerPathOverride = unwritableLedger
+        };
+        var report = await CreateExecutor(runner, rootExists: _ => false)
+            .RunAsync(request, RealOptions());
+
+        report.Blocked.Should().BeTrue();
+        report.ExitCode.Should().Be(StageExitCodes.Guard);
+        report.Steps[^1].StepId.Should().Be("D09d.bcd-approval-consume");
+        report.Steps[^1].Message.Should().Contain("fail-closed");
+        report.Steps.Should().NotContain(step => step.StepId == "D10.bcdboot");
+        requests.Should().NotContain(item => item.FileName == "bcdboot.exe");
     }
 
     [Fact]
@@ -801,4 +1022,10 @@ public sealed class DeployStageExecutorTests
 
         throw new InvalidOperationException("未找到 templates/diskpart 目录。");
     }
+}
+
+/// <summary>使用同一临时脚本路径的真实执行测试串行化，避免并行互相占用。</summary>
+[CollectionDefinition("StageExecutorSerial", DisableParallelization = true)]
+public sealed class StageExecutorSerialGroup
+{
 }

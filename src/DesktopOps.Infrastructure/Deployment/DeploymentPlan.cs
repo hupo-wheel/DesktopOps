@@ -146,8 +146,12 @@ public sealed record DeploymentPlan
     /// <summary>四要素主确认串（仅 auto 模式固化）。</summary>
     public string? ConfirmToken { get; init; }
 
-    /// <summary>BCD 覆盖确认串（仅 auto 模式固化）。</summary>
+    /// <summary>旧 BCD 覆盖确认串字段（已废弃：仅用于迁移拒绝，新路径使用 <see cref="BcdApproval"/>）。</summary>
     public string? BcdToken { get; init; }
+
+    /// <summary>BCD 覆盖授权签名信封（BCDSIG-v1；仅 auto 模式固化，签名绑定计划哈希与目标）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public DeploymentBcdApproval? BcdApproval { get; init; }
 
     /// <summary>部署成功后自动重启（仅 auto 模式允许）。</summary>
     public bool RebootOnSuccess { get; init; }
@@ -211,7 +215,7 @@ public sealed record DeploymentPlan
             DriverDirs = DriverDirs,
             DriverPackages = DriverPackages,
             ConfirmToken = ConfirmToken,
-            BcdToken = BcdToken,
+            BcdToken = BcdApproval?.Token,
             RebootOnSuccess = RebootOnSuccess,
             EmitFirstBootEvidence = EmitFirstBootEvidence
         };
@@ -265,6 +269,10 @@ public sealed record DeploymentPlan
         };
     }
 }
+
+/// <summary>BCD 覆盖授权签名信封（不参与计划内容哈希；由 CNG 私钥签发并绑定计划内容）。</summary>
+/// <param name="Token">BCDSIG-v1 签名信封全文。</param>
+public sealed record DeploymentBcdApproval(string Token);
 
 /// <summary>人工授权记录（绑定计划哈希，计划任何变更即失效）。</summary>
 /// <param name="Source">授权来源。</param>

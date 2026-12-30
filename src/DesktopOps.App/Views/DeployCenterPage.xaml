@@ -412,10 +412,6 @@
                                 Header="{StaticResource PeDeploy.ConfirmToken}"
                                 PlaceholderText="{StaticResource PeDeploy.ConfirmTokenHint}"
                                 Text="{x:Bind PeViewModel.ConfirmToken, Mode=TwoWay}" />
-                            <TextBox
-                                Header="{StaticResource PeDeploy.BcdToken}"
-                                PlaceholderText="{StaticResource PeDeploy.BcdTokenHint}"
-                                Text="{x:Bind PeViewModel.BcdToken, Mode=TwoWay}" />
                             <CheckBox
                                 Content="{StaticResource PeDeploy.RebootOnSuccess}"
                                 IsChecked="{x:Bind PeViewModel.RebootOnSuccess, Mode=TwoWay}" />

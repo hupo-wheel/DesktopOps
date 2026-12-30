@@ -217,14 +217,14 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 走到执行那一步，终端要两把“共鸣密钥”：
 
 - **主确认串**：`DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>`，例如 `DEPLOY-R-0-3-WINDOWS-63`。卷标清洗后只能用字母、数字、点、下划线和中文，长度 1–32；卷标为空或不合法时回退成 `WINDOWS`；容量按 GB 向下取整；输入必须完全一致（区分大小写）。
-- **BCD 覆盖确认串**：`BCD-OVERWRITE-OK`，与主确认串分开输入，对不上就不干活。
+- **BCD 签名授权信封（`BCDSIG-v1...`）**：旧固定口令 `BCD-OVERWRITE-OK` 已废弃。现在必须在交互桌面用本机 CNG 密钥（`ForceHighProtection` 保护窗口：首次建钥在 Windows 安全中心设置并确认密钥保护密码后点“确定”，之后每次签发输入该密码并点“允许”）签发一张 ≤10 分钟有效的一次性信封：`DesktopOps.Cli deploy bcd-authorize --plan <deploy-plan.json>`，或让 `pe-guided prepare --mode auto`/界面最终确认自动弹 CNG 窗口。它绑定计划哈希/目标磁盘分区/作业号，PE 验签通过并在改 BCD 前记入一次性消费账本；旧口令、过期、篡改、换盘、换作业、重放都会被拒绝。详见 [docs/security.md](docs/security.md) 2.2。
 
 **PE 的那条线**是这样的：
 
 1. 程序**不自带 PE**，漂泊者需要自己准备一份合法的 **FirPE ISO**（当前清单适配 FirPE 2.1.1，靠结构识别而不是版本号）。
 2. `DesktopOps.Cli pe build --source <PE.iso> --output <目录>`：默认只生成构建计划（写到 `C:\ProgramData\DesktopOps\pe-builds`）；加 `--allow-mutations` 才会真正提取 WIM 副本、注入钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）和载荷。**源 ISO 只读，不会被改。**
-3. `DesktopOps.Cli pe boot register --wim <WIM> --allow-mutations`：把 PE 暂存到系统盘（默认 `C:\DesktopOpsPE`）并注册一次性引导序列。注册后请**优雅关机再开机**，别硬重置，免得丢 BCD 事务日志。这个工具不会自动重启电脑。
-4. 进入 PE 后，FirPE 的 `pecmd.ini` 钩子会在收尾阶段调用 `DesktopOps.Cli.exe pe-guided --auto`，按计划装系统：分区、应用镜像、`bcdboot` 写引导、应用 `unattend.xml`。三种模式任选：`manual`（PE 里手动敲确认串，最多 3 次）、`auto`（确认串已固化进计划，PE 侧还要 `--auto` 双保险）、`probe`（只演练，零变更不重启）。只有 `auto` 且计划里 `rebootOnSuccess=true` 才会自动重启。
+3. `DesktopOps.Cli pe boot register --wim <WIM> --allow-mutations`：把 PE 暂存到系统盘（默认 `C:\DesktopOpsPE`）并注册一次性引导序列。注册后请**优雅关机再开机**，别硬重置，免得丢 BCD 事务日志。这个工具不会自动重启电脑。（界面「部署向导」最终确认时才弹 CNG 保护窗口并签发信封；取消/不允许不会写部分授权、不会注册引导。）
+4. 进入 PE 后，FirPE 的 `pecmd.ini` 钩子会在收尾阶段调用 `DesktopOps.Cli.exe pe-guided --auto`，按计划装系统：分区、应用镜像、`bcdboot` 写引导、应用 `unattend.xml`。三种模式任选：`manual`（PE 里手动敲主确认串并粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封，最多 3 次）、`auto`（主确认串与签名信封已固化进计划，PE 侧还要 `--auto` 双保险，PE 启动时会完整验签信封）、`probe`（只演练，零变更不重启）。只有 `auto` 且计划里 `rebootOnSuccess=true` 才会自动重启。
 5. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好。**
 
 > [!TIP]

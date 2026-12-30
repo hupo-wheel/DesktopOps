@@ -37,6 +37,11 @@ public sealed class AppServices : IDisposable
 {
     private readonly JsonLineFileLogSink _fileLogSink;
     private readonly HttpClient _httpClient;
+    private readonly object _shutdownGate = new();
+    private readonly CancellationTokenSource _shutdownRequested = new();
+    private Task? _shutdownTask;
+    private Task _startupTask = Task.CompletedTask;
+    private int _disposed;
 
     /// <summary>创建服务集合。</summary>
     /// <param name="dispatcherQueue">UI 线程调度队列。</param>
@@ -407,39 +412,70 @@ public sealed class AppServices : IDisposable
         return File.Exists(installed) ? installed : bundled;
     }
 
-    /// <summary>窗口关闭：未在复制暂存介质时自动清空镜像/探测缓存（已准备的暂存介质不受影响），再释放服务。</summary>
-    public void Shutdown()
+    /// <summary>应用关闭时触发，用于取消仍在进行的启动初始化。</summary>
+    public CancellationToken ShutdownRequested => _shutdownRequested.Token;
+
+    /// <summary>登记启动初始化任务，关闭时会有界等待它结束再释放服务。</summary>
+    /// <param name="task">启动任务。</param>
+    public void TrackStartup(Task task)
     {
+        ArgumentNullException.ThrowIfNull(task);
+        Volatile.Write(ref _startupTask, task);
+    }
+
+    /// <summary>窗口关闭：取消启动初始化、未在复制暂存介质时清理缓存并释放服务；重复调用只清理一次。</summary>
+    /// <param name="cancellationToken">关闭流程取消令牌（由关闭协调器控制超时）。</param>
+    public Task ShutdownAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_shutdownGate)
+        {
+            _shutdownTask ??= ShutdownCoreAsync(cancellationToken);
+            return _shutdownTask;
+        }
+    }
+
+    private async Task ShutdownCoreAsync(CancellationToken cancellationToken)
+    {
+        _shutdownRequested.Cancel();
+        await WaitForStartupAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!PeDeploy.IsPreparingDeploymentMedia)
             {
-                var cleanup = CacheCleanupService.Clear(Paths.CacheRoot);
-                Logger.LogAsync(LogEntry.Create(
-                    cleanup.Succeeded ? LogLevel.Information : LogLevel.Warning,
-                    "app.cache.cleared",
-                    properties: new Dictionary<string, object?>
-                    {
-                        ["cacheRoot"] = Paths.CacheRoot,
-                        ["succeeded"] = cleanup.Succeeded,
-                        ["filesDeleted"] = cleanup.FilesDeleted,
-                        ["bytesFreed"] = cleanup.BytesFreed,
-                        ["error"] = cleanup.Error
-                    }),
-                    CancellationToken.None).GetAwaiter().GetResult();
+                var cleanup = await Task.Run(
+                    () => CacheCleanupService.Clear(Paths.CacheRoot),
+                    cancellationToken).ConfigureAwait(false);
+                await Logger.LogAsync(
+                    LogEntry.Create(
+                        cleanup.Succeeded ? LogLevel.Information : LogLevel.Warning,
+                        "app.cache.cleared",
+                        properties: new Dictionary<string, object?>
+                        {
+                            ["cacheRoot"] = Paths.CacheRoot,
+                            ["succeeded"] = cleanup.Succeeded,
+                            ["filesDeleted"] = cleanup.FilesDeleted,
+                            ["bytesFreed"] = cleanup.BytesFreed,
+                            ["error"] = cleanup.Error
+                        }),
+                    cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                Logger.LogAsync(LogEntry.Create(
-                    LogLevel.Information,
-                    "app.cache.kept",
-                    properties: new Dictionary<string, object?>
-                    {
-                        ["cacheRoot"] = Paths.CacheRoot,
-                        ["reason"] = "preparing-media"
-                    }),
-                    CancellationToken.None).GetAwaiter().GetResult();
+                await Logger.LogAsync(
+                    LogEntry.Create(
+                        LogLevel.Information,
+                        "app.cache.kept",
+                        properties: new Dictionary<string, object?>
+                        {
+                            ["cacheRoot"] = Paths.CacheRoot,
+                            ["reason"] = "preparing-media"
+                        }),
+                    cancellationToken).ConfigureAwait(false);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // 关闭超时/取消：不再等待缓存清理与收尾日志。
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -452,9 +488,34 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    /// <summary>释放文件日志、主题运行时与 HTTP 客户端。</summary>
+    private async Task WaitForStartupAsync(CancellationToken cancellationToken)
+    {
+        var startup = Volatile.Read(ref _startupTask);
+        if (startup.IsCompleted)
+        {
+            return;
+        }
+
+        try
+        {
+            await startup.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is TimeoutException or OperationCanceledException or IOException
+                or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // 启动任务未能及时收尾时仍继续释放服务，避免退出卡死。
+        }
+    }
+
+    /// <summary>释放文件日志、主题运行时与 HTTP 客户端；重复调用安全。</summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         Theme.Dispose();
         (Python as IDisposable)?.Dispose();
         _fileLogSink.Dispose();

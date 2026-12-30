@@ -35,6 +35,10 @@ public sealed class DeploymentPlanHasherTests
             Authorization = new DeploymentAuthorization(
                 AuthorizationSource.ExpertFinal, DateTimeOffset.UtcNow, new string('b', 64), null, "nonce")
         }).Should().Be(hash);
+        DeploymentPlanHasher.Compute(plan with
+        {
+            BcdApproval = new DeploymentBcdApproval("BCDSIG-v1.payload.signature")
+        }).Should().Be(hash);
     }
 
     [Fact]

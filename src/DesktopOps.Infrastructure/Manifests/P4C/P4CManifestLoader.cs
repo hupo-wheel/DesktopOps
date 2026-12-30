@@ -177,9 +177,19 @@ public static partial class P4CManifestLoader
         }
 
         var confirm = deploy.Confirm ?? throw new P4CManifestException(file, "confirm 段缺失。");
-        if (!string.Equals(confirm.BcdOverwriteToken, P4CDeployPolicy.BcdOverwriteToken, StringComparison.Ordinal))
+        if (!string.IsNullOrWhiteSpace(confirm.LegacyBcdOverwriteToken))
         {
-            throw new P4CManifestException(file, "confirm.bcdOverwriteToken 必须为 " + P4CDeployPolicy.BcdOverwriteToken + "。");
+            throw new P4CManifestException(
+                file,
+                "confirm.bcdOverwriteToken 已废弃（旧静态口令不再接受）：请改用 confirm.bcdApprovalMode: "
+                + P4CDeployPolicy.BcdApprovalMode + "。");
+        }
+
+        if (!string.Equals(confirm.BcdApprovalMode, P4CDeployPolicy.BcdApprovalMode, StringComparison.Ordinal))
+        {
+            throw new P4CManifestException(
+                file,
+                "confirm.bcdApprovalMode 必须为 " + P4CDeployPolicy.BcdApprovalMode + "。");
         }
 
         if (!string.Equals(confirm.RTokenFormat, P4CDeployPolicy.RTokenFormat, StringComparison.Ordinal))

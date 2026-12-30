@@ -13,6 +13,9 @@
 | `C:\ProgramData\DesktopOps\pe-builds\<planId>\` | PE 构建的 `plan.json` / `report.json` |
 | `C:\ProgramData\DesktopOps\pe-boot\state.json` | PE 引导注册状态（`pe boot status` 读的就是它） |
 | `C:\ProgramData\DesktopOps\unattend\<时间戳>\` | 导出的应答文件、差异、生成报告、外置首登脚本 |
+| `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` | 本机 CNG BCD 授权信任公钥（72 字节，仅 Administrators + SYSTEM 完全控制） |
+| 暂存目录（默认 `C:\DesktopOpsPE`）的 `security\bcd-trust-v1.pub`、`deploy-plan.json` | PE 验签用的信任公钥副本与部署计划（v2 的 `bcdApproval.token` / v1 auto 的 `bcdToken` 可能含 ≤10 分钟有效的签名信封） |
+| UEFI ESP `S:\EFI\DesktopOps\bcd-approval-consumed.json` / Legacy 目标卷 `W:\DesktopOps\bcd-approval-consumed.json` | BCD 授权一次性消费账本（D09d 在 D09e/D10 之前写入；跨 PE 重启保留） |
 | `--evidence <dir>` 或 `artifacts\p4b-<时间>` | `remote configure/rollback` 的 `report.json`、`report.html`、`calls\`、`journal\` |
 | `artifacts\debloat-<时间>` | `remote debloat` 的证据目录 |
 | `artifacts\logs\bootstrap-<时间>.log` | 开发环境引导脚本日志 |
@@ -34,6 +37,7 @@
 | 自检「缓存磁盘空间」失败/警告 | 提示里的可用空间 | 低于 2 GB 是失败：清磁盘；2–10 GB 是警告：能跑但建议留 10 GB 以上（大镜像需要更多空间） |
 | 自检「缓存/日志目录可写」失败 | `C:\ProgramData\DesktopOps\` 的权限 | 用管理员（Windows 系统权限，非终末地）账户运行，或检查安全软件是否拦截了目录创建 |
 | 自检「网络适配器」警告 | — | 只是警告；继续用本地文件或 SMB 共享即可，HTTP 源会不可用 |
+| 点关闭按钮后界面停顿一下（最多约 5 秒） | 正常：窗口关闭由 `WindowShutdownCoordinator` 接管，先做一次有界清理（取消启动初始化、释放服务/日志/Python 运行时） | 最多等 **5 秒**就会完成收尾并关窗；即使清理超时或抛异常也照样关闭，不会卡死。重入点关闭不会重复清理；清理超时会取消未完成的任务，其异常已被观察，不会弹未处理异常。若关心初始化已取消：下次启动会重新初始化，日志 sink 已释放后的即发即忘写入会被静默丢弃，不会写坏文件。系统外部强制关机/重启不保证触发窗口关闭事件 |
 
 ## 2. 镜像获取
 
@@ -76,6 +80,7 @@
 | `pe build` 报 DISM 失败 | 挂载/复制失败，常见于未提权或空间不足 | 用管理员（Windows 系统权限，非终末地）终端运行；看 `pe-builds\<planId>\report.json`；清理输出目录重试。**源 ISO 只读，没被改过**，原始 ISO 可继续用 |
 | `pe boot register` 失败 | 暂存目录不在系统盘、BCD 写入失败、缺少 `--allow-mutations` | 默认暂存 `C:\DesktopOpsPE`（必须在系统盘）；加 `--allow-mutations`；已存在旧注册时加 `--force`。`pe boot status` 可看当前状态 |
 | 误注册了引导 | — | 重新开机前执行 `DesktopOps.Cli pe boot unregister --allow-mutations`；之后 `pe boot status` 确认“待执行 bootsequence：无、加载器条目：无” |
+| App 最终确认时 CNG 弹窗点了取消/失败 | auto 计划在这时才做 CNG 签名并写入 `Authorization` + `bcdApproval`；失败不会写部分授权、不会注册引导 | 重新点最终确认并批准 CNG 弹窗；或先在交互桌面运行 `DesktopOps.Cli deploy bcd-authorize --plan <暂存目录>\deploy-plan.json` 再重试。日志/界面会显示“CNG 签发/暂存 BCD 授权失败…” |
 | 注册后进不了 PE | 硬重置丢了 BCD 事务日志、或选了错误设备 | 进原系统重新注册；必要时用 Windows 安装盘修复引导。启动后在 PE 里取消：见下一节 |
 
 ## 6. PE 内引导部署（`pe-guided`）
@@ -85,8 +90,15 @@
 | 一启动就退出（NotPe） | 不在 WinPE 里 | 确认是从注册好的 PE 引导进来的 |
 | 退出（Guard） | 没提权 | 正常从 PE 钩子启动即可；手动测试时用提权终端 |
 | 确认串反复报错 | 输入与四要素不完全一致（大小写敏感）或 `--discriminator` 与卷标对不上 | 对照 [security.md](security.md) 第 2 节重抄；`manual` 模式最多 3 次，超了只能重启重来 |
-| `auto` 模式拒绝执行 | 计划里没固化确认串、确认串与四要素不匹配、或 PE 侧没带 `--auto` | 用 `pe-guided prepare --mode auto --confirm-token ... --bcd-token ...` 重新准备计划；PE 侧确保命令带 `--auto`；v2 计划还需授权哈希匹配 |
-| 部署中途失败 | 看 `deploy-result.json` 与暂存目录里的结果工件、以及各步骤的消息 | 修复原因后按 PE 内提示重试；彻底放弃就还原虚拟机快照（若是在虚拟机里） |
+| `auto` 模式拒绝执行 | 计划里没固化确认串/`BCDSIG-v1` 签名信封、确认串与四要素不匹配、信封过期或与计划不匹配、或 PE 侧没带 `--auto` | 用 `pe-guided prepare --mode auto --confirm-token ...` 重签（交互桌面会弹 CNG 确认），或对已有 auto 计划跑 `deploy bcd-authorize --plan <计划文件>`；PE 侧确保命令带 `--auto`；v2 计划还需 `Authorization` 哈希匹配 |
+| 提示 `静态口令 BCD-OVERWRITE-OK 已废弃` | 旧固定口令已作废（任何入口都不再接受） | 不要改回旧串或手改计划；运行 `deploy bcd-authorize --plan <计划文件>` 重新签发 `BCDSIG-v1` 信封，或重新 `pe-guided prepare --mode auto` |
+| CNG 弹窗取消 / 无交互桌面 / “非交互会话无法显示 CNG 确认弹窗” | 信封没有签发，也不会降级为旧口令 | 在可见桌面的交互会话里执行 `deploy bcd-authorize` 或重新 `prepare --mode auto`；首次建钥需在“此应用需要创建加密密钥”窗口设置并确认保护密码后点“确定”，之后每次签发在“需要凭据”窗口输入该密码并点“允许”；纯远程/服务/重定向会话必须把预先签发好的信封通过 `--bcd-token <BCDSIG-v1...>` 传入，否则直接退出码 2 |
+| 提示“BCD 授权信封已过期”/“签发时间晚于当前时间超过 2 分钟”/“有效期不得超过 10 分钟” | 信封 TTL ≤ 10 分钟；过期或系统时钟不一致 | 重新 `deploy bcd-authorize` 签发（在 PE 启动前 10 分钟内签），并核对主机/PE 时间 |
+| 提示“计划哈希不一致”/“目标磁盘/分区与当前计划不一致”/“作业标识（jobId）不一致”或签名失败/keyId 不一致 | 签名后计划被改过、换盘/换分区/换作业，或信任公钥不是签发该信封的密钥 | 先让计划定稿，再 `deploy bcd-authorize` 重签；确认使用了同一台机器/同一个 `security\bcd-trust-v1.pub`，不要手工替换信任文件 |
+| 提示“未找到 BCD 授权信任公钥”/“信任公钥无效”/“重解析点” | 暂存缺少 `security\bcd-trust-v1.pub`，文件尺寸不对/不是合法 P-256 公钥，或文件/目录链含符号链接/目录联接 | 重新运行 `deploy bcd-authorize`（会给计划目录暂存信任公钥）或重新 `prepare`；确认暂存目录及上级目录不是 junction/符号链接；确认 `icacls` 收紧 ACL 未被安全软件拦截（失败会直接报错，不会继续） |
+| D09d 报“拒绝跨作业/跨计划重放” | 消费账本 `S:\EFI\DesktopOps\bcd-approval-consumed.json`（UEFI）或 `W:\DesktopOps\bcd-approval-consumed.json`（Legacy）已有**其他** `jobId`/计划哈希的记录 | 该阶段在 D09e/D10 之前，**还没有碰 BCD**。同一 job+plan 中断重试幂等允许；换作业/换计划必须重新生成计划并签发新信封（不要手删账本；确需重置请按快照/恢复流程并知晓审计记录会丢失） |
+| D09d 报账本写入失败（fail-closed） | 账本所在卷不可写（ESP/目标卷未分配盘符、只读、空间/权限问题） | 当步已阻断在 D09e/D10 之前，不修改引导；先按 D09/D03 步骤消息排查 ESP/目标卷写权限与剩余空间，再对同一计划重试 |
+| 部署中途失败 | 看 `deploy-result.json` 与暂存目录里的结果工件、以及各步骤的消息 | 修复原因后按 PE 内提示重试（同 job+plan 账本幂等）；彻底放弃就还原虚拟机快照（若是在虚拟机里） |
 | 部署中突然断电/硬停机 | 属于最坏情况 | 不要强行继续：用快照回滚，或重新进 PE 再跑一次（方案 R 会重新分区目标 Windows 分区）。**执行前务必先做快照/备份**，这一阶段没有自动回滚 |
 | 删掉了镜像又格式化 | 镜像正好位于被格式化的分区 | 部署链 D08a 已在格式化前把整个介质目录复制到非目标固定分区（要求剩余空间 > 镜像 + 1 GB）；若空间不够会失败，需腾空间或换把 ISO 放别处 |
 | 部署后开机报 `0xc000000f` | 旧 ESP 的 BCD 指向了已格式化系统 | 部署链 D09e 在 UEFI 下会先删旧 BCD 再 `bcdboot` 重建；如果仍出现，用安装盘重建引导或回滚快照 |
@@ -110,6 +122,8 @@
 | 症状 | 原因 | 怎么办 |
 |---|---|---|
 | `debloat` 中途停止 | 守门链在某阶段停下 | 修复后重跑；已完成的阶段可以用 `--only` 单独重验 |
+| 首登/去臃肿 SYSTEM 任务结果文件没写出来（结果缺失或 JSON 损坏） | 内层任务脚本在写结果文件时失败（例如磁盘/权限异常）；现在会先写入 `result-write-failed: ...` 到结果 errors | 不再傻等整个超时：外层每 2 秒轮询，发现“任务已开始过且已结束（非 Queued/Running）但结果不可用”就会在几秒内判定 `Fallback`，回退到管理员原地执行同一阶段；若一直 Running 到总超时才停止任务（最多等 10 秒确认停下）再删除任务并回退，避免 SYSTEM 任务还在跑时重复并发执行。检查 `C:\ProgramData\DesktopOps\debloat\first-logon.log`、`*-result.json` 与外层结果的 `errors`/`warnings`（内外层错误会合并透传，`inner-result-missing` 等标记可见） |
+| 首登脚本日志写失败或优化 summary 写失败 | 以前是静默 `catch {}`，现在不会完全无声 | 脚本日志写失败会向 stderr 输出 `log-write-failed: ...`（去臃肿为 `Protect-Log`，优化为 `Opt-Log`，OEM 为 `Oem-Log`，免疫为 `Imm-Log`），首登协调器用 `*>>` 收进日志；优化 `summary.json` 写失败记 `summary-write-failed` 警告并写日志，不阻断其它项 |
 | Defender 没停用 | 开启篡改保护，策略被拒绝并还原 | 在安全中心手动关闭篡改保护后重跑；引擎已读回并如实报告 |
 | `drivers backup`/`prepare` 守门阻断 | 检测到 Intel VMD / AMD RAID，但备份里找不到匹配的阵列驱动 | 先把对应阵列驱动放进备份，再跑 `prepare`，否则新系统可能认不到硬盘 |
 | `drivers prepare` 默认不下载 | 没有 `--allow-mutations` | 先 `--dry-run` 看计划，再加 `--allow-mutations` |
@@ -130,6 +144,10 @@
 | 卸载提示“仅支持手动卸载” | 该条目只靠 `detect.filePaths` 识别且没有声明 `uninstall` 规则（典型是 Scoop 本体） | 卡片不显示卸载按钮是预期行为，不会误报“未检测到”；按卡片说明手动处理：Scoop 包用 `scoop uninstall <包名>`，Scoop 本体用 `scoop uninstall scoop` 并按提示确认 |
 | 想手动卸掉 Scoop | Scoop 本体卸载会连同所有经 Scoop 安装的应用一起清理，程序因此不提供一键自动卸载 | 只删某个包用 `scoop uninstall <包名>`。确实要连 Scoop 本体和所有 Scoop 应用一起卸，才在终端手动执行 `scoop uninstall scoop` 并按提示输入 `y`；操作前确认没有还要保留的软件或配置 |
 | 卸载/更新想恢复 | 软件安装/更新/卸载不会自动回滚 | 重新通过卡片安装旧版本或从官方渠道获取；卸载前请确认已保存工作 |
+| 配源结果写着“实测胜出” | 正常：程序真的对候选源做了探测/测速，按延迟与吞吐加权（CN 优先）选出最优镜像 | 无需处理；可在安装结果/日志里看到选中的源 URL（已脱敏） |
+| 配源结果写着“未实测降级排序” | 测速器不可用或被跳过，**没有真的测过速**，只按默认/历史顺序降级排序选了源 | 若实际下载慢或失败，检查网络/探测超时后重试或手动刷新；该标签明确表示“未实测”，别当成实测结果 |
+| 配源结果写着“实测失败回退官方源” | 所有非官方镜像都探测失败，或未配置可用镜像，兜底回退到官方源 | 检查网络、企业代理/防火墙是否拦截镜像探测；官方源可兜底但可能更慢；排查后重新安装/配源即可 |
+| 清单报 `install.timeoutMinutes 必须在 1-240：...` | 清单里一个或多个条目的超时值不在 1–240（现在会在加载时**把全部非法项列出来**，不是装到一半才失败） | 按报错里的 `id: 值` 逐个改成 1–240；改完后软件安装页/首登软件页会自动可用；若页面显示目录不可用，说明清单仍未通过校验（按钮已禁用，避免装一半失败） |
 
 ## 10. 系统清理与内置 Python
 
@@ -161,7 +179,7 @@
 | 离线模式缺包（「需人工」） | 看脚本输出的缺失路径；按 [README-ENVIRONMENT.md](../README-ENVIRONMENT.md) 第 4 节准备 |
 | VS 显示「需人工」 | 不影响构建；要 MSIX/设计器再装工作负载 |
 | 发布版启动崩溃 `0xC000027B` | 发布目录缺 `.xbf` 或 `.pri`；确认 `DesktopOps.App.csproj` 的 `CopyWinUIResourcesToPublish` 目标生效，重新 `dotnet publish` |
-| 测试全 Skip | VM 集成测试未启用：复制 `tests/TestSettings.sample.json` 为 `TestSettings.local.json` 并设 `VmEnabled=true`、`VmHost`、`CredentialName` |
+| 测试全 Skip | VM 集成测试默认不连 VM：需同时启用 VM 设置（`tests/TestSettings.local.json` 的 `VmEnabled=true` 或 `DESKTOPOPS_TESTSETTINGS__VMENABLED=true`）**并且**显式设置 `DESKTOPOPS_RUN_VM_TESTS=1`（先用一次性快照 VM 开机并打快照） |
 | `package.ps1` 找不到 ISCC | 装 Inno Setup 6/7，或用 `-Iscc <路径>` 指定 |
 
 日志位置：`artifacts\logs\bootstrap-<时间戳>.log`。

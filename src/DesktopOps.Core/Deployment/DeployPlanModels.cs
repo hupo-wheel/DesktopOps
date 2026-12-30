@@ -107,12 +107,12 @@ public sealed record DeployEspSection(
 /// <summary>diskpart 模板预览段。</summary>
 public sealed record DeployTemplateSection(string TemplatePath, string RenderedPreview);
 
-/// <summary>确认串要求段。</summary>
+/// <summary>确认要求段（四要素主确认串 + BCD 签名授权信封）。</summary>
 public sealed record DeployConfirmSection(
     string? RConfirmTokenSample,
     string RConfirmFormat,
-    string BcdOverwriteToken,
-    bool BcdOverwriteRequired);
+    string BcdApprovalMode,
+    bool BcdApprovalRequired);
 
 /// <summary>deploy --plan 产出的完整计划报告（JSON 证据）。</summary>
 public sealed record DeployPlanReport(

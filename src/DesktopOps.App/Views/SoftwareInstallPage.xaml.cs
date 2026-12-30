@@ -202,6 +202,11 @@ public sealed partial class SoftwareInstallPage : Page
 
     private async void OnPlanClick(object sender, RoutedEventArgs e)
     {
+        if (ViewModel.IsBusy || !ViewModel.IsCatalogAvailable)
+        {
+            return;
+        }
+
         if (!await EnsureLocalFilesAsync())
         {
             return;

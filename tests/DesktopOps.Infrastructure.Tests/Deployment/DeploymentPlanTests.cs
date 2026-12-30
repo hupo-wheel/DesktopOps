@@ -25,13 +25,18 @@ public sealed class DeploymentPlanTests
         WindowsLabel = "WINDOWS"
     };
 
-    private static DeploymentPlan ValidAutoPlan() => ValidManualPlan() with
+    private static readonly BcdApprovalTestKey ApprovalKey = new();
+
+    private static DeploymentPlan ValidAutoPlan()
     {
-        Mode = DeploymentPlanMode.Auto,
-        ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
-        BcdToken = "BCD-OVERWRITE-OK",
-        RebootOnSuccess = true
-    };
+        var unsigned = ValidManualPlan() with
+        {
+            Mode = DeploymentPlanMode.Auto,
+            ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
+            RebootOnSuccess = true
+        };
+        return BcdApprovalTestFactory.SignedV2(DeploymentPlanHasher.WithComputedHash(unsigned), ApprovalKey);
+    }
 
     [Fact]
     public void Validate_ValidManualPlan_Passes()
@@ -74,6 +79,50 @@ public sealed class DeploymentPlanTests
     }
 
     [Fact]
+    public void Validate_Prepare_Allows_Auto_Without_BcdApproval_But_Final_Rejects()
+    {
+        var unsigned = ValidManualPlan() with
+        {
+            Mode = DeploymentPlanMode.Auto,
+            ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63"
+        };
+
+        DeploymentPlanValidator.Validate(unsigned, DeploymentPlanValidationMode.Prepare).Should().BeEmpty();
+        DeploymentPlanValidator.Validate(unsigned)
+            .Should().Contain(error => error.Contains("bcdApproval"));
+    }
+
+    [Fact]
+    public void Validate_Legacy_BcdToken_Is_Rejected_With_Migration_Error()
+    {
+        var plan = ValidAutoPlan() with { BcdToken = "BCD-OVERWRITE-OK" };
+
+        DeploymentPlanValidator.Validate(plan)
+            .Should().Contain(error => error.Contains("bcdToken 已废弃"));
+    }
+
+    [Fact]
+    public void Validate_Tampered_BcdApproval_Binding_Is_Rejected()
+    {
+        var plan = ValidAutoPlan() with { WindowsLabel = "HACKED" };
+
+        DeploymentPlanValidator.Validate(plan)
+            .Should().Contain(error => error.Contains("bcdApproval 绑定校验失败"));
+    }
+
+    [Fact]
+    public void Validate_Manual_Plan_Must_Not_Persist_BcdApproval()
+    {
+        var plan = ValidManualPlan() with
+        {
+            BcdApproval = new DeploymentBcdApproval("BCDSIG-v1.abc.def")
+        };
+
+        DeploymentPlanValidator.Validate(plan)
+            .Should().Contain(error => error.Contains("仅 auto 模式"));
+    }
+
+    [Fact]
     public void Validate_InvalidSha256_IsRejected()
     {
         var plan = ValidManualPlan() with
@@ -95,20 +144,21 @@ public sealed class DeploymentPlanTests
     [Fact]
     public void FromPeGuidedPlan_PreservesV1Fields_AndLeavesV2NodesNull()
     {
-        var v1 = new PeGuidedPlan
-        {
-            Mode = PeGuidedMode.Auto,
-            DiskNumber = 1,
-            WindowsPartitionNumber = 4,
-            EspPartitionNumber = 1,
-            WindowsCapacityGb = 47,
-            Discriminator = "SYS",
-            InstallIndex = 3,
-            BootMode = DeployBootMode.Uefi,
-            ConfirmToken = "DEPLOY-R-1-4-SYS-47",
-            BcdToken = "BCD-OVERWRITE-OK",
-            RebootOnSuccess = true
-        };
+        var v1 = BcdApprovalTestFactory.SignedV1(
+            new PeGuidedPlan
+            {
+                Mode = PeGuidedMode.Auto,
+                DiskNumber = 1,
+                WindowsPartitionNumber = 4,
+                EspPartitionNumber = 1,
+                WindowsCapacityGb = 47,
+                Discriminator = "SYS",
+                InstallIndex = 3,
+                BootMode = DeployBootMode.Uefi,
+                ConfirmToken = "DEPLOY-R-1-4-SYS-47",
+                RebootOnSuccess = true
+            },
+            ApprovalKey);
 
         var v2 = DeploymentPlan.FromPeGuidedPlan(v1, "job-002");
 
@@ -122,11 +172,13 @@ public sealed class DeploymentPlanTests
         v2.InstallIndex.Should().Be(3);
         v2.BootMode.Should().Be(DeployBootMode.Uefi);
         v2.ConfirmToken.Should().Be("DEPLOY-R-1-4-SYS-47");
-        v2.BcdToken.Should().Be("BCD-OVERWRITE-OK");
+        v2.BcdToken.Should().Be(v1.BcdToken);
+        v2.BcdToken.Should().StartWith("BCDSIG-v1.");
         v2.RebootOnSuccess.Should().BeTrue();
 
         // v2 特有节点未迁移，置空。
         v2.Authorization.Should().BeNull();
+        v2.BcdApproval.Should().BeNull();
         v2.Image.Should().BeNull();
         v2.Unattend.Should().BeNull();
         v2.PeCarrier.Should().BeNull();
@@ -144,7 +196,8 @@ public sealed class DeploymentPlanTests
         downgraded.Mode.Should().Be(PeGuidedMode.Auto);
         downgraded.DiskNumber.Should().Be(0);
         downgraded.WindowsPartitionNumber.Should().Be(3);
-        PeGuidedPlanValidator.Validate(downgraded).Should().BeEmpty();
+        // v2 信封绑定 v2 计划哈希，降维后按 v1 哈希会不匹配；v1 兼容校验器应跳过 BCD 绑定检查由 v2 校验器负责。
+        PeGuidedPlanValidator.Validate(downgraded, validateBcdApproval: false).Should().BeEmpty();
     }
 
     [Fact]
@@ -188,8 +241,11 @@ public sealed class DeploymentPlanTests
     [Fact]
     public void MissingForClosedLoop_CompletePlan_IsEmpty()
     {
-        var basePlan = ValidAutoPlan() with
+        var basePlan = ValidManualPlan() with
         {
+            Mode = DeploymentPlanMode.Auto,
+            ConfirmToken = "DEPLOY-R-0-3-WINDOWS-63",
+            RebootOnSuccess = true,
             Image = new DeploymentImage(
                 "win11.iso", ImageSourceFormat.Iso, "b".PadLeft(64, 'b'), 5L * OneGb, "media", "sources\\install.wim", null),
             Unattend = new DeploymentUnattend("unattend.xml", null, true),
@@ -199,7 +255,8 @@ public sealed class DeploymentPlanTests
             Boot = new DeploymentBoot("DesktopOps PE", true, true),
             Cleanup = new DeploymentCleanup([], "first-boot-report.json")
         };
-        var plan = DeploymentPlanHasher.Authorize(basePlan, AuthorizationSource.NoviceStep3, DateTimeOffset.UtcNow);
+        var authorized = DeploymentPlanHasher.Authorize(basePlan, AuthorizationSource.NoviceStep3, DateTimeOffset.UtcNow);
+        var plan = BcdApprovalTestFactory.SignedV2(authorized, ApprovalKey, DateTimeOffset.UtcNow);
 
         plan.PlanSha256.Should().Be(DeploymentPlanHasher.Compute(basePlan));
         DeploymentPlanValidator.Validate(plan).Should().BeEmpty();

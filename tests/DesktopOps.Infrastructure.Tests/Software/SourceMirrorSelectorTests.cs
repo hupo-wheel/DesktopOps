@@ -1,5 +1,6 @@
 using DesktopOps.Infrastructure.Software;
 using FluentAssertions;
+using Moq;
 
 namespace DesktopOps.Infrastructure.Tests.Software;
 
@@ -20,7 +21,9 @@ public sealed class SourceMirrorSelectorTests
         var choice = await selector.SelectAsync("g1");
 
         choice.Best.Id.Should().Be("fast");
+        choice.Status.Should().Be(MirrorSelectionStatus.MeasuredBest);
         choice.FellBackToOfficial.Should().BeFalse();
+        choice.DegradedFallback.Should().BeFalse();
         choice.Ranked.Select(candidate => candidate.Id).Should().Equal("fast", "slow", "official");
     }
 
@@ -35,7 +38,9 @@ public sealed class SourceMirrorSelectorTests
 
         choice.Best.Id.Should().Be("official");
         choice.Best.Official.Should().BeTrue();
+        choice.Status.Should().Be(MirrorSelectionStatus.OfficialFallback);
         choice.FellBackToOfficial.Should().BeTrue();
+        choice.DegradedFallback.Should().BeFalse();
         choice.Reason.Should().Contain("官方");
     }
 
@@ -179,6 +184,44 @@ public sealed class SourceMirrorSelectorTests
         SoftwareInstallationMatcher.MatchFilePaths([missing, existing]).Should().BeTrue();
         SoftwareInstallationMatcher.MatchFilePaths([]).Should().BeFalse();
         SoftwareInstallationMatcher.MatchFilePaths(["relative/path/scoop.cmd"]).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Select_Marks_Probeless_Degraded_Result_As_DegradedFallback()
+    {
+        var policy = CreatePolicy();
+        var routeSelector = new Moq.Mock<IDownloadRouteSelector>();
+        routeSelector.Setup(selector => selector.SelectAsync(
+                Moq.It.IsAny<IReadOnlyList<DownloadCandidate>>(),
+                Moq.It.IsAny<RoutePolicySection?>(),
+                Moq.It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DownloadRouteChoice(
+                policy.SourceMirrorGroups[0].Candidates.Select(candidate =>
+                    new DownloadCandidate(candidate.Id!, new Uri(candidate.Url!), candidate.Official != true)).ToList(),
+                [],
+                "no probes"));
+
+        var choice = await new SourceMirrorSelector(policy, routeSelector.Object).SelectAsync("g1");
+
+        choice.Status.Should().Be(MirrorSelectionStatus.ProbelessDegraded);
+        choice.DegradedFallback.Should().BeTrue();
+        choice.FellBackToOfficial.Should().BeFalse();
+        choice.Reason.Should().Contain("未执行实测探测");
+    }
+
+    [Fact]
+    public void Constructor_Rejects_Duplicate_And_NonHttps_Candidates()
+    {
+        var duplicate = CreatePolicy();
+        duplicate.SourceMirrorGroups[0].Candidates.Add(
+            new SourceMirrorCandidateDefinition { Id = "fast", Url = "https://other.example/repo.git" });
+        var duplicateAct = () => new SourceMirrorSelector(duplicate, new Moq.Mock<IDownloadRouteSelector>().Object);
+        duplicateAct.Should().Throw<SoftwareCatalogException>().WithMessage("*重复*");
+
+        var insecure = CreatePolicy();
+        insecure.SourceMirrorGroups[0].Candidates[1].ProbeUrl = "http://fast.example/probe";
+        var insecureAct = () => new SourceMirrorSelector(insecure, new Moq.Mock<IDownloadRouteSelector>().Object);
+        insecureAct.Should().Throw<SoftwareCatalogException>().WithMessage("*HTTPS*");
     }
 
     private static RoutePolicySection CreatePolicy()

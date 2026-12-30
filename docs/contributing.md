@@ -70,7 +70,7 @@ dotnet build DesktopOps.sln -c Debug --no-restore
 
 ```powershell
 dotnet build DesktopOps.sln -c Debug
-dotnet test  DesktopOps.sln -c Debug
+dotnet test  DesktopOps.sln -c Debug   # 默认只跑单元测试；VM 集成测试会全部 Skip，不会连离线 VM
 
 # 启动界面（会弹 UAC，需要管理员——Windows 系统权限，非终末地）
 src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.exe
@@ -78,6 +78,8 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 # 命令行
 src\DesktopOps.Cli\bin\Debug\net10.0-windows10.0.22621.0\DesktopOps.Cli.exe help
 ```
+
+> 注意：CNG 真实弹窗（`ForceHighProtection`）和实际 BCD 消费只在**打好快照的一次性 VM**里手测（见 [testing/README.md](testing/README.md) 第 11 节）；开发宿主机只做构建与无交互单测，不要在宿主机上真签真部署。
 
 发布（解包、WinAppSDK 自包含）：
 
@@ -91,11 +93,15 @@ dotnet publish src\DesktopOps.App\DesktopOps.App.csproj -c Release
 
 | 测试工程 | 内容 | 运行条件 |
 |---|---|---|
-| `tests/DesktopOps.Core.Tests` | 领域逻辑、清单解析、主题守卫、确认串、规则评估等 | 直接跑 |
-| `tests/DesktopOps.Infrastructure.Tests` | DISM 封装、注册表、脚本生成等 | 直接跑；个别标“需虚拟机”用例默认排除，可用 `--filter "Category=需虚拟机"` 单独跑（需环境变量 `DESKTOPOPS_VM_OFFLINE_WINDOWS` 指向离线映像解压目录） |
-| `tests/DesktopOps.Integration.Tests` | 远程 VM 集成 tester：L1 只读、L2 可逆写入、L3 仅计划 Skip | 默认全部 Skip，需门控 |
+| `tests/DesktopOps.Core.Tests` | 领域逻辑、清单解析、主题守卫、确认串、`BCDSIG-v1` 信封编解码/验签、日志脱敏等 | 直接跑 |
+| `tests/DesktopOps.Infrastructure.Tests` | DISM 封装、注册表、脚本生成、CNG 建钥策略/信任锚/一次性消费账本、计划绑定与阶段链、日志脱敏治理等 | 直接跑；个别标“需虚拟机”用例默认排除，可用 `--filter "Category=需虚拟机"` 单独跑（需环境变量 `DESKTOPOPS_VM_OFFLINE_WINDOWS` 指向离线映像解压目录） |
+| `tests/DesktopOps.App.Tests` | App 无 UI 逻辑：关窗协调器（5 秒超时/异常仍关闭/重入）、软件安装 ViewModel 目录不可用状态等 | 直接跑 |
+| `tests/DesktopOps.Cli.Tests` | CLI 参数解析、`Program.RunAsync` 退出码（含 `deploy bcd-authorize` 缺参/缺文件/probe 计划）、帮助输出；Console 集合串行 | 直接跑 |
+| `tests/DesktopOps.Integration.Tests` | 远程 VM 集成 tester：L1 只读、L2 可逆写入、L3 仅计划 Skip | **默认全部 Skip**；只有同时启用 VM 设置且显式设置 `DESKTOPOPS_RUN_VM_TESTS=1` 才会连 VM |
 
-### 4.1 启用 VM 集成测试
+### 4.1 启用 VM 集成测试（默认不连 VM）
+
+> 安全前提：只对**一次性、已打好快照**的测试 VM 启用；出问题就还原快照。开发宿主机或日常使用的电脑不要作为目标。
 
 1. 复制配置样例：
 
@@ -107,7 +113,8 @@ dotnet publish src\DesktopOps.App\DesktopOps.App.csproj -c Release
 
    | 环境变量 | 含义 |
    |---|---|
-   | `DESKTOPOPS_TESTSETTINGS__VMENABLED` | `true` 启用 VM 用例 |
+   | `DESKTOPOPS_TESTSETTINGS__VMENABLED` | `true` 启用 VM 用例（仍不够，还必须设置下面这个显式开关） |
+   | `DESKTOPOPS_RUN_VM_TESTS` | **必须为 `1`** 才真正执行 VM 集成测试；否则即使配置了 VM 也全部 Skip（避免普通 `dotnet test` 意外连离线 VM 卡住） |
    | `DESKTOPOPS_VM_HOST` | 目标主机（必填，无默认值） |
    | `DESKTOPOPS_VM_PORT` | WinRM 端口，默认 5985 |
    | `DESKTOPOPS_VM_CREDENTIAL` | 凭据名，默认 `vm` |
@@ -120,14 +127,22 @@ dotnet publish src\DesktopOps.App\DesktopOps.App.csproj -c Release
 
    写到哪里、怎么加密见 [security.md](security.md) 第 5.1 节。
 
-3. 目标机需开启 WinRM；开发机 `TrustedHosts` 属于环境红线，**工具不会自动改**，需人工确认后自行配置。同一时间只允许一台 VM。
+3. 目标机需开启 WinRM；开发机 `TrustedHosts` 属于环境红线，**工具不会自动改**，需人工确认后自行配置。同一时间只允许一台 VM，且先确认快照已打好、VM 已开机。
 
 ```powershell
+# 仅当一次性快照 VM 已开机且明确要跑 VM 用例时：
+$env:DESKTOPOPS_RUN_VM_TESTS = '1'
 dotnet test tests\DesktopOps.Integration.Tests --filter "Tier=L1"
 dotnet test tests\DesktopOps.Integration.Tests --filter "Tier=L2"
 ```
 
-### 4.2 测试证据与报告
+不设置 `DESKTOPOPS_RUN_VM_TESTS=1` 时，`dotnet test DesktopOps.sln` 里的 VM 用例会显示 Skip 并提示“请先确认一次性 VM 已开机并打好快照”。
+
+### 4.2 CNG 交互手测（只在 VM）
+
+`ForceHighProtection` 弹窗、首次建钥（Windows 安全中心要求设置/确认密钥保护密码）、后续签发输入密码并允许、取消不发信封、非交互会话失败关闭、真实 PE 消费账本等无法用无交互单测可靠覆盖，必须在一次性快照 VM 里按 [testing/CNG-BCD-approval-vm-checklist.md](testing/CNG-BCD-approval-vm-checklist.md) 手测并留档；单测只覆盖纯密码学测试密钥、建钥策略参数断言、信任公钥解析、账本与阶段逻辑。
+
+### 4.3 测试证据与报告
 
 每次运行会在 `docs\testing\artifacts\<yyyyMMdd-HHmmss>\` 生成 `env.json`、`cases.jsonl`、`commands.jsonl`、`calls\`。生成汇总报告：
 
@@ -199,7 +214,8 @@ Release 附件只放自己构建的便携包与安装包，**不要**附带 FirP
 - 所有 DISM、pnputil、reg、secedit、bcdedit 等外部命令必须走 `IProcessRunner` 抽象，便于 mock 与记录退出码；内置 Python 运行时同样经 `IProcessRunner` 启动，系统清理脚本内部的 `pnputil`/PowerShell 调用必须通过受控 subprocess 捕获退出码与输出并汇总为 JSON 结果。
 - 策略、软件、驱动、OEM 等内容一律写进 `manifests/`，不要在代码里写死；字段说明见 [manifests-schema.md](manifests-schema.md)。
 - 每个步骤要幂等、可重入、支持 dry-run；破坏性操作要有二次确认与回滚说明。
-- 凭据走 DPAPI，日志与报告脱敏；不内置或下载任何厂商版权软件与驱动。
+- 凭据走 DPAPI，日志与报告先脱敏后落盘/输出（统一走 `LogRedactor`；不要绕开 `StructuredLogger` 或白名单直接写日志文件，`LogWriteSourceGovernanceTests` 会拦截）；不内置或下载任何厂商版权软件与驱动。
+- BCD 覆盖授权只接受 CNG 签名的 `BCDSIG-v1` 信封；不要重新引入固定口令、公开默认私钥/公钥或绕过验签的分支；CNG 建钥参数（`ForceHighProtection`、`ExportPolicy=None`、`MachineKey`、`Signing`）改动要同步单测断言与 [security.md](security.md)。
 - 改了界面资源/主题，跑一遍 `Ui/ThemeGuardTests` 等守卫测试；设计约束见 [design-system.md](design-system.md)。
 - 改了 HTTP/优化清单，跑 `optimize check` 与 `optimize audit`。
 - 每阶段至少保证 `dotnet build` 零错误、核心逻辑有单元测试。

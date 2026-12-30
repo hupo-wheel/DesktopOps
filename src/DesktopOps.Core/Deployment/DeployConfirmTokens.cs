@@ -3,12 +3,9 @@ using System.Text.RegularExpressions;
 
 namespace DesktopOps.Core.Deployment;
 
-/// <summary>破坏性部署的确认串构造与校验；方案 R 主确认串与 BCD 覆盖确认串严格分离。</summary>
+/// <summary>破坏性部署的确认串构造与校验；方案 R 主确认串保持四要素，BCD 覆盖授权改用 BCDSIG-v1 签名信封。</summary>
 public static partial class DeployConfirmTokens
 {
-    /// <summary>BCD 覆盖风险的独立确认串（与方案 R 主确认串双要素分离）。</summary>
-    public const string BcdOverwriteToken = "BCD-OVERWRITE-OK";
-
     /// <summary>方案 R 主确认串格式（文档用）。</summary>
     public const string RTokenFormat = "DEPLOY-R-<disk>-<partition>-<labelOrSnLast4>-<capacityGB>";
 
@@ -65,12 +62,6 @@ public static partial class DeployConfirmTokens
         return !string.IsNullOrWhiteSpace(input)
             && string.Equals(input.Trim(), expected, StringComparison.Ordinal);
     }
-
-    /// <summary>校验用户输入是否为独立的 BCD 覆盖确认串。</summary>
-    /// <param name="input">用户输入。</param>
-    /// <returns>是否一致。</returns>
-    public static bool MatchesBcdOverwrite(string? input)
-        => string.Equals(input?.Trim(), BcdOverwriteToken, StringComparison.Ordinal);
 
     /// <summary>把卷标规整为四要素判别串：仅保留字母、数字、点、下划线与中日韩字符；空结果回退为 WINDOWS。</summary>
     /// <param name="label">卷标（可为 null）。</param>

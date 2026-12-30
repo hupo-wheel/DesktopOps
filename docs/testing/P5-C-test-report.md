@@ -1,5 +1,7 @@
 # P5-C PE 内引导部署测试报告
 
+> 历史报告说明：本报告记录 2026-12-15 当时的测试结果，其中提到的固定口令 `BCD-OVERWRITE-OK` 已在后续版本**废弃**。现行机制为 CNG 签名的 `BCDSIG-v1` 一次性授权信封（见 [security.md](../security.md) 2.2 与 [README.md](README.md) 第 11 节），旧口令在所有入口都会被拒绝并要求迁移。
+
 - 生成时间：2026-12-15
 - 目标虚拟机：172.16.20.10（VMware，4 vCPU / 4096 MB / 64 GB EFI / vmnet8 NAT；快照 `P5C-pre-full2`）
 - 开发机：YUEHAICLIENT02 / hupo

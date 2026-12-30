@@ -107,7 +107,7 @@ public static class OemScriptBuilder
         builder.AppendLine("$ErrorActionPreference = 'Continue'");
         builder.AppendLine("$oemDir = " + OemDirLiteral);
         builder.AppendLine("New-Item -ItemType Directory -Force -Path $oemDir | Out-Null");
-        builder.AppendLine("function Oem-Log([string]$m) { try { Add-Content -Path (Join-Path $oemDir 'oem.log') -Value ((Get-Date).ToString('s') + ' ' + $m) } catch { } }");
+        builder.AppendLine("function Oem-Log([string]$m) { $t = [string]$m; $t = $t -replace '(?<=://)[^/\\s:@]+:[^/\\s@]+@', '<redacted>@'; $t = $t -replace '(?i)\\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)(\\s*[=:]\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|[^\\s;,}\\]]+)', '$1$2<redacted>'; $t = $t -replace '(?i)(?<!\\S)(--?(?:password|passwd|pwd|token|secret|api-key|apikey))\\s+(\"[^\"]*\"|[^\\s]+)', '$1 <redacted>'; try { [IO.File]::AppendAllText((Join-Path $oemDir 'oem.log'), ((Get-Date).ToString('s') + ' ' + $t) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) } catch { [Console]::Error.WriteLine('log-write-failed: oem') } }");
         builder.AppendLine("$mfr = ''; $bbm = ''; $prod = ''");
         builder.AppendLine("try { $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop; $mfr = [string]$cs.Manufacturer; $prod = [string]$cs.Model } catch { Oem-Log ('detect computer system failed: ' + $_.Exception.Message) }");
         builder.AppendLine("try { $bb = Get-CimInstance Win32_BaseBoard -ErrorAction Stop; $bbm = [string]$bb.Manufacturer } catch { Oem-Log ('detect baseboard failed: ' + $_.Exception.Message) }");
@@ -160,7 +160,7 @@ public static class OemScriptBuilder
         builder.AppendLine("# DesktopOps OEM logo finalize (" + brandId + ")");
         builder.AppendLine("$ErrorActionPreference = 'Continue'");
         builder.AppendLine("$oemDir = " + OemDirLiteral);
-        builder.AppendLine("function Oem-Log([string]$m) { try { Add-Content -Path (Join-Path $oemDir 'oem.log') -Value ((Get-Date).ToString('s') + ' ' + $m) } catch { } }");
+        builder.AppendLine("function Oem-Log([string]$m) { $t = [string]$m; $t = $t -replace '(?<=://)[^/\\s:@]+:[^/\\s@]+@', '<redacted>@'; $t = $t -replace '(?i)\\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)(\\s*[=:]\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|[^\\s;,}\\]]+)', '$1$2<redacted>'; $t = $t -replace '(?i)(?<!\\S)(--?(?:password|passwd|pwd|token|secret|api-key|apikey))\\s+(\"[^\"]*\"|[^\\s]+)', '$1 <redacted>'; try { [IO.File]::AppendAllText((Join-Path $oemDir 'oem.log'), ((Get-Date).ToString('s') + ' ' + $t) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) } catch { [Console]::Error.WriteLine('log-write-failed: oem') } }");
         builder.AppendLine("$brandFile = Join-Path $oemDir 'brand.txt'");
         builder.AppendLine("if (Test-Path $brandFile) {");
         builder.AppendLine("  $b = ([string](Get-Content -Path $brandFile -Raw)).Trim()");

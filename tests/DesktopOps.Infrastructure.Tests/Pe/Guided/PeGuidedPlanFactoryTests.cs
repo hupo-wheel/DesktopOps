@@ -87,7 +87,7 @@ public sealed class PeGuidedPlanFactoryTests
         var missing = PeGuidedPlanFactory.Build(input);
         PeGuidedPlanValidator.Validate(missing)
             .Should().Contain(error => error.Contains("固化四要素主确认串"))
-            .And.Contain(error => error.Contains("BCD 覆盖确认串"));
+            .And.Contain(error => error.Contains("签名授权信封"));
 
         var expected = PeGuidedPlanFactory.TryBuildExpectedToken(input);
         expected.Should().Be("DEPLOY-R-0-3-Win10-63");
@@ -100,15 +100,22 @@ public sealed class PeGuidedPlanFactoryTests
         PeGuidedPlanValidator.Validate(mismatched)
             .Should().Contain(error => error.Contains("与计划参数不匹配"));
 
-        var good = PeGuidedPlanFactory.Build(input with
+        var legacy = PeGuidedPlanFactory.Build(input with
         {
             ConfirmToken = expected,
-            BcdToken = DeployConfirmTokens.BcdOverwriteToken,
+            BcdToken = "BCD-OVERWRITE-OK",
             RebootOnSuccess = true
         });
+        PeGuidedPlanValidator.Validate(legacy).Should().Contain(error => error.Contains("已废弃"));
+
+        using var key = new BcdApprovalTestKey();
+        var good = BcdApprovalTestFactory.SignedV1(
+            PeGuidedPlanFactory.Build(input with { ConfirmToken = expected, RebootOnSuccess = true }),
+            key);
         PeGuidedPlanValidator.Validate(good).Should().BeEmpty();
         good.ConfirmToken.Should().Be(expected);
         good.RebootOnSuccess.Should().BeTrue();
+        good.BcdToken.Should().StartWith("BCDSIG-v1.");
     }
 
     [Fact]
@@ -141,32 +148,33 @@ public sealed class PeGuidedPlanFactoryTests
     }
 
     [Fact]
-    public void WithAutoTokens_Fills_Matching_ConfirmToken_And_BcdToken()
+    public void WithAutoConfirmToken_Fills_Only_ConfirmToken_Never_Bcd_Envelope()
     {
         var input = BaseInput() with { Mode = PeGuidedMode.Auto };
-        var filled = PeGuidedPlanFactory.WithAutoTokens(input);
+        var filled = PeGuidedPlanFactory.WithAutoConfirmToken(input);
 
         filled.ConfirmToken.Should().Be("DEPLOY-R-0-3-Win10-63");
-        filled.BcdToken.Should().Be("BCD-OVERWRITE-OK");
-        PeGuidedPlanValidator.Validate(PeGuidedPlanFactory.Build(filled)).Should().BeEmpty();
+        filled.BcdToken.Should().BeNull();
+        PeGuidedPlanValidator.Validate(PeGuidedPlanFactory.Build(filled))
+            .Should().Contain(error => error.Contains("签名授权信封"));
     }
 
     [Fact]
-    public void WithAutoTokens_Keeps_Explicit_Values_And_Skips_NonAuto()
+    public void WithAutoConfirmToken_Keeps_Explicit_Confirm_And_Skips_NonAuto()
     {
         var explicitInput = BaseInput() with
         {
             Mode = PeGuidedMode.Auto,
-            ConfirmToken = "DEPLOY-R-0-3-Win10-63",
-            BcdToken = "BCD-OVERWRITE-OK"
+            ConfirmToken = "DEPLOY-R-0-3-Win10-63"
         };
-        PeGuidedPlanFactory.WithAutoTokens(explicitInput).ConfirmToken.Should().Be("DEPLOY-R-0-3-Win10-63");
+        PeGuidedPlanFactory.WithAutoConfirmToken(explicitInput).ConfirmToken.Should().Be("DEPLOY-R-0-3-Win10-63");
+        PeGuidedPlanFactory.WithAutoConfirmToken(explicitInput).BcdToken.Should().BeNull();
 
         // 工厂本身仍不自动填充（库级 fail-closed）。
         PeGuidedPlanFactory.Build(BaseInput() with { Mode = PeGuidedMode.Auto }).ConfirmToken.Should().BeNull();
 
         var manual = BaseInput();
-        PeGuidedPlanFactory.WithAutoTokens(manual).ConfirmToken.Should().BeNull();
-        PeGuidedPlanFactory.WithAutoTokens(manual).BcdToken.Should().BeNull();
+        PeGuidedPlanFactory.WithAutoConfirmToken(manual).ConfirmToken.Should().BeNull();
+        PeGuidedPlanFactory.WithAutoConfirmToken(manual).BcdToken.Should().BeNull();
     }
 }

@@ -28,6 +28,7 @@ public sealed class BundledPythonRuntime : IPythonRuntime, IDisposable
     private readonly IStructuredLogger? _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _ready;
+    private int _disposed;
 
     /// <summary>创建运行时。</summary>
     /// <param name="options">归档路径与解压目录。</param>
@@ -339,5 +340,15 @@ public sealed class BundledPythonRuntime : IPythonRuntime, IDisposable
             : _logger.LogAsync(LogEntry.Create(level, message, null, properties), CancellationToken.None);
 
     /// <inheritdoc />
-    public void Dispose() => _gate.Dispose();
+    /// <summary>释放运行时等待锁；重复调用安全。</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _gate.Dispose();
+        GC.SuppressFinalize(this);
+    }
 }

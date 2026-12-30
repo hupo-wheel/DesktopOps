@@ -15,7 +15,7 @@ public sealed class P4CManifestLoaderTests
         set.Deploy.Image!.AllowEsdConvert.Should().BeFalse();
         set.Deploy.Image.WimRelativePath.Should().Be("sources/install.wim");
         set.Deploy.Cache!.DirectoryName.Should().Be("wimcache");
-        set.Deploy.Confirm!.BcdOverwriteToken.Should().Be("BCD-OVERWRITE-OK");
+        set.Deploy.Confirm!.BcdApprovalMode.Should().Be("signedEnvelopeV1");
         set.Deploy.Confirm.RTokenExpected.Should().Be("DEPLOY-R-0-3-WINDOWS-63");
         set.Deploy.Stage!.ShareUnc.Should().Be(@"\\172.16.20.1\VM_Share");
         set.Deploy.Stage.ShareLetter.Should().Be("Z:");

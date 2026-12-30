@@ -79,6 +79,7 @@
 | `pe-boot\` | PE 引导注册的状态、计划与报告 |
 | `jobs\` | 部署作业（`job.json` 与 `deploy-plan.json`） |
 | `credentials\<名字>.bin` | DPAPI 加密的远程凭据（只有用远程命令/测试时才需要） |
+| `security\bcd-trust-v1.pub` | 本机 CNG BCD 授权信任公钥（72 字节，仅 Administrators + SYSTEM 完全控制；由本机生成，不是密码） |
 
 ## 5. 一条完整的重装路线
 
@@ -122,7 +123,7 @@ SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后�
 
 对应命令是 `DesktopOps.Cli deploy --plan --target <目标机> --iso <文件>`。它只读地探测目标机的磁盘（`Get-Disk`/`Get-Partition`/`Get-Volume`）、计算 ISO 哈希、只读挂载探测 ISO，然后写一份本地 JSON 计划，**不会写目标机磁盘，也不会导入缓存**。
 
-计划会告诉你：目标磁盘/分区、ESP 怎么选、确认串样例、阻断原因（如果有）。目前方案 R 的规则要点：
+计划会告诉你：目标磁盘/分区、ESP 怎么选、主确认串样例、BCD 覆盖授权方式（`signedEnvelopeV1`，后面要靠 CNG 签名信封，不再有固定口令）、阻断原因（如果有）。目前方案 R 的规则要点：
 
 - 目标盘必须 GPT，系统 UEFI 启动；磁盘必须在线可写；
 - 合法 ESP 只有一个就自动用；0 个阻断；多个要用 `--esp <磁盘>:<分区>` 指定；
@@ -130,22 +131,36 @@ SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后�
 - 对正在运行的系统盘：规划时只警告，真执行时阻断；
 - Windows 分区建议保留恢复分区、MSR 分区，缺了只警告。
 
-### 第 6 步：定制 PE 并注册一次性引导
+### 第 6 步：定制 PE、确认 BCD 授权并注册一次性引导
 
 1. 准备一份合法的 FirPE ISO（当前适配 2.1.1）。
 2. 构建：`DesktopOps.Cli pe build --source <PE.iso> --output <输出目录> --allow-mutations`。不带 `--allow-mutations` 时只出计划。源 ISO 只读不改。
-3. 注册：`DesktopOps.Cli pe boot register --wim <构建出的WIM> --allow-mutations`。默认暂存到 `C:\DesktopOpsPE`，并写入一次性引导序列。想撤销：`pe boot unregister --allow-mutations`。
-4. 注册完请**优雅关机**（`shutdown /s /t 0`），不要硬重置。
+3. 准备并授权计划：
+   - 用界面向导（推荐）：在「部署向导」走到最终确认后点开始/确认，Windows 安全中心会弹出 **CNG 保护窗口**（首次建钥需设置并确认“保护密码”，之后每次签发需输入该密码并点“允许”）；只有允许后程序才会把一次性签名授权信封写进计划并注册引导；点取消/不允许就停在确认前，不写部分授权、不注册引导。
+   - 用命令行（auto）：`DesktopOps.Cli pe-guided prepare --staging C:\DesktopOpsPE --mode auto ...` 在可见桌面里运行，同样会弹 CNG 保护窗口（首次设置/确认保护密码，之后输入密码并允许）；在远程/无桌面会话里必须自己先签好信封并用 `--bcd-token <BCDSIG-v1...>` 传入，否则退出码 2（不会降级）。
+   - 用命令行（manual）：先运行 `DesktopOps.Cli deploy bcd-authorize --plan C:\DesktopOpsPE\deploy-plan.json`（弹 CNG 保护窗口并输入密码/允许，打印一张 10 分钟内有效的一次性信封），进 PE 后粘贴。
+4. 注册：`DesktopOps.Cli pe boot register --wim <构建出的WIM> --allow-mutations`（如果前一步已通过 App 生成 v2 计划，注意不要让计划里的签名信封过期；过期就重新签发）。默认暂存到 `C:\DesktopOpsPE`，并写入一次性引导序列。想撤销：`pe boot unregister --allow-mutations`。
+5. 注册完请**优雅关机**（`shutdown /s /t 0`），不要硬重置。
+
+#### 第 6.5 步（人话版）：那个 CNG 弹窗到底在确认什么？
+
+**这是什么 / 为什么要这样**：重装方案会删掉旧 BCD 并重建引导，所以不能再用公开的固定口令“糊弄”过去。程序会让本机 CNG 密钥签一张**一次性授权信封**（`BCDSIG-v1...`）：它把这次计划的哈希、目标磁盘/分区、作业号和 10 分钟有效期都绑在一起。拿到信封之前，Windows 必须先问过你。
+
+**正常会发生什么**：点开始/确认 → Windows 安全中心弹出 CNG 保护窗口（首次在本机建不可导出的机器密钥时，标题为“此应用需要创建加密密钥”，需要**设置并确认一个密钥保护密码**并点“确定”；之后每次签发会提示“需要凭据”，**输入该密码并点“允许”**）→ 程序拿到签名信封 → 写入计划/注册引导/进入 PE，到 PE 里自动验签并在改 BCD 前把它记进“已消费”账本。这个密码由 Windows/CNG 管理，DesktopOps 不保存也不记录，请自己记住；忘记后只能删除本机 CNG 密钥与信任公钥再重新建钥（会导致旧信任公钥失效，需要重新签发/暂存）。
+
+**出错了会怎样**：点取消、无交互桌面、信封过期、改了计划、换了磁盘/作业、机器不是原来那台（信任公钥不匹配）或旧口令 `BCD-OVERWRITE-OK` —— 全部会被拦住（退出码 2 / PE Guard），不会执行部署链、不会碰 BCD；账本写失败也会在 D09e/D10 之前停下。
+
+**怎么自己检查**：暂存目录里有 `security\bcd-trust-v1.pub`（72 字节，仅管理员/SYSTEM 可写）；`deploy bcd-authorize` 输出计划哈希、`keyId` 和有效期；PE 结束后看 `deploy-result.json` 的 G03/D06（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）与 `D09d.bcd-approval-consume`（“已写入一次性消费账本”/“同一作业重试：沿用已消费…”）。更完整的安全边界见 [security.md](security.md) 2.2。
 
 ### 第 7 步：进 PE 安装
 
 重启后进入 FirPE，钩子脚本在收尾阶段自动调用 `DesktopOps.Cli.exe pe-guided --auto`：
 
-- `manual` 模式：在 PE 里手动输入主确认串 `DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>` 和 `BCD-OVERWRITE-OK`，最多 3 次机会；
-- `auto` 模式：确认串提前固化在计划里，PE 侧仍要 `--auto` 才算数；只有计划写明 `rebootOnSuccess=true` 才会自动重启；
+- `manual` 模式：在 PE 里手动输入主确认串 `DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>`，再粘贴主机端刚签发的 `BCDSIG-v1...` 信封（用 `deploy bcd-authorize` 生成，**10 分钟内有效**），最多 3 次机会；不再有固定口令；
+- `auto` 模式：主确认串和签名信封提前固化在计划里（签发时已过 CNG 确认），PE 侧仍要 `--auto` 才算数；只有计划写明 `rebootOnSuccess=true` 才会自动重启；
 - `probe` 模式：只演练不写盘、不重启。
 
-装完后的结果写在暂存目录和 `X:\DesktopOps` 的 `deploy-result.json` 里。
+装完后的结果写在暂存目录和 `X:\DesktopOps` 的 `deploy-result.json` 里（含 G03/D06 验签与 D09d 账本消费结果）。
 
 ### 第 7.5 步：新系统首登自动打开并安装软件
 

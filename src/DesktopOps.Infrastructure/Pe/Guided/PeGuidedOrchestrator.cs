@@ -6,7 +6,9 @@ using DesktopOps.Core.Deployment;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Deployment;
+using DesktopOps.Infrastructure.Paths;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Security;
 
 namespace DesktopOps.Infrastructure.Pe.Guided;
 
@@ -38,6 +40,7 @@ public sealed class PeGuidedOrchestrator
     private readonly IStructuredLogger? _logger;
     private readonly StageDeployRunner _runDeploy;
     private readonly IPeGuidedProgress? _progress;
+    private readonly IBcdTrustAnchorStager _trustAnchorStager;
 
     /// <summary>创建编排器。</summary>
     /// <param name="runner">进程执行器。</param>
@@ -45,12 +48,14 @@ public sealed class PeGuidedOrchestrator
     /// <param name="runDeploy">部署链委托（测试注入；缺省 DeployStageExecutor）。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
     /// <param name="progress">控制台进度呈现器（可选；仅真实执行启用）。</param>
+    /// <param name="trustAnchorStager">BCD 授权信任锚暂存器（可选；缺省使用本机 CNG 服务）。</param>
     public PeGuidedOrchestrator(
         IProcessRunner runner,
         IEnvironmentProbe probe,
         StageDeployRunner? runDeploy = null,
         IStructuredLogger? logger = null,
-        IPeGuidedProgress? progress = null)
+        IPeGuidedProgress? progress = null,
+        IBcdTrustAnchorStager? trustAnchorStager = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -59,6 +64,8 @@ public sealed class PeGuidedOrchestrator
                 new DeployStageExecutor(_runner, _probe).RunAsync(request, options, cancellationToken));
         _logger = logger;
         _progress = progress;
+        _trustAnchorStager = trustAnchorStager
+            ?? new CngBcdApprovalService(_runner, DesktopOpsPaths.CreateDefault());
     }
 
     /// <summary>主机端 prepare：校验计划、复制 diskpart 模板、写入 deploy-plan.json。</summary>
@@ -90,6 +97,16 @@ public sealed class PeGuidedOrchestrator
                 ["模板目录下没有 *.tpl 文件：" + request.TemplatesRoot]);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Plan.BcdToken))
+        {
+            var trustError = await EnsureTrustAnchorStagedAsync(staging, cancellationToken)
+                .ConfigureAwait(false);
+            if (trustError is not null)
+            {
+                return new PeGuidedPrepareOutcome(false, string.Empty, templatesDirectory, 0, [trustError]);
+            }
+        }
+
         var planFile = PeGuidedPlanStore.Save(request.Plan, staging);
         await LogAsync("pe-guided.prepare", planFile, request.Plan.Mode.ToString()).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -105,7 +122,8 @@ public sealed class PeGuidedOrchestrator
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var errors = DeploymentPlanValidator.Validate(request.Plan).ToList();
+        // Prepare 阶段允许 auto 计划尚未 CNG 签名（App 在最终确认/注册引导时签发）；带 bcdApproval 的计划仍做结构+绑定校验。
+        var errors = DeploymentPlanValidator.Validate(request.Plan, DeploymentPlanValidationMode.Prepare).ToList();
         if (!Directory.Exists(request.TemplatesRoot))
         {
             errors.Add("diskpart 模板目录不存在：" + request.TemplatesRoot);
@@ -156,6 +174,16 @@ public sealed class PeGuidedOrchestrator
                 ["模板目录下没有 *.tpl 文件：" + request.TemplatesRoot]);
         }
 
+        if (request.Plan.BcdApproval is not null)
+        {
+            var trustError = await EnsureTrustAnchorStagedAsync(staging, cancellationToken)
+                .ConfigureAwait(false);
+            if (trustError is not null)
+            {
+                return new DeploymentPlanPrepareOutcome(false, string.Empty, templatesDirectory, 0, [trustError]);
+            }
+        }
+
         var planFile = DeploymentPlanStore.Save(request.Plan, staging);
         await LogAsync("pe-guided.prepare-v2", planFile, request.Plan.Mode.ToString()).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -174,6 +202,30 @@ public sealed class PeGuidedOrchestrator
         }
 
         return (copied, templatesDirectory);
+    }
+
+    private async Task<string?> EnsureTrustAnchorStagedAsync(
+        string staging,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _trustAnchorStager.StageTrustAnchorAsync(staging, cancellationToken)
+                .ConfigureAwait(false);
+            return null;
+        }
+        catch (BcdApprovalException exception)
+        {
+            return exception.Message;
+        }
+        catch (FilePermissionLockException exception)
+        {
+            return "收紧 BCD 授权信任锚 ACL 失败（fail-closed）：" + exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "准备 BCD 授权信任锚失败：" + exception.Message;
+        }
     }
 
     /// <summary>PE 内运行向导。</summary>
@@ -229,7 +281,12 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        var errors = PeGuidedPlanValidator.Validate(plan);
+        // BCD 授权绑定上下文必须在任何 MediaRoot 覆盖之前按原始计划计算（信封签名绑定的是已落盘计划）。
+        var approvalContext = v2Plan is not null
+            ? BcdApprovalPlanBinding.CreateV2Context(v2Plan)
+            : BcdApprovalPlanBinding.CreateV1Context(plan);
+
+        var errors = PeGuidedPlanValidator.Validate(plan, validateBcdApproval: v2Plan is null);
         if (errors.Count > 0)
         {
             return Fail(StageExitCodes.Guard, "计划校验失败：" + string.Join("；", errors), plan, planFile, errors.ToArray());
@@ -276,22 +333,61 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        // 确认串采集
+        var trustPublicKeyPath = dryRun
+            ? null
+            : ResolveTrustPublicKeyPath(planDirectory, runRequest.StagingDirectory);
+        BcdTrustAnchorData? trustAnchor = null;
+        if (!dryRun)
+        {
+            if (trustPublicKeyPath is null)
+            {
+                return Fail(StageExitCodes.Guard,
+                    "未找到 BCD 授权信任公钥（暂存目录 security\\bcd-trust-v1.pub）：请重新 prepare 后再执行。",
+                    plan, planFile, []);
+            }
+
+            trustAnchor = BcdTrustAnchorStore.Load(trustPublicKeyPath, out var trustError);
+            if (trustAnchor is null)
+            {
+                return Fail(StageExitCodes.Guard,
+                    "BCD 授权信任公钥无效（" + (trustError ?? "未知错误") + "）：拒绝执行。",
+                    plan, planFile, [trustError ?? "信任公钥无效"]);
+            }
+        }
+
+        // 确认串采集与 BCD 签名授权信封校验（在建任何盘符/阶段前完成）
         string? confirmToken;
         string? bcdToken;
         if (plan.Mode == PeGuidedMode.Auto)
         {
             confirmToken = plan.ConfirmToken;
             bcdToken = plan.BcdToken;
-            write("  auto 模式：确认串由计划文件固化（已通过准备端审批）。");
+            if (trustAnchor is null || string.IsNullOrWhiteSpace(bcdToken))
+            {
+                return Fail(StageExitCodes.Guard,
+                    "auto 模式缺少 BCD 签名授权信封：拒绝执行（请在准备端经 CNG 签名或 deploy bcd-authorize 签发）。",
+                    plan, planFile, []);
+            }
+
+            var verification = trustAnchor.Verify(bcdToken, approvalContext, DateTimeOffset.UtcNow);
+            if (!verification.Valid)
+            {
+                var verifyErrors = verification.Errors.Count > 0 ? verification.Errors.ToArray() : ["BCD 授权信封无效"];
+                return Fail(StageExitCodes.Guard,
+                    "auto 模式 BCD 签名授权信封校验失败：" + string.Join("；", verifyErrors),
+                    plan, planFile, verifyErrors);
+            }
+
+            write("  auto 模式：主确认串由计划固化，BCD 签名授权信封验签通过（keyId="
+                + verification.Payload!.KeyId + "）。");
         }
         else if (plan.Mode == PeGuidedMode.Manual)
         {
             var expected = PeGuidedPlanValidator.TryBuildExpectedToken(plan)!;
-            var tokens = PromptTokens(interaction, plan, expected, cancellationToken);
+            var tokens = PromptTokens(interaction, plan, expected, trustAnchor!, approvalContext, cancellationToken);
             if (tokens is null)
             {
-                return Fail(StageExitCodes.Guard, "确认串校验失败（3 次不匹配或输入结束）：不执行任何变更。", plan, planFile, []);
+                return Fail(StageExitCodes.Guard, "确认串校验失败（含 BCD 签名授权信封；3 次不通过或输入结束）：不执行任何变更。", plan, planFile, []);
             }
 
             (confirmToken, bcdToken) = tokens.Value;
@@ -403,7 +499,10 @@ public sealed class PeGuidedOrchestrator
             }
         }
 
-        var stageRequest = BuildStageRequest(plan, templatesRoot, confirmToken, bcdToken, unattendSourcePath, unattendContent, emitFirstBootEvidence, evidenceShareUnc, cleanup, jobId, firstLogonScripts, v2Plan?.DriverFirstLogon);
+        var stageRequest = BuildStageRequest(
+            plan, templatesRoot, confirmToken, bcdToken, approvalContext, trustPublicKeyPath,
+            unattendSourcePath, unattendContent, emitFirstBootEvidence, evidenceShareUnc,
+            cleanup, jobId, firstLogonScripts, v2Plan?.DriverFirstLogon);
         write(string.Create(CultureInfo.InvariantCulture,
             $"执行部署链（{(dryRun ? "dry-run" : "真实执行")}）：磁盘 {plan.DiskNumber}、Windows 分区 {plan.WindowsPartitionNumber}、ESP {(plan.EspPartitionNumber?.ToString(CultureInfo.InvariantCulture) ?? "无")}、索引 {plan.InstallIndex}。"));
         await LogAsync("pe-guided.run", planFile ?? "<ad-hoc>", plan.Mode.ToString()).ConfigureAwait(false);
@@ -531,6 +630,8 @@ public sealed class PeGuidedOrchestrator
         string templatesRoot,
         string? confirmToken,
         string? bcdToken,
+        BcdApprovalContext approvalContext,
+        string? trustPublicKeyPath,
         string? unattendSourcePath,
         string? unattendContent,
         bool emitFirstBootEvidence,
@@ -556,6 +657,8 @@ public sealed class PeGuidedOrchestrator
             WindowsLabel = plan.WindowsLabel,
             ConfirmToken = confirmToken,
             BcdToken = bcdToken,
+            BcdApprovalContext = approvalContext,
+            BcdTrustPublicKeyPath = trustPublicKeyPath,
             TemplatesRoot = templatesRoot,
             UnattendSourcePath = unattendSourcePath,
             UnattendContent = unattendContent,
@@ -594,6 +697,30 @@ public sealed class PeGuidedOrchestrator
         }
 
         return candidates.FirstOrDefault(Directory.Exists);
+    }
+
+    private static string? ResolveTrustPublicKeyPath(string? planDirectory, string? explicitStaging)
+    {
+        if (!string.IsNullOrWhiteSpace(planDirectory))
+        {
+            return BcdTrustAnchorStore.GetStagedTrustPath(planDirectory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(explicitStaging))
+        {
+            return BcdTrustAnchorStore.GetStagedTrustPath(explicitStaging);
+        }
+
+        foreach (var root in PeGuidedPlanStore.DefaultStagingRoots)
+        {
+            var candidate = BcdTrustAnchorStore.GetStagedTrustPath(root);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>加载计划：v2 降维为 v1 并提取 unattend 源路径；v1 原样返回。</summary>
@@ -766,6 +893,8 @@ public sealed class PeGuidedOrchestrator
         PeGuidedInteraction interaction,
         PeGuidedPlan plan,
         string expectedToken,
+        BcdTrustAnchorData trustAnchor,
+        BcdApprovalContext approvalContext,
         CancellationToken cancellationToken)
     {
         var write = interaction.WriteLine;
@@ -779,6 +908,7 @@ public sealed class PeGuidedOrchestrator
         write("  介质：" + (string.IsNullOrWhiteSpace(plan.MediaRoot) ? "（链内自动探测）" : plan.MediaRoot)
             + (string.IsNullOrWhiteSpace(plan.ShareUnc) ? string.Empty : "（共享 " + plan.ShareUnc + "）"));
         write("  主确认串：" + expectedToken);
+        write("  BCD 覆盖授权：需要主机端 CNG 签发的 BCDSIG-v1 签名授权信封（绑定本计划哈希与目标，有效期不超过 10 分钟）。");
         write("=====================================");
 
         for (var attempt = 1; attempt <= 3; attempt++)
@@ -791,20 +921,23 @@ public sealed class PeGuidedOrchestrator
                 return null;
             }
 
-            write("请输入 BCD 覆盖确认串（期望 " + DeployConfirmTokens.BcdOverwriteToken + "）：");
+            write("请粘贴 BCD 覆盖签名授权信封（BCDSIG-v1.<payload>.<signature>；例如主机端 deploy bcd-authorize 生成）：");
             var bcd = interaction.ReadLine();
             if (bcd is null)
             {
                 return null;
             }
 
-            if (DeployConfirmTokens.MatchesRToken(confirm, expectedToken)
-                && DeployConfirmTokens.MatchesBcdOverwrite(bcd))
+            var verification = trustAnchor.Verify(bcd, approvalContext, DateTimeOffset.UtcNow);
+            if (DeployConfirmTokens.MatchesRToken(confirm, expectedToken) && verification.Valid)
             {
                 return (confirm.Trim(), bcd.Trim());
             }
 
-            write("确认串不匹配，请重试。");
+            var reason = verification.Valid
+                ? "四要素主确认串不匹配。"
+                : "BCD 签名授权信封无效：" + string.Join("；", verification.Errors);
+            write("校验未通过：" + reason + " 请重试。");
         }
 
         return null;
@@ -1073,10 +1206,13 @@ public sealed class PeGuidedOrchestrator
         try
         {
             Directory.CreateDirectory(directory);
+            var sanitized = DesktopOps.Core.Logging.LogRedactor.RedactText(line)
+                .Replace("\r", " ", StringComparison.Ordinal)
+                .Replace("\n", " ", StringComparison.Ordinal);
             File.AppendAllText(
                 Path.Combine(directory, "hook-result.log"),
                 DateTime.Now.ToString("yyyy/MM/dd ddd HH:mm:ss.ff", CultureInfo.InvariantCulture)
-                    + " " + line + Environment.NewLine,
+                    + " " + sanitized + Environment.NewLine,
                 Utf8NoBom);
         }
         catch (IOException)

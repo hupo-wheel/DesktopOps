@@ -31,6 +31,8 @@ public sealed class SourceMirrorPostInstallerTests
 
         outcomes.Should().HaveCount(2);
         outcomes.Should().OnlyContain(outcome => !outcome.FellBackToOfficial);
+        outcomes.Should().OnlyContain(outcome => outcome.Status == MirrorSelectionStatus.MeasuredBest);
+        outcomes.Should().OnlyContain(outcome => outcome.Message.Contains("实测胜出", StringComparison.Ordinal));
         runner.Requests.Should().Contain(request => request.FileName == "scoop"
             && request.Arguments.SequenceEqual(MirrorConfigWriteArgs));
         runner.Requests.Should().Contain(request => request.FileName == "scoop"
@@ -257,7 +259,9 @@ public sealed class SourceMirrorPostInstallerTests
         var outcomes = await installer.ApplyAsync(entries);
 
         var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Status.Should().Be(MirrorSelectionStatus.OfficialFallback);
         outcome.FellBackToOfficial.Should().BeTrue();
+        outcome.Message.Should().Contain("实测失败回退官方源");
         outcome.Commands.Should().Contain($"scoop config SCOOP_REPO {OfficialUrl}");
         runner.Requests.Should().Contain(request => request.FileName == "scoop"
             && request.Arguments.SequenceEqual(OfficialConfigWriteArgs));
@@ -393,9 +397,56 @@ public sealed class SourceMirrorPostInstallerTests
         var outcomes = await installer.ApplyAsync(entries);
 
         var outcome = outcomes.Should().ContainSingle().Subject;
+        outcome.Status.Should().Be(MirrorSelectionStatus.OfficialFallback);
         outcome.FellBackToOfficial.Should().BeTrue();
+        outcome.Message.Should().Contain("实测失败回退官方源");
         outcome.Commands.Should().Contain($"python -m pip config set global.index-url {OfficialUrl}");
         runner.Requests.Should().Contain(request => request.Arguments.SequenceEqual(new[] { "-m", "pip", "config", "set", "global.index-url", OfficialUrl }));
+    }
+
+    [Fact]
+    public async Task Apply_Marks_Probeless_Degraded_Outcome_Distinct_From_Measured_Winner()
+    {
+        using var workspace = new TestWorkspace();
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.Zero));
+        var policy = new RoutePolicySection
+        {
+            SourceMirrorGroups =
+            [
+                new SourceMirrorGroupDefinition
+                {
+                    Id = "g1",
+                    Kind = "gitRepo",
+                    Candidates =
+                    [
+                        new SourceMirrorCandidateDefinition { Id = "official", Url = OfficialUrl, Official = true },
+                        new SourceMirrorCandidateDefinition { Id = "mirror", Url = MirrorUrl }
+                    ]
+                }
+            ]
+        };
+        var official = policy.SourceMirrorGroups[0].Candidates[0];
+        var mirror = policy.SourceMirrorGroups[0].Candidates[1];
+        var selector = new FakeMirrorSelector(MirrorGroupChoice.ProbelessDegraded(
+            "g1",
+            mirror,
+            [mirror, official],
+            "no probes（未执行实测探测，降级排序）"));
+        var installer = new SourceMirrorPostInstaller(runner, selector, scoopRoot: workspace.Root);
+        var entries = new List<SourceMirrorPostInstallDefinition> { new() { Group = "g1", ConfigKey = "SCOOP_REPO" } };
+
+        var outcome = (await installer.ApplyAsync(entries)).Should().ContainSingle().Subject;
+
+        outcome.Status.Should().Be(MirrorSelectionStatus.ProbelessDegraded);
+        outcome.DegradedFallback.Should().BeTrue();
+        outcome.FellBackToOfficial.Should().BeFalse();
+        outcome.Message.Should().Contain("未实测降级排序").And.NotContain("实测胜出");
+    }
+
+    private sealed class FakeMirrorSelector(MirrorGroupChoice choice) : ISourceMirrorSelector
+    {
+        public Task<MirrorGroupChoice> SelectAsync(string groupId, CancellationToken cancellationToken = default)
+            => Task.FromResult(choice);
     }
 
     private static void CreateBucketGitConfig(string scoopRoot, string remoteUrl)

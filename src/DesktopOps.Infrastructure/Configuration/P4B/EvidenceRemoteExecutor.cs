@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DesktopOps.Core.Logging;
 using DesktopOps.Core.Remote;
 
 namespace DesktopOps.Infrastructure.Configuration.P4B;
@@ -50,7 +51,7 @@ public sealed class P4BCallRecord
 }
 
 /// <summary>生产证据录制器：每次远程调用落盘 calls/*.json 与 commands.jsonl。</summary>
-public sealed class EvidenceRemoteExecutor : IRemoteExecutor
+public sealed class EvidenceRemoteExecutor : IRemoteExecutor, IDisposable
 {
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -63,6 +64,7 @@ public sealed class EvidenceRemoteExecutor : IRemoteExecutor
     private readonly IRemoteExecutor _inner;
     private readonly string _callsDirectory;
     private readonly string _commandsPath;
+    private readonly SemaphoreSlim _writeGate = new(1, 1);
     private int _sequence;
 
     /// <summary>创建录制器。</summary>
@@ -82,6 +84,13 @@ public sealed class EvidenceRemoteExecutor : IRemoteExecutor
     /// <inheritdoc />
     public RemoteTarget Target => _inner.Target;
 
+    /// <summary>释放写入串行锁。</summary>
+    public void Dispose()
+    {
+        _writeGate.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
     /// <inheritdoc />
     public async Task<RemoteResult> RunAsync(
         RemoteRequest request,
@@ -96,7 +105,7 @@ public sealed class EvidenceRemoteExecutor : IRemoteExecutor
         var record = new P4BCallRecord
         {
             Name = request.Name,
-            Target = _inner.Target.Host + ":" + _inner.Target.Port,
+            Target = LogRedactor.RedactText(_inner.Target.Host + ":" + _inner.Target.Port),
             ScriptSha256 = Convert.ToHexString(
                 SHA256.HashData(Encoding.UTF8.GetBytes(request.ScriptText))).ToLowerInvariant(),
             ScriptLength = request.ScriptText.Length,
@@ -105,27 +114,39 @@ public sealed class EvidenceRemoteExecutor : IRemoteExecutor
             ExitCode = result.ExitCode,
             Attempts = result.Attempts,
             Succeeded = result.Succeeded,
-            Message = result.Message,
-            StandardOutput = Truncate(result.StandardOutput, 4000),
-            StandardError = Truncate(result.StandardError, 4000),
-            Json = result.Json
+            Message = LogRedactor.RedactText(result.Message),
+            StandardOutput = LogRedactor.RedactAndTruncate(result.StandardOutput, OutputMaxLength),
+            StandardError = LogRedactor.RedactAndTruncate(result.StandardError, OutputMaxLength),
+            Json = LogRedactor.RedactAndTruncate(result.Json, JsonMaxLength)
         };
 
-        var sequence = Interlocked.Increment(ref _sequence);
-        var baseName = Sanitize(request.Name) + "-" + sequence.ToString("000", CultureInfo.InvariantCulture);
-        var json = JsonSerializer.Serialize(record, Options);
-        await File.WriteAllTextAsync(
-            Path.Combine(_callsDirectory, baseName + ".json"),
-            json,
-            Utf8NoBom,
-            CancellationToken.None).ConfigureAwait(false);
-        await File.AppendAllTextAsync(
-            _commandsPath,
-            JsonSerializer.Serialize(record, CompactOptions) + Environment.NewLine,
-            Utf8NoBom,
-            CancellationToken.None).ConfigureAwait(false);
+        await _writeGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            var sequence = ++_sequence;
+            var baseName = Sanitize(request.Name) + "-" + sequence.ToString("000", CultureInfo.InvariantCulture);
+            var json = JsonSerializer.Serialize(record, Options);
+            await File.WriteAllTextAsync(
+                Path.Combine(_callsDirectory, baseName + ".json"),
+                json,
+                Utf8NoBom,
+                CancellationToken.None).ConfigureAwait(false);
+            await File.AppendAllTextAsync(
+                _commandsPath,
+                JsonSerializer.Serialize(record, CompactOptions) + Environment.NewLine,
+                Utf8NoBom,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+
         return result;
     }
+
+    private const int OutputMaxLength = 4000;
+    private const int JsonMaxLength = 100_000;
 
     private static readonly JsonSerializerOptions CompactOptions = new()
     {
@@ -142,7 +163,4 @@ public sealed class EvidenceRemoteExecutor : IRemoteExecutor
 
         return builder.Length == 0 ? "call" : builder.ToString();
     }
-
-    private static string Truncate(string value, int maxLength)
-        => value.Length <= maxLength ? value : value[..maxLength];
 }

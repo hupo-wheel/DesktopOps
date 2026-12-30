@@ -407,6 +407,8 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     private bool _handlingSelection;
     private bool _statusRefreshing;
     private bool _statusRefreshStarted;
+    private bool _isCatalogAvailable = true;
+    private string _catalogError = string.Empty;
     private Task _statusRefreshTask = Task.CompletedTask;
 
     public SoftwareInstallViewModel(
@@ -454,17 +456,42 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsNotBusy { get; set; } = true;
 
+    /// <summary>软件目录是否成功加载；不可用时禁止安装/计划/下载/更新等操作。</summary>
+    public bool IsCatalogAvailable
+    {
+        get => _isCatalogAvailable;
+        private set
+        {
+            if (SetProperty(ref _isCatalogAvailable, value))
+            {
+                OnPropertyChanged(nameof(CanOperate));
+                OnPropertyChanged(nameof(UpdateAllEnabled));
+            }
+        }
+    }
+
+    /// <summary>目录不可用时的错误说明。</summary>
+    public string CatalogError
+    {
+        get => _catalogError;
+        private set => SetProperty(ref _catalogError, value);
+    }
+
+    /// <summary>是否允许执行软件操作（目录可用且当前不忙）。</summary>
+    public bool CanOperate => IsCatalogAvailable && !IsBusy;
+
     [ObservableProperty]
     public partial bool HasPlan { get; set; }
 
     public Visibility PlanVisibility => string.IsNullOrWhiteSpace(PlanText) ? Visibility.Collapsed : Visibility.Visible;
 
-    public bool UpdateAllEnabled => !IsBusy && Items.Any(item => item.HasUpdate && !item.IsItemBusy);
+    public bool UpdateAllEnabled => !IsBusy && IsCatalogAvailable && Items.Any(item => item.HasUpdate && !item.IsItemBusy);
 
     partial void OnIsBusyChanged(bool value)
     {
         IsNotBusy = !value;
         OnPropertyChanged(nameof(UpdateAllEnabled));
+        OnPropertyChanged(nameof(CanOperate));
     }
 
     partial void OnPlanTextChanged(string value) => OnPropertyChanged(nameof(PlanVisibility));
@@ -497,11 +524,36 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var result = await _catalog.GetCatalogAsync(cancellationToken);
+            SoftwareCatalogResult result;
+            try
+            {
+                result = await _catalog.GetCatalogAsync(cancellationToken);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                result = new SoftwareCatalogResult(false, "软件目录加载失败：" + exception.Message, []);
+            }
+
+            IsCatalogAvailable = result.Available;
+            CatalogError = result.Available ? string.Empty : (string.IsNullOrWhiteSpace(result.Message) ? "软件目录不可用。" : result.Message);
             Items.Clear();
             Groups.Clear();
             _autoSelected.Clear();
             _localFiles.Clear();
+            if (!result.Available)
+            {
+                _statusRefreshStarted = false;
+                _statusRefreshTask = Task.CompletedTask;
+                PlanText = string.Empty;
+                HasPlan = false;
+                ProgressText = _strings.Get("Software.ProgressInitial");
+                ProgressPercent = 0;
+                StatusText = CatalogError;
+                RefreshSelectionSummary();
+                return;
+            }
+
             foreach (var item in result.Items)
             {
                 var vm = new SoftwareItemViewModel(item, _strings, OnItemSelectionChanged);
@@ -529,9 +581,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             }
 
             BuildGroups();
-            StatusText = result.Available
-                ? _strings.Format("Software.StatusLoadedFormat", result.Message)
-                : result.Message;
+            StatusText = _strings.Format("Software.StatusLoadedFormat", result.Message);
             PlanText = string.Empty;
             HasPlan = false;
             ProgressText = _strings.Get("Software.ProgressInitial");
@@ -549,6 +599,11 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>等待已启动的软件状态检测完成（尚未启动过检测时启动一次）；不抛出检测异常。</summary>
     public async Task EnsureStatusesRefreshedAsync(CancellationToken cancellationToken = default)
     {
+        if (!IsCatalogAvailable)
+        {
+            return;
+        }
+
         if (!_statusRefreshStarted)
         {
             _ = RefreshStatusesAsync(cancellationToken);
@@ -567,6 +622,11 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>重新检测本机已安装版本与最新版本。</summary>
     public Task RefreshStatusesAsync(CancellationToken cancellationToken = default)
     {
+        if (!IsCatalogAvailable)
+        {
+            return Task.CompletedTask;
+        }
+
         if (_statusRefreshing || Items.Count == 0)
         {
             return _statusRefreshTask;
@@ -576,6 +636,17 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         _statusRefreshStarted = true;
         _statusRefreshTask = task;
         return task;
+    }
+
+    private bool BlockWhenCatalogUnavailable()
+    {
+        if (IsCatalogAvailable)
+        {
+            return false;
+        }
+
+        StatusText = string.IsNullOrWhiteSpace(CatalogError) ? "软件目录不可用。" : CatalogError;
+        return true;
     }
 
     private async Task RefreshStatusesCoreAsync(CancellationToken cancellationToken)
@@ -634,7 +705,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>逐个下载并更新所有检测到有新版本的软件。</summary>
     public async Task UpdateAllAsync()
     {
-        if (IsBusy)
+        if (IsBusy || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -704,7 +775,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>卸载指定软件（清单声明的包管理器通道，或 Windows 程序和功能/Appx 通道）。</summary>
     public async Task UninstallItemAsync(SoftwareItemViewModel item)
     {
-        if (IsBusy || item.IsItemBusy)
+        if (IsBusy || item.IsItemBusy || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -759,7 +830,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>生成 dry-run 计划。</summary>
     public async Task PlanAsync()
     {
-        if (IsBusy)
+        if (IsBusy || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -793,7 +864,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>自动下载所有已勾选软件（不安装）；下载完成后由用户点击各卡片的“安装”按钮。</summary>
     public async Task DownloadSelectedAsync()
     {
-        if (IsBusy)
+        if (IsBusy || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -909,7 +980,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>自动下载单个软件（不安装）；下载完成后卡片按钮变为“安装”。</summary>
     public async Task DownloadItemAsync(SoftwareItemViewModel item)
     {
-        if (IsBusy || item.IsItemBusy || item.IsManualEntry)
+        if (IsBusy || item.IsItemBusy || item.IsManualEntry || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -987,7 +1058,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>安装单个软件（由用户点击卡片上的“安装”按钮触发；调用前应已确认）。</summary>
     public async Task<SoftwareStepResult?> InstallItemAsync(SoftwareItemViewModel item)
     {
-        if (IsBusy || item.IsItemBusy)
+        if (IsBusy || item.IsItemBusy || BlockWhenCatalogUnavailable())
         {
             return null;
         }
@@ -1059,7 +1130,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <summary>执行安装（调用前应已展示确认对话框）。</summary>
     public async Task InstallAsync()
     {
-        if (IsBusy)
+        if (IsBusy || BlockWhenCatalogUnavailable())
         {
             return;
         }
@@ -1231,6 +1302,11 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
     /// <param name="selectedIds">部署前快照中的软件 ID；为 null 时使用当前勾选项。</param>
     public async Task<PostDeployInstallSummary> InstallPostDeploySelectionAsync(IReadOnlyList<string>? selectedIds = null)
     {
+        if (BlockWhenCatalogUnavailable())
+        {
+            return new PostDeployInstallSummary(0, 0, 0, 0, false, StatusText);
+        }
+
         if (IsBusy)
         {
             return new PostDeployInstallSummary(0, 0, 0, 0, false, "当前正在执行其他软件任务，无法开始部署后安装。");

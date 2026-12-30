@@ -1,3 +1,5 @@
+using YamlDotNet.Serialization;
+
 namespace DesktopOps.Infrastructure.Manifests.P4C;
 
 /// <summary>P4-C 清单集合。</summary>
@@ -84,11 +86,15 @@ public sealed class P4CCacheManifest
     public int SpaceMarginPercent { get; set; }
 }
 
-/// <summary>确认串要求。</summary>
+/// <summary>确认与 BCD 授权要求。</summary>
 public sealed class P4CConfirmManifest
 {
-    /// <summary>BCD 覆盖确认串。</summary>
-    public string? BcdOverwriteToken { get; set; }
+    /// <summary>BCD 覆盖授权模式（固定 signedEnvelopeV1）。</summary>
+    public string? BcdApprovalMode { get; set; }
+
+    /// <summary>旧字段识别（仅用于迁移报错，绝不接受）。</summary>
+    [YamlMember(Alias = "bcdOverwriteToken")]
+    public string? LegacyBcdOverwriteToken { get; set; }
 
     /// <summary>方案 R 主确认串格式（文档用）。</summary>
     public string? RTokenFormat { get; set; }

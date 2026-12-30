@@ -75,11 +75,28 @@ metadata:
 
 | 文件 | kind | 关键字段 | 做什么 |
 |---|---|---|---|
-| `p4c/deploy.yaml` | `p4c.deploy` | `mode.default/allowed`、`partitioning.{espMinimumSizeMb,msrSizeMb,windowsMinimumSizeGb,recoveryMinimumSizeMb,recoveryMinimumFreeMb}`、`image.{wimRelativePath,esdRelativePath,sxsRelativePath,allowEsdConvert}`、`cache.{directoryName,spaceMarginPercent}`、`confirm.{bcdOverwriteToken,rTokenFormat,rTokenExpected}`、`stage.*` | 方案 R 的阈值与默认参数；`stage` 段是 `deploy --stage deploy` 缺省取值来源。当前阈值：ESP ≥ 300 MB、MSR = 16 MB、Windows 分区 ≥ 20 GB、恢复分区 ≥ 990 MB 且可用 ≥ 250 MB、缓存留 10% 余量、`allowEsdConvert: false` |
+| `p4c/deploy.yaml` | `p4c.deploy` | `mode.default/allowed`、`partitioning.{espMinimumSizeMb,msrSizeMb,windowsMinimumSizeGb,recoveryMinimumSizeMb,recoveryMinimumFreeMb}`、`image.{wimRelativePath,esdRelativePath,sxsRelativePath,allowEsdConvert}`、`cache.{directoryName,spaceMarginPercent}`、`confirm.{bcdApprovalMode,rTokenFormat,rTokenExpected}`、`stage.*` | 方案 R 的阈值与默认参数；`stage` 段是 `deploy --stage deploy` 缺省取值来源。当前阈值：ESP ≥ 300 MB、MSR = 16 MB、Windows 分区 ≥ 20 GB、恢复分区 ≥ 990 MB 且可用 ≥ 250 MB、缓存留 10% 余量、`allowEsdConvert: false`；`confirm.bcdApprovalMode` 当前固定为 `signedEnvelopeV1`（只接受 CNG 签名的 `BCDSIG-v1` 授权信封） |
 | `p4c/drivers.yaml` | `p4c.drivers` | `directories[]{id,enabled,path,note}`、`packages[]{id,enabled,path,note}` | 用户自备离线驱动目录与补丁包；默认全部禁用；工具不内置、不下载任何厂商驱动 |
 | `p4c/features.yaml` | `p4c.features` | `features[]{name,source,blockOnMissing,allowOnline}` | 仅 NetFx3；扫到 `sources\sxs` 才离线启用，缺源跳过并进人工待办；`allowOnline: false` 禁止联网下载 |
 | `pe/firpe.yaml` | `pe.source` | `adaptedVersions`（当前 2.1.1）、`source.volumeLabelPattern`（`(?i)^FIRPE`）、`source.requiredFiles[]`、`source.wim.{path,minBytes,index}`、`source.extract[]`、`injection.hookStage`（`onBootFinished`） | 用“结构指纹”（卷标 + 必备文件 + WIM 体积下限）识别 FirPE；适配新版 FirPE 时优先改这里而不是改代码 |
 | `pe/assets/onBootFinished.cmd` | 脚本 | — | 注入 PE 的钩子；在 `onBootFinished` 阶段调用 `DesktopOps.Cli.exe pe-guided --auto` |
+
+#### `confirm` 段人话版（BCD 覆盖授权）
+
+**这是什么 / 为什么要这样**：以前这里写的是固定口令 `bcdOverwriteToken: BCD-OVERWRITE-OK`，容易被脚本自动确认；现在改成模式开关 `bcdApprovalMode: signedEnvelopeV1`，真正能不能覆盖 BCD 由 CNG 签名的 `BCDSIG-v1` 信封说了算（为什么/威胁边界见 [security.md](security.md) 2.2）。
+
+**正常写法**：
+
+```yaml
+confirm:
+  bcdApprovalMode: signedEnvelopeV1
+  rTokenFormat: DEPLOY-R-<disk>-<partition>-<labelOrSnLast4>-<capacityGB>
+  rTokenExpected: DEPLOY-R-0-3-WINDOWS-63
+```
+
+**出错了会怎样**：`P4CManifestLoader` 是严格校验（fail-closed）——仍保留旧字段 `confirm.bcdOverwriteToken` 会直接报错“已废弃（旧静态口令不再接受）：请改用 confirm.bcdApprovalMode: signedEnvelopeV1”；`bcdApprovalMode` 不是 `signedEnvelopeV1` 也会加载失败；`stage` 段缺失、`rTokenExpected` 与四要素推导不一致同样拒绝加载。
+
+**怎么自己检查**：`DesktopOps.Cli deploy --plan ...`（或任何加载 `manifests/p4c` 的命令）能正常读到 `signedEnvelopeV1` 即可；单元测试 `P4CManifestLoaderTests`、`DeployStageExecutorTests` 覆盖这两类迁移/校验错误。
 
 ## 4. `manifests/optimize/` —— 系统优化目录
 
@@ -120,10 +137,17 @@ metadata:
 - `routePolicy`：探测超时 `probeTimeoutMilliseconds: 2500`、探测字节 `probeBytes: 65536`、延迟/吞吐权重、缓存 `cacheMinutes: 30`、GitHub 镜像前缀列表（`direct`、`ghproxy`、`ghfast`、`ghproxy-net`）。
 - `phases[]`：P0 运行库 / P1 eNSP 前置依赖 / P2 开源软件与音视频替代 / P3 商业与厂商客户端 / P3.5 可选项 / P4 eNSP 本体 / P5 开发大类 / P6 依赖收尾。
 - `items[]` 常见字段：`id`、`name`、`publisher`、`version`、`category`、`group`、`description`、`phase`、`order`、`defaultSelected`、`requiresAdmin`（这里指 **Windows 管理员权限，不是终末地那位**）、`autoSelectWith`、`note`、`detect{displayNamePatterns, publisherPatterns, appxName, filePaths}`、`download{type, url, repo, assetRegex, packageId, fileName, sha256?}`、`install{kind, args, successExitCodes, timeoutMinutes}`、可选 `uninstall{kind, packageName}`，以及互斥/手动下载等标记。
+- `install.timeoutMinutes`：**严格 1–240**（整数，不填走默认；不留 1440 这类宽松口子）。清单加载时会**先遍历全部条目聚合所有非法项**，一次性报出而不是装到一半才失败，例如：
+
+  ```text
+  items.install.timeoutMinutes 必须在 1-240：foo: 0；bar: 241。请修改清单后重试。
+  ```
+
+  **出错了会怎样**：清单加载直接抛 `SoftwareCatalogException`（fail-closed）；界面「软件安装」/「首登软件」会把目录标为不可用（显示该错误），并禁用/拦截刷新、安装、更新、下载、生成计划、卸载等操作（不会只装了一半才报错）；`PeDeployService` 也已有不可用拦截。**怎么检查**：改完清单跑软件目录单测或直接打开软件安装页看是否仍提示目录不可用。
 - `detect` 可选：用于把清单条目匹配到本机已安装条目：注册表 Uninstall 项（`displayNamePatterns` / `publisherPatterns` 正则）或 Appx/MSIX 包（`appxName` 及 displayName 正则）；缺省按条目名称启发式匹配。已安装来源同时包含 HKLM/HKLM WOW6432Node/HKCU 与 Appx，非 winget 安装的运行库、系统组件条目（`SystemComponent=1`）也能识别。软件页据此显示“已安装 + 本机版本”，并与最新版本比较显示“可更新至 x.y.z”；最新版本按 GitHub Release、winget show 或直链解析，探测对 GitHub 直连与镜像并发竞速并做 20 分钟内存缓存。
 - `detect.filePaths[]`：CLI 工具（如 Scoop）无注册表卸载项时的检测方式：支持 `%USERPROFILE%` 等环境变量，任一文件/目录存在即判已安装（版本未知，不提供“一键更新”）；路径不得含 `..`。
 - `routePolicy.mirrors[].hosts[]`（可选）：仅对匹配主机的源站地址拼接镜像前缀（如 `github.com`、`objects.githubusercontent.com`）；未声明时保持“前缀 + 任意地址”的原行为。
-- `routePolicy.sourceMirrorGroups[]`（软件源镜像组，rate-mirrors 思路）：`id`、`kind`（`gitRepo` 为 Scoop git 源、`pypiIndex` 为 pip 索引）、`candidates[]{id, url, probeUrl?, zipUrl?, official}`；每组恰有一个 `official: true` 兜底候选、至少一个非官方镜像，URL 须 HTTPS。探测地址优先级 `probeUrl > zipUrl > url`（pip 组用 `/simple/uv/` 实测索引可用性，Scoop 组用 zip 产物探测），安装与配源时复用下载选路器（首包延迟 0.6 / 吞吐 0.4 加权，缓存 `cacheMinutes`）实测选优；**CN 优先**：只要存在健康的非官方镜像就选非官方并排在 official 之前，仅全部镜像探测失败才回退官方源并标注回退。`pip-index` 组内置清华/阿里/中科大/腾讯/华为/NJU/BFSU 等 PyPI 镜像 + 官方 PyPI 兜底。`install.kind: scoop` 需引用两个组（依次为 [Scoop 本体源, main bucket 源]）且 `download.type: direct`（官方 install.ps1）：先下载 install.ps1，再用内置引导脚本 dot-source 官方脚本并覆盖 `$SCOOP_PACKAGE_GIT_REPO` / `$SCOOP_PACKAGE_REPO` / `$SCOOP_MAIN_BUCKET_GIT_REPO` / `$SCOOP_MAIN_BUCKET_REPO` 后执行 `Install-Scoop`（已安装时幂等跳过）；`postInstall.sourceMirrors[]{group, configKey?, bucket?, pipConfigKey?}` 在装后按选优结果幂等写入：`configKey`/`bucket` 走 `scoop config` 与 `scoop bucket rm/add`，`pipConfigKey`（`section.option` 形式，如 `global.index-url`）走 `python -m pip config get/set <key> <url>`：兼容裸 URL、`key=value`、带引号值等 `pip config get` 输出；只有确认缺键（`No such key` 等）或现值不同才写入，读取出现其它异常时保留现值并告警；失败只告警不影响安装结果。探测会拒绝空响应以及非索引地址返回的 HTML 疑似错误页。bucket 缺失时直接 `bucket add`；已有 git bucket 先记录旧 remote，`rm` 失败即中止，`add` 失败会自动尝试恢复旧源并在结果中报告是否恢复成功，恢复失败时给出人工恢复命令；`Commands` 仅记录成功写入的命令。回滚：`scoop config SCOOP_REPO https://github.com/ScoopInstaller/Scoop`，`scoop bucket rm main` 后 `scoop bucket add main https://github.com/ScoopInstaller/Main.git`；pip 回滚：`python -m pip config unset global.index-url`。注：gitee scoop-installer 为社区镜像（本体是带代理修补的下游库、约 10 天同步，bucket 约 4 小时同步），bucket 内二进制安装包不走镜像（仍取 GitHub/官方 CDN）。
+- `routePolicy.sourceMirrorGroups[]`（软件源镜像组，rate-mirrors 思路）：`id`、`kind`（`gitRepo` 为 Scoop git 源、`pypiIndex` 为 pip 索引）、`candidates[]{id, url, probeUrl?, zipUrl?, official}`；每组恰有一个 `official: true` 兜底候选、至少一个非官方镜像，URL 须 HTTPS。探测地址优先级 `probeUrl > zipUrl > url`（pip 组用 `/simple/uv/` 实测索引可用性，Scoop 组用 zip 产物探测），安装与配源时复用下载选路器（首包延迟 0.6 / 吞吐 0.4 加权，缓存 `cacheMinutes`）实测选优；**CN 优先**：只要存在健康的非官方镜像就选非官方并排在 official 之前，仅全部镜像探测失败才回退官方源并标注回退。`pip-index` 组内置清华/阿里/中科大/腾讯/华为/NJU/BFSU 等 PyPI 镜像 + 官方 PyPI 兜底。`install.kind: scoop` 需引用两个组（依次为 [Scoop 本体源, main bucket 源]）且 `download.type: direct`（官方 install.ps1）：先下载 install.ps1，再用内置引导脚本 dot-source 官方脚本并覆盖 `$SCOOP_PACKAGE_GIT_REPO` / `$SCOOP_PACKAGE_REPO` / `$SCOOP_MAIN_BUCKET_GIT_REPO` / `$SCOOP_MAIN_BUCKET_REPO` 后执行 `Install-Scoop`（已安装时幂等跳过）；`postInstall.sourceMirrors[]{group, configKey?, bucket?, pipConfigKey?}` 在装后按选优结果幂等写入：`configKey`/`bucket` 走 `scoop config` 与 `scoop bucket rm/add`，`pipConfigKey`（`section.option` 形式，如 `global.index-url`）走 `python -m pip config get/set <key> <url>`：兼容裸 URL、`key=value`、带引号值等 `pip config get` 输出；只有确认缺键（`No such key` 等）或现值不同才写入，读取出现其它异常时保留现值并告警；失败只告警不影响安装结果。探测会拒绝空响应以及非索引地址返回的 HTML 疑似错误页。装后配源结果会明确标注三种选路状态：`实测胜出`（实际探测成功并选优）、`未实测降级排序`（测速器不可用/跳过实测，只能按默认/历史排序降级）、`实测失败回退官方源`（全部镜像不健康或未配置可用镜像，回退官方兜底）；三种状态含义与排查见 [failure-recovery.md](failure-recovery.md) 第 9 节。bucket 缺失时直接 `bucket add`；已有 git bucket 先记录旧 remote，`rm` 失败即中止，`add` 失败会自动尝试恢复旧源并在结果中报告是否恢复成功，恢复失败时给出人工恢复命令；`Commands` 仅记录成功写入的命令。回滚：`scoop config SCOOP_REPO https://github.com/ScoopInstaller/Scoop`，`scoop bucket rm main` 后 `scoop bucket add main https://github.com/ScoopInstaller/Main.git`；pip 回滚：`python -m pip config unset global.index-url`。注：gitee scoop-installer 为社区镜像（本体是带代理修补的下游库、约 10 天同步，bucket 约 4 小时同步），bucket 内二进制安装包不走镜像（仍取 GitHub/官方 CDN）。
 - 下载完整性（fail-closed）：`download.sha256` 为可选的 64 位十六进制 SHA-256；`githubRelease` 优先组合清单 `sha256` 与 GitHub API 资产 `digest`（两者都有时必须一致，都没有则拒绝下载），API 不可用回退 HTML 时必须配置清单 `sha256`；`direct` 配置 `sha256` 后缓存复用、候选下载与多线路切换均强制比对；`install.kind: scoop` 必须配置 `sha256`，并把官方 `install.ps1` 钉在固定 commit URL 上。
 - 清单安全校验补充（fail-closed）：`sourceMirrorGroups[].kind` 仅允许 `gitRepo` / `pypiIndex`；`scoop` 必须引用 `gitRepo` 组，`pip` / `uvTool` 与 `pipConfigKey` 必须引用 `pypiIndex` 组，`configKey` / `bucket` 必须引用 `gitRepo` 组；`download.command` / `fallbackCommand` 仅允许 `python`、`uv`、`pwsh`、`powershell.exe`（禁止路径、空白、引号）；所有 HTTPS 地址（含镜像候选与下载模板）禁止携带 `userinfo`（用户名密码）；任一不满足整份清单拒绝加载。
 - `install.kind: pip`：pip 包管理安装执行器（`download.type: command` + `command: python` + `args: [-m, pip, install, ...]`，`install.sourceMirrorGroups` 至少一个组）：先按镜像组测速选优并把胜者写入 `python -m pip config set global.index-url <url>`（幂等），再执行 pip 安装命令使其走最优 CN 源；无选路器时跳过配源并注明；检测到环境变量 `PIP_INDEX_URL` 非空时在消息中提示其优先于 pip 配置（`postInstall.sourceMirrors` 写 `pipConfigKey` 的路径同样检查并提示）。`python` 条目通过 `postInstall.sourceMirrors` 的 `pipConfigKey` 同样配置 pip 源；`uv` 条目为 `kind: pip` + `sourceMirrorGroups: [pip-index]`，安装/升级走 pip，自动卸载由下方 `uninstall` 规则接管。

@@ -5,6 +5,7 @@ using DesktopOps.Core.Drivers;
 using DesktopOps.Core.Unattend;
 using DesktopOps.Infrastructure.Images;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Security;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
@@ -53,8 +54,17 @@ public sealed record DeployStageRequest
     /// <summary>用户提供的四要素主确认串。</summary>
     public string? ConfirmToken { get; init; }
 
-    /// <summary>用户提供的 BCD 覆盖确认串。</summary>
+    /// <summary>BCD 覆盖签名授权信封（BCDSIG-v1）。</summary>
     public string? BcdToken { get; init; }
+
+    /// <summary>BCD 授权绑定上下文（planSha256/jobId/目标四要素，由计划重新计算）。</summary>
+    public BcdApprovalContext? BcdApprovalContext { get; init; }
+
+    /// <summary>BCD 授权信任公钥路径（暂存目录 security\bcd-trust-v1.pub；PE 内从固定路径读取）。</summary>
+    public string? BcdTrustPublicKeyPath { get; init; }
+
+    /// <summary>BCD 授权消费账本路径覆盖（测试用；缺省按固件写入 ESP 或目标系统卷固定路径）。</summary>
+    public string? BcdConsumptionLedgerPathOverride { get; init; }
 
     /// <summary>diskpart 模板根目录（templates\diskpart）。</summary>
     public required string TemplatesRoot { get; init; }
@@ -199,7 +209,9 @@ public sealed class DeployStageExecutor
             request.Discriminator,
             request.WindowsCapacityGb * 1024L * 1024 * 1024);
         var tokenMatches = DeployConfirmTokens.MatchesRToken(request.ConfirmToken, expectedToken);
-        var bcdMatches = DeployConfirmTokens.MatchesBcdOverwrite(request.BcdToken);
+        var bcdVerification = EvaluateBcdApproval(request, now);
+        var bcdMatches = bcdVerification.Valid;
+        var bcdError = bcdMatches ? null : string.Join("；", bcdVerification.Errors);
         var tokensOk = tokenMatches && bcdMatches;
 
         var mediaResolved = ResolveMedia(request, out var mediaRoot, out var mediaFormat, out var mediaNote);
@@ -229,8 +241,9 @@ public sealed class DeployStageExecutor
                 return Finish();
             }
 
-            BeginStep("G03.preflight-tokens", "确认串校验（四要素 + BCD 独立串）");
-            var tokenStep = BuildTokenStep("G03.preflight-tokens", "预检：", expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: false);
+            BeginStep("G03.preflight-tokens", "确认串校验（四要素 + BCD 签名授权）");
+            var tokenStep = BuildTokenStep(
+                "G03.preflight-tokens", "预检：", expectedToken, request, tokensOk, tokenMatches, bcdMatches, bcdError, bcdVerification, dryRun: false);
             Record(tokenStep, StageExitCodes.Guard);
             if (tokenStep.IsBlocking)
             {
@@ -428,8 +441,10 @@ public sealed class DeployStageExecutor
 
         // D06 确认串
         var tokenStepInChain = options.DryRun
-            ? BuildTokenStep("D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: true)
-            : BuildTokenStep("D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, dryRun: false, cachedFrom: "G03");
+            ? BuildTokenStep(
+                "D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, bcdError, bcdVerification, dryRun: true)
+            : BuildTokenStep(
+                "D06.confirm-tokens", string.Empty, expectedToken, request, tokensOk, tokenMatches, bcdMatches, bcdError, bcdVerification, dryRun: false, cachedFrom: "G03");
         Record(tokenStepInChain, StageExitCodes.Guard);
 
         // D07 布局复测（读-only）
@@ -625,6 +640,44 @@ public sealed class DeployStageExecutor
             .ConfigureAwait(false);
         Record(packagesStep, StageExitCodes.Failure);
         if (!options.DryRun && packagesStep.IsBlocking)
+        {
+            return Finish();
+        }
+
+        // D09d 记录 BCD 授权一次性消费（必须早于 D09e 删除旧 BCD / D10 bcdboot 改写引导；写入失败 fail-closed）。
+        var ledgerPath = ResolveConsumptionLedgerPath(request, legacy, windowsDrive, espDrive);
+        StageStepResult consumeStep;
+        if (options.DryRun)
+        {
+            consumeStep = new StageStepResult(
+                "D09d.bcd-approval-consume", "记录 BCD 授权一次性消费",
+                ledgerPath, StageStepOutcome.Planned, null,
+                "真实执行在删除旧 ESP BCD / bcdboot 改写引导前写入一次性消费账本（同一作业重试幂等，跨作业重放拒绝）。", null);
+        }
+        else
+        {
+            BeginStep("D09d.bcd-approval-consume", "记录 BCD 授权一次性消费");
+            var payload = bcdVerification.Payload;
+            var consume = payload is null
+                ? new BcdApprovalConsumeResult(
+                    false, false, ledgerPath, "缺少已验证的 BCD 授权信封负载：拒绝在未验证授权的情况下修改引导。")
+                : BcdApprovalConsumptionStore.Consume(
+                    ledgerPath, payload.Nonce, payload.PlanSha256, payload.JobId, now);
+            consumeStep = consume.Succeeded
+                ? new StageStepResult(
+                    "D09d.bcd-approval-consume", "记录 BCD 授权一次性消费",
+                    ledgerPath, StageStepOutcome.Executed, 0,
+                    consume.AlreadyConsumedBySameJob
+                        ? "同一作业重试：沿用已消费的 BCD 授权记录（幂等）。"
+                        : "已写入一次性消费账本（jobId=" + payload!.JobId + "）：跨作业重放将被拒绝。", null)
+                : new StageStepResult(
+                    "D09d.bcd-approval-consume", "记录 BCD 授权一次性消费",
+                    ledgerPath, StageStepOutcome.Blocked, null,
+                    consume.Error ?? "BCD 授权消费账本写入失败（fail-closed）。", null);
+        }
+
+        Record(consumeStep, StageExitCodes.Guard);
+        if (!options.DryRun && consumeStep.IsBlocking)
         {
             return Finish();
         }
@@ -1115,6 +1168,48 @@ public sealed class DeployStageExecutor
                     ? prefix + "已确认提权（高完整性令牌）。"
                     : prefix + "非提权：硬阻断（退出码 2）；禁止 XML 回退冒充 DISM 主路径。");
 
+    private static BcdApprovalVerification EvaluateBcdApproval(DeployStageRequest request, DateTimeOffset nowUtc)
+    {
+        if (string.IsNullOrWhiteSpace(request.BcdToken))
+        {
+            return new BcdApprovalVerification(
+                false, null, ["缺少 BCD 覆盖签名授权信封（BCDSIG-v1，需绑定计划哈希与目标）。"]);
+        }
+
+        if (request.BcdApprovalContext is null)
+        {
+            return new BcdApprovalVerification(
+                false, null, ["缺少 BCD 授权绑定上下文（planSha256/jobId/目标），无法校验签名信封。"]);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.BcdTrustPublicKeyPath))
+        {
+            return new BcdApprovalVerification(
+                false, null, ["缺少 BCD 授权信任公钥路径（暂存 security\\bcd-trust-v1.pub），无法校验签名信封。"]);
+        }
+
+        var anchor = BcdTrustAnchorStore.Load(request.BcdTrustPublicKeyPath, out var trustError);
+        return anchor is null
+            ? new BcdApprovalVerification(false, null, [trustError ?? "BCDSIG-v1 信任公钥无效。"])
+            : anchor.Verify(request.BcdToken, request.BcdApprovalContext, nowUtc);
+    }
+
+    private static string ResolveConsumptionLedgerPath(
+        DeployStageRequest request,
+        bool legacy,
+        string windowsDrive,
+        string espDrive)
+    {
+        if (!string.IsNullOrWhiteSpace(request.BcdConsumptionLedgerPathOverride))
+        {
+            return Path.GetFullPath(request.BcdConsumptionLedgerPathOverride);
+        }
+
+        return legacy
+            ? windowsDrive + "\\DesktopOps\\bcd-approval-consumed.json"
+            : espDrive + "\\EFI\\DesktopOps\\bcd-approval-consumed.json";
+    }
+
     private static StageStepResult BuildTokenStep(
         string stepId,
         string prefix,
@@ -1123,13 +1218,25 @@ public sealed class DeployStageExecutor
         bool tokensOk,
         bool tokenMatches,
         bool bcdMatches,
+        string? bcdError,
+        BcdApprovalVerification bcdVerification,
         bool dryRun,
         string? cachedFrom = null)
     {
-        const string Title = "确认串校验（四要素 + BCD 独立串）";
-        const string CommandLine = "四要素主确认串 + BCD-OVERWRITE-OK";
+        const string Title = "确认串校验（四要素 + BCD 签名授权）";
+        const string CommandLine = "四要素主确认串 + BCDSIG-v1 签名授权信封";
+        var bcdFailure = string.IsNullOrWhiteSpace(bcdError) ? "BCD 签名授权信封缺失或无效" : bcdError;
         if (!dryRun)
         {
+            string successMessage = prefix + (cachedFrom is not null ? "预检 " + cachedFrom + "：" : string.Empty)
+                + "主确认串与 BCD 签名授权信封均校验通过。";
+            if (bcdVerification.Payload is { } payload)
+            {
+                successMessage = prefix + (cachedFrom is not null ? "预检 " + cachedFrom + "：" : string.Empty)
+                    + "主确认串与 BCD 签名授权信封均校验通过（keyId=" + payload.KeyId
+                    + "，有效期至 " + payload.ExpiresAtUtc.ToString("o", CultureInfo.InvariantCulture) + "）。";
+            }
+
             return new StageStepResult(
                 stepId,
                 Title,
@@ -1137,11 +1244,10 @@ public sealed class DeployStageExecutor
                 tokensOk ? StageStepOutcome.Executed : StageStepOutcome.Blocked,
                 tokensOk ? 0 : null,
                 tokensOk
-                    ? prefix + (cachedFrom is not null ? "预检 " + cachedFrom + "：" : string.Empty)
-                        + "主确认串与 BCD 覆盖确认串均校验通过。"
+                    ? successMessage
                     : prefix + "确认串校验失败："
                         + (tokenMatches ? string.Empty : "四要素主确认串缺失或不匹配（期望 " + expectedToken + "）；")
-                        + (bcdMatches ? string.Empty : "BCD 覆盖确认串缺失或不匹配（期望 BCD-OVERWRITE-OK）；")
+                        + (bcdMatches ? string.Empty : bcdFailure + "；")
                         + "不执行任何变更。");
         }
 
@@ -1149,7 +1255,7 @@ public sealed class DeployStageExecutor
         {
             return new StageStepResult(
                 stepId, Title, CommandLine, StageStepOutcome.NotEvaluated, null,
-                "执行前必须以 " + expectedToken + " 与 BCD-OVERWRITE-OK 双要素启动；dry-run 不提前承诺。");
+                "执行前必须以 " + expectedToken + " 与 BCDSIG-v1 签名授权信封（绑定计划哈希）双要素启动；dry-run 不提前承诺。");
         }
 
         return new StageStepResult(
@@ -1160,9 +1266,9 @@ public sealed class DeployStageExecutor
             tokensOk ? null : 0,
             tokensOk
                 ? "dry-run 校验通过（执行时须再次提供）。"
-                : "确认串不匹配："
+                : "确认串/授权信封不匹配："
                     + (tokenMatches ? string.Empty : "主确认串期望 " + expectedToken + "；")
-                    + (bcdMatches ? string.Empty : "BCD 串期望 BCD-OVERWRITE-OK；"));
+                    + (bcdMatches ? string.Empty : bcdFailure + "；"));
     }
 
     private static bool ResolveMedia(

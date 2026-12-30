@@ -23,7 +23,7 @@ DesktopOps 就像一个分工明确的小队：
 
 | 目录 | 管什么 |
 |---|---|
-| `Deployment/` | 部署规则目录（C/R/P 三组）、确认串构造与校验、部署相关模型 |
+| `Deployment/` | 部署规则目录（C/R/P 三组）、确认串构造与校验、`BCDSIG-v1` BCD 授权信封的编码/解析/验签（`BcdApprovalEnvelope`）、部署相关模型 |
 | `Unattend/` | `unattend.xml` 的模型、生成、差异对比、校验 |
 | `Images/` | 镜像来源模型、来源校验、P2P 链接解析（ED2K/磁力）、缓存布局约定 |
 | `SelfCheck/` | 启动自检服务与 9 项判定阈值 |
@@ -39,7 +39,7 @@ DesktopOps 就像一个分工明确的小队：
 |---|---|
 | `Processes/` | `IProcessRunner` 实现（统一命令出口） |
 | `Dism/` | DISM 封装（索引读取、挂载、Apply-Image 等） |
-| `Deployment/` | 部署链执行（宿主机段、WinRE 段、PE 段）、首登脚本构建 |
+| `Deployment/` | 部署链执行（宿主机段、WinRE 段、PE 段）、首登脚本构建、计划哈希/校验与授权绑定（`BcdApprovalPlanBinding`）、一次性消费账本（`BcdApprovalConsumptionStore`） |
 | `Pe/` | `pe build`、`pe boot`、`pe-guided` 的执行实现与计划/报告落盘 |
 | `Images/` | 镜像获取（本地/SMB/HTTP 断点续传与去重）、多源选路编排（探测/评分/历史指标/自动切换，见 `Images/Routing/`）、P2P 下载器（Aria2 Next ED2K/BT + 内置回退） |
 | `Configuration/` | P4-B 在线后配置：脚本生成（Apply/Base/Rollback）、计划工厂、报告构建 |
@@ -52,7 +52,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
 | `Settings/` | `settings.json` 读写（损坏/缺失回退默认） |
 | `Logging/` | 结构化 JSONL 日志 |
-| `Desktop/`、`Fonts/`、`Security/`、`Manifests/`、`Imaging/`、`Execution/`、`Registry/` | 桌面/壁纸采样、字体引导、DPAPI 等安全封装、清单加载、映像工具、执行器、注册表操作 |
+| `Desktop/`、`Fonts/`、`Security/`、`Manifests/`、`Imaging/`、`Execution/`、`Registry/` | 桌面/壁纸采样、字体引导、DPAPI 等安全封装（含 `CngBcdApprovalService` / `BcdTrustAnchorStore` / `FilePermissionLocker`）、清单加载、映像工具、执行器、注册表操作 |
 
 ### `src/DesktopOps.Cli/Commands`
 
@@ -99,8 +99,9 @@ DesktopOps 就像一个分工明确的小队：
 | `jobs\` | 部署作业 | `job.json`、`deploy-plan.json` |
 | `unattend\<时间戳>\` | 向导导出 | `unattend.xml`、差异、生成报告、外置首登脚本 |
 | `credentials\<名字>.bin` | `vm-credential.ps1` | DPAPI 加密的远程凭据（CurrentUser） |
+| `security\bcd-trust-v1.pub` | CNG BCD 授权签发 | 本机信任公钥（72 字节 CNG ECC P-256 公钥 blob，ACL 仅 Administrators + SYSTEM；私钥在 CNG 机器密钥 `DesktopOps-BcdApproval-v1` 中不可导出） |
 
-目标机一侧（被远程配置/部署的机器）：`C:\ProgramData\DesktopOps\state\p4b\backup`（回滚原点）、`C:\ProgramData\DesktopOps\state\p4b\offline-mount`、`oem-inventory.json`、`C:\ProgramData\DesktopOps\debloat\`（去臃肿脚本与结果）、PE 暂存 `C:\DesktopOpsPE`、PE 内结果 `X:\DesktopOps`。
+目标机一侧（被远程配置/部署的机器）：`C:\ProgramData\DesktopOps\state\p4b\backup`（回滚原点）、`C:\ProgramData\DesktopOps\state\p4b\offline-mount`、`oem-inventory.json`、`C:\ProgramData\DesktopOps\debloat\`（去臃肿脚本与结果）、PE 暂存 `C:\DesktopOpsPE`（含 `security\bcd-trust-v1.pub` 公钥副本与 `deploy-plan.json`）、PE 内结果 `X:\DesktopOps`；BCD 授权消费账本 UEFI 在 ESP `\EFI\DesktopOps\bcd-approval-consumed.json`、Legacy 在目标系统卷 `\DesktopOps\bcd-approval-consumed.json`。
 
 ## 4. 一条部署请求怎么走
 
@@ -117,6 +118,54 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
    ↓
 证据与报告（deploy-result.json / report.json / report.html / JSONL 日志）
 ```
+
+## 4.1 人话版：三条关键安全/可靠性流程
+
+这一节用大白话说三件“看不见但很重要”的事：**日志别漏密码、关窗别卡死、BCD 授权别被脚本糊弄**。每条都先说防什么/怎么走，再给模块和步骤号。
+
+### 4.1.1 日志先脱敏、再落盘
+
+**防什么**：命令输出、异常、URL、脚本日志里可能带密码/token，不能因为“忘了在某处调用脱敏”就写进日志文件或测试证据。
+
+**正常怎么走**：
+1. 所有日志从 `StructuredLogger` 出去之前，统一经过 `DesktopOps.Core.Logging.LogRedactor.Redact`；字符串内容走 `RedactText`（XML 密码节点、JSON 凭据字段、`password=`/`token:` 键值、`--password xxx` 裸参数、`https://user:pass@host` 的 userinfo 都会替换成 `<redacted:sha256:...>`），属性里的嵌套字典、`JsonElement` 递归处理；要截断时用 `RedactAndTruncate`，保证“先完整脱敏、再截断”，不会把凭据切一半漏掉。
+2. 所有接收器（`JsonLineFileLogSink`、界面日志流、测试/内存接收器）拿到的已经是脱敏副本；`JsonLineFileLogSink` 自身也再兜底一次。
+3. 证据落盘：`EvidenceRemoteExecutor` 与测试用 `RecordingRemoteExecutor` 对 `Message`/`StandardOutput`/`StandardError`/`Json` 统一走“先脱敏后截断”，并用 `SemaphoreSlim` 串行写 `calls\*.json` / `commands.jsonl`（避免并发交错）；`ScriptSha256` 保持原样。PE 钩子日志由 `PeGuidedOrchestrator.AppendHookLog` 写前整行脱敏并去换行。
+4. 首登 PowerShell 脚本站内也有同样的脱敏函数：`Protect-Log`（Debloat）、`Opt-Log`（Optimize）、`Oem-Log`（OEM）、`Imm-Log`（Immunity），都以 UTF-8 无 BOM 追加。
+
+**出错了会怎样**：脚本日志写失败不再静默 `catch {}`：向 stderr 写纯 ASCII 警告 `log-write-failed: ...`（首登协调器会收进步骤日志）；结果文件写失败把 `result-write-failed: ...` 写进结果 `errors`；优化 `summary.json` 写失败记 `summary-write-failed` 警告。
+
+**怎么自己检查**：
+- 看日志/证据里是否还有明文密码或 `token=...`；正常应看到 `<redacted:sha256:...>`；
+- 跑源码治理测试 `LogWriteSourceGovernanceTests`（扫描 `src/**/*.cs` 的直接日志文件写入，只允许白名单：`JsonLineFileLogSink`、已脱敏的 `EvidenceRemoteExecutor`、已脱敏的 hook log 等），以及 App 组合根日志器测试（生产必须是 `StructuredLogger`）。
+
+### 4.1.2 关窗有界清理（最多等 5 秒）
+
+**防什么**：关窗口时异步清理卡住、抛异常或与后台初始化/即发即忘日志写入抢资源，导致窗口关不掉或释放后抛错。
+
+**正常怎么走**：
+1. `WindowShutdownCoordinator`（纯 C#，App/Services）就是个三态小闸门：`Idle → ShuttingDown → Completed`。第一次关窗先 `args.Cancel = true` 接管，只跑一次清理；清理最多等 **5 秒**（`WaitAsync(_timeout)`），超时就取消清理令牌并继续收尾；清理抛异常也会被记录后继续。
+2. 清理结束后 `finally` 里解除事件订阅再调用 `window.Close()`，第二次关窗直接放行；重入关闭在完成前一律 Cancel，不会重复跑清理。
+3. `App.xaml.cs`（MainWindow）和 `PostLogonWaitWindow.cs` 都改走 `AppWindow.Closing` + 协调器；`PostLogonWaitWindow` 的计时器在清理开始前先停。
+4. `AppServices.ShutdownAsync` / `Dispose` 都做了幂等守卫（只执行一次）；持有一个 `ShutdownRequested` 取消令牌，关窗时先取消启动初始化，再等它有界结束后释放服务，避免初始化和 Dispose 打架；`CacheCleanupService.Clear` 放到 `Task.Run` 不堵 UI 线程；`JsonLineFileLogSink.Dispose` 与 `BundledPythonRuntime.Dispose` 补了“已释放后写入静默丢弃”的保护，防止即发即忘的日志调用在释放后炸掉。
+
+**出错了会怎样**：清理超时或异常 → 窗口仍然会关闭（不会无限卡住），超时的清理任务异常被观察到不会变成未处理异常；系统外部强制关机/重启不保证触发窗口 `Closing`，这是 Windows 的边界。
+
+**怎么自己检查**：`tests/DesktopOps.App.Tests/WindowShutdownCoordinatorTests.cs` 覆盖“首次取消、只清理一次、超时仍关闭、异常仍关闭、重入不重复关闭”；VM 里手测点关闭按钮应在 ≤5 秒内退出，日志无未处理异常。
+
+### 4.1.3 PE 里 BCD 签名信封从签发到消费的路线图
+
+**防什么**：阻塞脚本/自动化用公开固定口令自动确认“覆盖 BCD”，并阻止同一授权被换计划/换作业重放；详见 [security.md](security.md) 2.2。
+
+**正常怎么走**（按阶段号）：
+1. **主机端签发**：`deploy bcd-authorize --plan <计划>`（或 `pe-guided prepare --mode auto` 交互 / App 最终确认 `RegisterBootAsync`）→ `CngBcdApprovalService` 用 CNG 机器密钥 `DesktopOps-BcdApproval-v1`（`ForceHighProtection` 弹窗、私钥不可导出）签名 → 生成 `BCDSIG-v1...` 信封，绑定 `planSha256` / `jobId` / 磁盘 / 分区 / `bootMode` / nonce / ≤10 分钟有效期；公钥写到 `%ProgramData%\DesktopOps\security\bcd-trust-v1.pub`，再复制到暂存 `<staging>\security\bcd-trust-v1.pub` 并收紧 ACL 为 Administrators + SYSTEM。
+2. **进入 PE 前/早期（D08 之前）验签**：`PeGuidedOrchestrator.RunAsync` 加载计划后、进入任何盘符/阶段前，从计划目录固定相对路径读信任公钥（拒绝重解析点、尺寸不对、非 P-256），用 `BcdApprovalEnvelope.Verify` 完整验签（keyId → 签名 → 时间 → 计划上下文）；`auto` 读计划固化信封，`manual` 由人粘贴信封（最多 3 次）。同时 `DeployStageExecutor` 的 **G03.preflight-tokens** 独立再做一次纵深验签，结论缓存给 D06 和后续步骤。必须在 D08 之前做完，是因为若目标系统盘就是当前 C:，暂存目录会在 D08 被格式化，不能等到 D10 才读暂存里的公钥。
+3. **应用映像之后（D09c 之后、D09e/D10 之前）写一次性账本**：**D09d.bcd-approval-consume** 调 `BcdApprovalConsumptionStore.Consume` 原子写入 `S:\EFI\DesktopOps\bcd-approval-consumed.json`（UEFI，ESP 从 D03 分配、D09e 只删 `EFI\Microsoft\Boot\BCD` 及日志，不删此目录）或 `W:\DesktopOps\bcd-approval-consumed.json`（Legacy 目标系统卷，D09 应用后可用）。同一 job+plan 中断重试幂等；跨 job/plan 重放拒绝；账本写失败立即阻断，**D09e.clear-esp-bcd 与 D10.bcdboot 都不会执行**。
+4. **真正改引导**：D09e 清旧 ESP BCD → D10 `bcdboot` 重建 → D11/D12；成功后收尾清 bootsequence 沿用已消费记录，不二次索要授权。
+
+**出错了会怎样**：验签失败/过期/篡改/旧口令/信任公钥缺失或被换成重解析点 → 在 G03 或编排器直接 Guard（退出码 2），不进入部署链；账本写失败或重放 → D09d 阻断，不碰 BCD；全部 fail-closed，不降级为静态口令。
+
+**怎么自己检查**：`deploy-result.json` 看 G03/D06 消息（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）和 `D09d.bcd-approval-consume` 消息；主机端看暂存 `security\bcd-trust-v1.pub`（72 字节）与 `deploy-plan.json` 的 `bcdApproval.token`（v2）或 `bcdToken`（v1 auto）；单测见 `BcdApprovalEnvelopeTests`、`BcdApprovalSecurityTests`、`DeployStageExecutorTests`、`PeGuidedTests`。
 
 ## 5. 远程能力（remote / WinRM）到底算不算“远程控制工具”
 
@@ -161,8 +210,10 @@ DesktopOps.App.exe --route software --post-deploy
 
 | 工程 | 说明 |
 |---|---|
-| `tests/DesktopOps.Core.Tests` | 核心逻辑、规则、确认串、清单模型、主题守卫与取色黄金向量 |
-| `tests/DesktopOps.Infrastructure.Tests` | 基础设施与脚本生成；DI/路径/日志等；个别“需虚拟机”用例默认排除 |
-| `tests/DesktopOps.Integration.Tests` | WinRM 远程集成测试，按 `Tier=L1/L2/L3` 分级，默认被 `TestSettings.local.json` 门控 Skip |
+| `tests/DesktopOps.Core.Tests` | 核心逻辑、规则、确认串、`BCDSIG-v1` 信封编解码/验签、清单模型、主题守卫与取色黄金向量 |
+| `tests/DesktopOps.Infrastructure.Tests` | 基础设施与脚本生成；CNG 建钥策略/信任锚/消费账本/计划绑定/阶段链；DI/路径/日志脱敏治理与脚本脱敏；个别“需虚拟机”用例默认排除 |
+| `tests/DesktopOps.App.Tests` | App 无 UI 逻辑单测（关窗协调器、软件安装 ViewModel 目录不可用状态等） |
+| `tests/DesktopOps.Cli.Tests` | CLI 参数解析、退出码与帮助/`bcd-authorize` 边界（串行 Console 集合） |
+| `tests/DesktopOps.Integration.Tests` | WinRM 远程集成测试，按 `Tier=L1/L2/L3` 分级；默认全部 Skip，必须同时启用 `VmEnabled` 且显式设置 `DESKTOPOPS_RUN_VM_TESTS=1` 才连 VM（一次性快照 VM） |
 
 测试与打包的细节见 [contributing.md](contributing.md)；测试报告与证据在 `docs/testing/`。

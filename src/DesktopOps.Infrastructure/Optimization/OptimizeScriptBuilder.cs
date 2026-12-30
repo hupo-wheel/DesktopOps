@@ -15,7 +15,7 @@ public static class OptimizeScriptBuilder
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
     private static readonly string Prelude = """
-# DesktopOps system optimization (catalog: manifests/optimize; sources: Dism++ MIT data, 灏忛奔鍎縴r walkthrough, Windows11杞绘澗璁剧疆 port)
+# DesktopOps system optimization (catalog: manifests/optimize; sources: Dism++ MIT data, upstream walkthrough, Windows 11 optimization port)
 $ErrorActionPreference = 'Continue'
 $optLogDir = 'C:\ProgramData\DesktopOps\optimize'
 New-Item -ItemType Directory -Force -Path $optLogDir | Out-Null
@@ -23,7 +23,10 @@ $optLog = Join-Path $optLogDir 'first-logon.log'
 $optNotifyFile = Join-Path $optLogDir 'explorer.flag'
 $optNotify = $false
 function Opt-Log([string]$m) {
-  try { Add-Content -Path $optLog -Value ((Get-Date).ToString('s') + ' ' + $m) } catch { }
+  $t = [string]$m
+  if (Get-Command Protect-Log -ErrorAction SilentlyContinue) { $t = Protect-Log $t } else { $t = '<log-redaction-unavailable>' }
+  try { [IO.File]::AppendAllText($optLog, ((Get-Date).ToString('s') + ' ' + $t) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) }
+  catch { [Console]::Error.WriteLine('log-write-failed: optimize') }
 }
 function Opt-Hive([string]$h) {
   switch ($h) {
@@ -161,6 +164,16 @@ if (Test-Path -LiteralPath $optLib) {
 """;
 
     private const string HelperScriptTemplate = """
+function Protect-Log([string]$text) {
+  if (-not $text) { return $text }
+  $t = $text
+  $t = $t -replace '(?<=://)[^/\s:@]+:[^/\s@]+@', '<redacted>@'
+  $t = $t -replace '(?i)(<(?:[A-Za-z0-9_.-]+:)?Password\b[^>]*>).*?(</(?:[A-Za-z0-9_.-]+:)?Password\s*>)', '$1<redacted>$2'
+  $t = $t -replace '(?i)("(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)"\s*:\s*)("(?:\\.|[^"\\])*"|[^,\s}\]]+)', '$1"<redacted>"'
+  $t = $t -replace '(?i)(?<!\S)(--?(?:password|passwd|pwd|token|secret|api-key|apikey))\s+("[^"]*"|[^\s]+)', '$1 <redacted>'
+  $t = $t -replace '(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)(\s*[=:]\s*)("(?:\\.|[^"\\])*"|[^\s;,}\]]+)', '$1$2<redacted>'
+  return $t
+}
 function Ensure-OptBlankIcon {
   try {
     $target = Join-Path $env:SystemRoot 'Blank.ico'
@@ -359,7 +372,9 @@ try {
     log = $optLog
   }
   [IO.File]::WriteAllText((Join-Path $optLogDir 'summary.json'), ($optSummary | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
-} catch { }
+} catch {
+  Opt-Log ('summary-write-failed: optimize | ' + $_.Exception.Message)
+}
 Opt-Log 'all done'
 """;
 

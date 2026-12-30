@@ -1,14 +1,32 @@
+using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Pe.Guided;
 
 namespace DesktopOps.Infrastructure.Deployment;
 
+/// <summary>v2 计划校验阶段：Prepare 允许 auto 计划尚未 CNG 签名（最终确认时补签）；Final 要求执行就绪。</summary>
+public enum DeploymentPlanValidationMode
+{
+    /// <summary>准备阶段：auto 允许缺少 bcdApproval（后续在最终确认/注册引导时签发）。</summary>
+    Prepare,
+
+    /// <summary>最终/执行阶段：auto 必须携带合法的 bcdApproval 签名授权信封。</summary>
+    Final
+}
+
 /// <summary>闭环部署计划（v2）校验：结构性错误一律拒绝（fail-closed），并给出闭环就绪缺口清单。</summary>
 public static class DeploymentPlanValidator
 {
-    /// <summary>校验计划结构；返回错误列表，为空表示通过。</summary>
+    /// <summary>校验计划结构（最终模式：auto 要求 bcdApproval 信封）；返回错误列表，为空表示通过。</summary>
     /// <param name="plan">计划。</param>
     /// <returns>错误列表。</returns>
     public static IReadOnlyList<string> Validate(DeploymentPlan plan)
+        => Validate(plan, DeploymentPlanValidationMode.Final);
+
+    /// <summary>按阶段校验计划结构；返回错误列表，为空表示通过。</summary>
+    /// <param name="plan">计划。</param>
+    /// <param name="mode">校验阶段。</param>
+    /// <returns>错误列表。</returns>
+    public static IReadOnlyList<string> Validate(DeploymentPlan plan, DeploymentPlanValidationMode mode)
     {
         ArgumentNullException.ThrowIfNull(plan);
         var errors = new List<string>();
@@ -28,10 +46,11 @@ public static class DeploymentPlanValidator
             errors.Add("jobId 不能为空。");
         }
 
-        // 复用 v1 字段校验（目标/分区/确认串/盘符/卷标等规则不变）。
-        errors.AddRange(PeGuidedPlanValidator.Validate(plan.ToPeGuidedPlan()));
+        // 复用 v1 字段校验（目标/分区/确认串/盘符/卷标等规则不变）；v2 的 BCD 授权信封单独按 v2 哈希/作业绑定校验。
+        errors.AddRange(PeGuidedPlanValidator.Validate(plan.ToPeGuidedPlan(), validateBcdApproval: false));
 
         ValidateAuthorization(plan.Authorization, errors);
+        ValidateBcdApproval(plan, mode, errors);
         ValidateImage(plan.Image, errors);
         ValidateUnattend(plan.Unattend, errors);
         ValidatePeCarrier(plan.PeCarrier, errors);
@@ -87,6 +106,48 @@ public static class DeploymentPlanValidator
         }
 
         return missing;
+    }
+
+    private static void ValidateBcdApproval(
+        DeploymentPlan plan,
+        DeploymentPlanValidationMode mode,
+        List<string> errors)
+    {
+        if (plan.BcdToken is not null)
+        {
+            errors.Add("字段 bcdToken 已废弃：请改用 bcdApproval（BCDSIG-v1 签名授权信封），旧静态口令不再接受。");
+        }
+
+        if (plan.BcdApproval is not null)
+        {
+            if (plan.Mode != DeploymentPlanMode.Auto)
+            {
+                errors.Add("仅 auto 模式允许在计划中固化 bcdApproval 签名授权信封（manual/probe 不得固化）。");
+            }
+
+            if (string.IsNullOrWhiteSpace(plan.BcdApproval.Token))
+            {
+                errors.Add("bcdApproval.token 不能为空。");
+                return;
+            }
+
+            var parse = BcdApprovalEnvelope.Parse(plan.BcdApproval.Token);
+            if (!parse.Valid)
+            {
+                errors.AddRange(parse.Errors.Select(error => "bcdApproval 非法：" + error));
+                return;
+            }
+
+            var context = BcdApprovalPlanBinding.CreateV2Context(plan);
+            errors.AddRange(BcdApprovalEnvelope.ValidateBinding(parse.Payload!, context)
+                .Select(error => "bcdApproval 绑定校验失败：" + error));
+            return;
+        }
+
+        if (plan.Mode == DeploymentPlanMode.Auto && mode == DeploymentPlanValidationMode.Final)
+        {
+            errors.Add("auto 模式计划缺少 bcdApproval 签名授权信封：请在最终确认时由 CNG 签名（或 CLI deploy bcd-authorize 签发）。");
+        }
     }
 
     private static void ValidateAuthorization(DeploymentAuthorization? authorization, List<string> errors)

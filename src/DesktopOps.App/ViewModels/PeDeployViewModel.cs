@@ -114,7 +114,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
             ? PeBootOrchestrator.DefaultDescription
             : _draft.Description;
         ConfirmToken = _draft.ConfirmToken;
-        BcdToken = _draft.BcdToken;
 
         // 闭环默认：auto 模式（确认串留空时由服务按当前目标自动固化）+ 部署成功后自动重启进入新系统（仍由授权绑定）。
         ModeIndex = _draft.ModeIndex;
@@ -153,9 +152,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string ConfirmToken { get; set; }
-
-    [ObservableProperty]
-    public partial string BcdToken { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAutoMode))]
@@ -441,7 +437,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
                 StagingDirectory = StagingDirectory,
                 Description = Description,
                 ConfirmToken = ConfirmToken,
-                BcdToken = BcdToken,
                 RebootOnSuccess = RebootOnSuccess,
                 EmitFirstBootEvidence = EmitFirstBootEvidence
             }).ConfigureAwait(true);
@@ -675,7 +670,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
                     StagingDirectory = StagingDirectory,
                     Description = Description,
                     ConfirmToken = ConfirmToken,
-                    BcdToken = BcdToken,
                     RebootOnSuccess = RebootOnSuccess,
                     EmitFirstBootEvidence = EmitFirstBootEvidence,
                     WimPath = _injectedWimPath,
@@ -1045,7 +1039,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
         _draft.StagingDirectory = StagingDirectory ?? string.Empty;
         _draft.Description = Description ?? string.Empty;
         _draft.ConfirmToken = ConfirmToken ?? string.Empty;
-        _draft.BcdToken = BcdToken ?? string.Empty;
         _draft.ModeIndex = ModeIndex;
         _draft.RebootOnSuccess = RebootOnSuccess;
         _draft.EmitFirstBootEvidence = EmitFirstBootEvidence;
@@ -1074,8 +1067,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
     partial void OnForceChanged(bool value) => PersistDraft();
 
     partial void OnConfirmTokenChanged(string value) => PersistDraft();
-
-    partial void OnBcdTokenChanged(string value) => PersistDraft();
 
     partial void OnCenterStateChanged(DeploymentCenterState value) => NotifyCenterButtons();
 
@@ -1407,7 +1398,6 @@ public sealed partial class PeDeployViewModel : ObservableObject
             Lines.Add(_strings.Format(
                 "PeDeploy.PlanTokens",
                 plan.ConfirmToken ?? string.Empty,
-                plan.BcdToken ?? string.Empty,
                 plan.RebootOnSuccess ? _strings.Get("PeDeploy.Yes") : _strings.Get("PeDeploy.No")));
         }
     }

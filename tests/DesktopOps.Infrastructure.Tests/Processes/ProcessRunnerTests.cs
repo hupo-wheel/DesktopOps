@@ -167,8 +167,9 @@ public sealed class ProcessRunnerTests
             .Prepend(entry.Exception)));
         loggedText.Should().NotContain("secretpass");
         loggedText.Should().NotContain("abc123");
-        loggedText.Should().Contain("***@");
-        loggedText.Should().Contain("token=***");
+        loggedText.Should().Contain("<redacted:sha256:").And.Contain("@");
+        loggedText.Should().Contain("token=<redacted:sha256:");
+        loggedText.Should().NotContain("***@");
     }
 
     private sealed class CapturingLogger : IStructuredLogger

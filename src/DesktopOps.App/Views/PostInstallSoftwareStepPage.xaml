@@ -132,7 +132,7 @@
                     <Button
                         Click="OnNextClick"
                         Content="下一步"
-                        IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.CanOperate, Mode=OneWay}"
                         Style="{StaticResource AccentButtonStyle}" />
                 </StackPanel>
             </Grid>

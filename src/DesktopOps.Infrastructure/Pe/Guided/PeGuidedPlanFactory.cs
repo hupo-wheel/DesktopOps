@@ -60,7 +60,7 @@ public sealed record PeGuidedPlanInput
     /// <summary>四要素主确认串（仅 auto 模式生效；不自动填充）。</summary>
     public string? ConfirmToken { get; init; }
 
-    /// <summary>BCD 覆盖确认串（仅 auto 模式生效；不自动填充）。</summary>
+    /// <summary>BCD 覆盖授权签名信封（BCDSIG-v1；仅 auto 模式生效；不自动填充）。</summary>
     public string? BcdToken { get; init; }
 
     /// <summary>部署成功后自动重启（仅 auto 模式生效）。</summary>
@@ -122,12 +122,12 @@ public static class PeGuidedPlanFactory
     }
 
     /// <summary>
-    /// auto 模式下按当前四要素自动补齐确认串（仅界面授权闭环使用：计划哈希 + 人工授权负责绑定；
-    /// <see cref="Build"/> 本身仍不自动填充，保持库级 fail-closed）。
+    /// auto 模式下按当前四要素自动补齐主确认串（仅界面授权闭环使用：计划哈希 + 人工授权负责绑定；
+    /// BCD 签名授权信封必须另经 CNG 签发注入，绝不由公开常量自动填充）。
     /// </summary>
     /// <param name="input">输入参数。</param>
-    /// <returns>补齐确认串后的输入（非 auto 模式原样返回）。</returns>
-    public static PeGuidedPlanInput WithAutoTokens(PeGuidedPlanInput input)
+    /// <returns>补齐主确认串后的输入（非 auto 模式原样返回）。</returns>
+    public static PeGuidedPlanInput WithAutoConfirmToken(PeGuidedPlanInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
         if (input.Mode != PeGuidedMode.Auto)
@@ -138,10 +138,7 @@ public static class PeGuidedPlanFactory
         var confirm = string.IsNullOrWhiteSpace(input.ConfirmToken)
             ? TryBuildExpectedToken(input)
             : input.ConfirmToken;
-        var bcd = string.IsNullOrWhiteSpace(input.BcdToken)
-            ? DeployConfirmTokens.BcdOverwriteToken
-            : input.BcdToken;
-        return input with { ConfirmToken = confirm, BcdToken = bcd };
+        return input with { ConfirmToken = confirm };
     }
 
     private static string? TrimOrNull(string? value)

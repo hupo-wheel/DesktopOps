@@ -21,8 +21,8 @@ public static class P4CDeployPolicy
     /// <summary>方案 R 主确认串格式（文档用）。</summary>
     public const string RTokenFormat = DeployConfirmTokens.RTokenFormat;
 
-    /// <summary>BCD 覆盖确认串。</summary>
-    public const string BcdOverwriteToken = DeployConfirmTokens.BcdOverwriteToken;
+    /// <summary>BCD 覆盖授权模式（签名信封 v1）。</summary>
+    public const string BcdApprovalMode = "signedEnvelopeV1";
 
     /// <summary>方案 R 专属 diskpart 模板文件名。</summary>
     public const string PlanRDiskpartTemplate = "esp-reuse-uefi.tpl";

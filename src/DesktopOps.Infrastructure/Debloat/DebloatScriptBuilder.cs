@@ -88,7 +88,8 @@ public static class DebloatScriptBuilder
                     new { dryRun = false },
                     DefenderRunBody,
                     rebootRequired: true,
-                    extraHelpers: DefenderHelpers));
+                    extraHelpers: DefenderHelpers,
+                    helperSet: BaseHelpers + TaskHelpers));
         }
 
         return commands;
@@ -259,7 +260,8 @@ public static class DebloatScriptBuilder
             FirstLogonAppxTaskTag,
             new { dryRun = false, summaryPath = LogDirectory + @"\appx-summary.json" },
             FirstLogonAppxRunBody,
-            rebootRequired: false));
+            rebootRequired: false,
+            helperSet: BaseHelpers + TaskHelpers));
     }
 
     private static void AddFirstLogonOptimizeCommands(
@@ -291,13 +293,15 @@ public static class DebloatScriptBuilder
             innerPayload,
             OptimizeBody,
             rebootRequired: false,
-            writeResultFile: true);
+            writeResultFile: true,
+            helperSet: BaseHelpers + RegistryHelpers);
         AddFirstLogonStageCommands(commands, FirstLogonOptimizeTaskTag, innerScript);
         AddCommand(commands, FirstLogonOptimizeTaskTag, Wrap(
             FirstLogonOptimizeTaskTag,
             new { dryRun = false, summaryPath = LogDirectory + @"\optimize-summary.json" },
             FirstLogonOptimizeRunBody,
-            rebootRequired: false));
+            rebootRequired: false,
+            helperSet: BaseHelpers + TaskHelpers));
     }
 
     private static void AddFirstLogonStageCommands(
@@ -345,12 +349,15 @@ public static class DebloatScriptBuilder
         if ($null -ne $innerResult) {
           foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
           foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+          foreach ($item in @($innerResult.errors)) { if ($null -ne $item) { [void]$errors.Add([string]$item) } }
+          foreach ($item in @($innerResult.warnings)) { if ($null -ne $item) { [void]$warnings.Add([string]$item) } }
           $verified = [bool]$innerResult.verified
           $details = [pscustomobject]@{ via = $via; remaining = @($innerResult.details.remaining); remainingProvisioned = @($innerResult.details.remainingProvisioned); remainingDependencies = @($innerResult.details.remainingDependencies) }
         }
         else {
           $verified = $false
           Add-Skip 'debloat-appx-01' 'inner-result-missing'
+          [void]$warnings.Add('inner-result-missing: debloat-appx-01')
           $details = [pscustomobject]@{ via = $via }
         }
         try {
@@ -369,7 +376,9 @@ public static class DebloatScriptBuilder
             [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($summaryPath)) | Out-Null
             [IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
           }
-        } catch { }
+        } catch {
+          [void]$warnings.Add('summary-write-failed: debloat-appx-01')
+        }
         """;
 
     private const string FirstLogonOptimizeRunBody = """
@@ -388,12 +397,15 @@ public static class DebloatScriptBuilder
         if ($null -ne $innerResult) {
           foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
           foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+          foreach ($item in @($innerResult.errors)) { if ($null -ne $item) { [void]$errors.Add([string]$item) } }
+          foreach ($item in @($innerResult.warnings)) { if ($null -ne $item) { [void]$warnings.Add([string]$item) } }
           $verified = [bool]$innerResult.verified
           $details = [pscustomobject]@{ via = $via }
         }
         else {
           $verified = $false
           Add-Skip 'debloat-optimize' 'inner-result-missing'
+          [void]$warnings.Add('inner-result-missing: debloat-optimize')
           $details = [pscustomobject]@{ via = $via }
         }
         try {
@@ -409,7 +421,9 @@ public static class DebloatScriptBuilder
             [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($summaryPath)) | Out-Null
             [IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
           }
-        } catch { }
+        } catch {
+          [void]$warnings.Add('summary-write-failed: debloat-optimize')
+        }
         """;
 
     private static string BuildSystemTaskPhaseScript(
@@ -417,14 +431,16 @@ public static class DebloatScriptBuilder
         object innerPayload,
         string innerBody,
         string detailsMerge,
-        int timeoutSeconds)
+        int timeoutSeconds,
+        string innerHelperSet = BaseHelpers)
     {
         var innerScript = Wrap(
             stepId + "-inner",
             innerPayload,
             innerBody,
             rebootRequired: false,
-            writeResultFile: true);
+            writeResultFile: true,
+            helperSet: innerHelperSet);
         var innerEncoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(innerScript));
         var body = string.Create(CultureInfo.InvariantCulture, $$"""
             $innerScript = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{innerEncoded}}'))
@@ -440,16 +456,24 @@ public static class DebloatScriptBuilder
             if ($null -ne $innerResult) {
                 foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
                 foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+                foreach ($item in @($innerResult.errors)) { if ($null -ne $item) { [void]$errors.Add([string]$item) } }
+                foreach ($item in @($innerResult.warnings)) { if ($null -ne $item) { [void]$warnings.Add([string]$item) } }
                 $verified = [bool]$innerResult.verified
                 {{detailsMerge}}
             }
             else {
                 $verified = $false
                 Add-Skip '{{stepId}}' 'inner-result-missing'
+                [void]$warnings.Add('inner-result-missing: {{stepId}}')
                 $details = [pscustomobject]@{ via = $via }
             }
             """);
-        return Wrap(stepId, new { dryRun = false }, body, rebootRequired: false);
+        return Wrap(
+            stepId,
+            new { dryRun = false },
+            body,
+            rebootRequired: false,
+            helperSet: BaseHelpers + TaskHelpers);
     }
 
     private static bool HasOptimizations(OptimizationsManifest optimizations)
@@ -509,11 +533,17 @@ public static class DebloatScriptBuilder
                 innerPayload,
                 OptimizeBody,
                 "$details = [pscustomobject]@{ via = $via }",
-                240);
+                240,
+                innerHelperSet: BaseHelpers + RegistryHelpers);
         }
         else
         {
-            script = Wrap("debloat-optimize", payload, OptimizeBody, rebootRequired: false);
+            script = Wrap(
+                "debloat-optimize",
+                payload,
+                OptimizeBody,
+                rebootRequired: false,
+                helperSet: BaseHelpers + RegistryHelpers);
         }
 
         return new DebloatPhaseScript("debloat-optimize", script, dryRun, RebootRequired: false);
@@ -534,7 +564,8 @@ public static class DebloatScriptBuilder
             innerPayload,
             DefenderInnerBody,
             rebootRequired: defender.RebootRequired == true,
-            writeResultFile: true);
+            writeResultFile: true,
+            helperSet: BaseHelpers + RegistryHelpers + ServiceHelpers);
         var outerScript = BuildDefenderOuter(innerScript, dryRun);
         return new DebloatPhaseScript(
             "debloat-defender",
@@ -604,12 +635,15 @@ public static class DebloatScriptBuilder
             if ($null -ne $innerResult) {
                 foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
                 foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+                foreach ($item in @($innerResult.errors)) { if ($null -ne $item) { [void]$errors.Add([string]$item) } }
+                foreach ($item in @($innerResult.warnings)) { if ($null -ne $item) { [void]$warnings.Add([string]$item) } }
                 $verified = [bool]$innerResult.verified
                 $details = [pscustomobject]@{ via = $via }
             }
             else {
                 $verified = $false
                 Add-Skip 'defender' 'inner-result-missing'
+                [void]$warnings.Add('inner-result-missing: defender')
                 $details = [pscustomobject]@{ via = $via }
             }
             """);
@@ -619,7 +653,8 @@ public static class DebloatScriptBuilder
             new { dryRun },
             body,
             rebootRequired: true,
-            extraHelpers: DefenderHelpers);
+            extraHelpers: DefenderHelpers,
+            helperSet: BaseHelpers + TaskHelpers);
     }
 
     private static List<(string StepId, string Script)> BuildDefenderStageScripts(
@@ -688,7 +723,11 @@ public static class DebloatScriptBuilder
             $skippedItems = New-Object System.Collections.ArrayList
             $verified = $true
             $details = $null
-            {{Helpers}}
+            $errors = New-Object System.Collections.ArrayList
+            $warnings = New-Object System.Collections.ArrayList
+            {{BaseHelpers}}
+            {{RegistryHelpers}}
+            {{ServiceHelpers}}
             try {
             {{DefenderInnerBody}}
             }
@@ -702,15 +741,25 @@ public static class DebloatScriptBuilder
                     wouldChange = ($changes.Count -gt 0)
                     rebootRequired = $true
                     details = $details
+                    errors = @($errors)
+                    warnings = @($warnings)
                 }
                 try {
                     [IO.Directory]::CreateDirectory('{{LogDirectory}}') | Out-Null
-                    $logLine = ($result | ConvertTo-Json -Depth 8 -Compress) + [Environment]::NewLine
+                    $logLine = (Protect-Log ($result | ConvertTo-Json -Depth 8 -Compress)) + [Environment]::NewLine
                     [IO.File]::AppendAllText('{{LogPath}}', $logLine, (New-Object System.Text.UTF8Encoding($false)))
-                } catch { }
+                } catch {
+                    [void]$warnings.Add('log-write-failed')
+                    $result.warnings = @($warnings)
+                }
                 try {
-                    [IO.File]::WriteAllText([string]$data.resultPath, ($result | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
-                } catch { }
+                    if ($data.resultPath) {
+                        [IO.File]::WriteAllText([string]$data.resultPath, (Protect-Log ($result | ConvertTo-Json -Depth 8)), (New-Object System.Text.UTF8Encoding($false)))
+                    }
+                } catch {
+                    $result.verified = $false
+                    $result.errors = @($result.errors) + @('result-write-failed: ' + $_.Exception.Message)
+                }
                 $result
             }
             """);
@@ -722,7 +771,8 @@ public static class DebloatScriptBuilder
         string body,
         bool rebootRequired,
         bool writeResultFile = false,
-        string extraHelpers = "")
+        string extraHelpers = "",
+        string helperSet = BaseHelpers)
     {
         var encodedPayload = DebloatJson.Encode(payload);
         var resultFileBlock = writeResultFile
@@ -730,9 +780,12 @@ public static class DebloatScriptBuilder
 
                 try {
                     if ($data.resultPath) {
-                        [IO.File]::WriteAllText([string]$data.resultPath, ($result | ConvertTo-Json -Depth 8), (New-Object System.Text.UTF8Encoding($false)))
+                        [IO.File]::WriteAllText([string]$data.resultPath, (Protect-Log ($result | ConvertTo-Json -Depth 8)), (New-Object System.Text.UTF8Encoding($false)))
                     }
-                } catch { }
+                } catch {
+                    $result.verified = $false
+                    $result.errors = @($result.errors) + @('result-write-failed: ' + $_.Exception.Message)
+                }
             """
             : string.Empty;
 
@@ -747,7 +800,9 @@ public static class DebloatScriptBuilder
             $verified = $true
             $reboot = ${{(rebootRequired ? "true" : "false")}}
             $details = $null
-            {{Helpers}}
+            $errors = New-Object System.Collections.ArrayList
+            $warnings = New-Object System.Collections.ArrayList
+            {{helperSet}}
             {{extraHelpers}}
             try {
             {{body}}
@@ -762,19 +817,35 @@ public static class DebloatScriptBuilder
                     wouldChange = ($changes.Count -gt 0)
                     rebootRequired = $reboot
                     details = $details
+                    errors = @($errors)
+                    warnings = @($warnings)
                 }
                 try {
                     [IO.Directory]::CreateDirectory('{{LogDirectory}}') | Out-Null
-                    $logLine = ($result | ConvertTo-Json -Depth 8 -Compress) + [Environment]::NewLine
+                    $logLine = (Protect-Log ($result | ConvertTo-Json -Depth 8 -Compress)) + [Environment]::NewLine
                     [IO.File]::AppendAllText('{{LogPath}}', $logLine, (New-Object System.Text.UTF8Encoding($false)))
-                } catch { }
+                } catch {
+                    [void]$warnings.Add('log-write-failed')
+                    $result.warnings = @($warnings)
+                }
             {{resultFileBlock}}
                 $result
             }
             """);
     }
 
-    private const string Helpers = """
+    private const string BaseHelpers = """
+        function Protect-Log([string]$text) {
+            if (-not $text) { return $text }
+            $t = $text
+            $t = $t -replace '(?<=://)[^/\s:@]+:[^/\s@]+@', '<redacted>@'
+            $t = $t -replace '(?i)(<(?:[A-Za-z0-9_.-]+:)?Password\b[^>]*>).*?(</(?:[A-Za-z0-9_.-]+:)?Password\s*>)', '$1<redacted>$2'
+            $t = $t -replace '(?i)("(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)"\s*:\s*)("(?:\\.|[^"\\])*"|[^,\s}\]]+)', '$1"<redacted>"'
+            $t = $t -replace '(?i)(?<!\S)(--?(?:password|passwd|pwd|token|secret|api-key|apikey))\s+("[^"]*"|[^\s]+)', '$1 <redacted>'
+            $t = $t -replace '(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)(\s*[=:]\s*)("(?:\\.|[^"\\])*"|[^\s;,}\]]+)', '$1$2<redacted>'
+            return $t
+        }
+
         function Invoke-Native([scriptblock]$action) {
             $previous = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
@@ -786,7 +857,37 @@ public static class DebloatScriptBuilder
             }
         }
 
-        function Invoke-SystemTaskPhase([string]$innerScript, [string]$tag, [int]$timeoutSeconds = 180) {
+        function Add-Change([string]$target, $current, [string]$desired, [string]$action) {
+            [void]$changes.Add([pscustomobject]@{ target = $target; current = $current; desired = $desired; action = $action })
+        }
+
+        function Add-Skip([string]$target, [string]$reason) {
+            [void]$skippedItems.Add([pscustomobject]@{ target = $target; reason = $reason })
+        }
+        """;
+
+    private const string TaskHelpers = """
+        function Get-PhaseWaitAction([bool]$hasResult, [bool]$started, [int]$state, [bool]$deadlineReached) {
+            if ($hasResult) { return 'Complete' }
+            if ($started -and $state -ge 0 -and $state -ne 2 -and $state -ne 4) { return 'Fallback' }
+            if ($deadlineReached) { return 'StopAndFallback' }
+            return 'Wait'
+        }
+
+        function Get-TaskStateInfo([string]$taskName) {
+            $info = [pscustomobject]@{ available = $false; state = -1; lastRunTime = [datetime]::MinValue }
+            try {
+                $service = New-Object -ComObject Schedule.Service
+                $service.Connect()
+                $task = $service.GetFolder('\').GetTask($taskName)
+                $info.available = $true
+                $info.state = [int]$task.State
+                $info.lastRunTime = [datetime]$task.LastRunTime
+            } catch { }
+            return $info
+        }
+
+        function Invoke-SystemTaskPhase([string]$innerScript, [string]$tag, [int]$timeoutSeconds = 240) {
             [IO.Directory]::CreateDirectory('C:\ProgramData\DesktopOps\debloat') | Out-Null
             $innerPath = 'C:\ProgramData\DesktopOps\debloat\' + $tag + '-phase.ps1'
             $resultPath = 'C:\ProgramData\DesktopOps\debloat\' + $tag + '-result.json'
@@ -801,18 +902,67 @@ public static class DebloatScriptBuilder
             }
             $taskName = 'DesktopOps-Debloat-' + $tag
             $taskCommand = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $innerPath + '"'
+            $baseline = Get-TaskStateInfo $taskName
             $created = $false
             Invoke-Native { & schtasks.exe /Create /TN $taskName /SC ONCE /ST 23:59 /RU SYSTEM /RL HIGHEST /TR $taskCommand /F 2>$null } | Out-Null
             if ($LASTEXITCODE -eq 0) {
                 $created = $true
                 Invoke-Native { & schtasks.exe /Run /TN $taskName 2>$null } | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Invoke-Native { & schtasks.exe /Delete /TN $taskName /F 2>$null } | Out-Null
+                    $created = $false
+                }
             }
+            $parsed = $null
             if ($created) {
+                $started = $false
                 $deadline = (Get-Date).AddSeconds($timeoutSeconds)
-                while (-not [IO.File]::Exists($resultPath) -and (Get-Date) -lt $deadline) {
+                while ($true) {
+                    if ([IO.File]::Exists($resultPath)) {
+                        try {
+                            $parsed = [IO.File]::ReadAllText($resultPath) | ConvertFrom-Json
+                            break
+                        } catch { $parsed = $null }
+                    }
+                    $info = Get-TaskStateInfo $taskName
+                    if ($info.available) {
+                        if ($info.state -eq 2 -or $info.state -eq 4) {
+                            $started = $true
+                        }
+                        elseif ($info.lastRunTime -gt $baseline.lastRunTime) {
+                            $started = $true
+                        }
+                    }
+                    $deadlineReached = (Get-Date) -ge $deadline
+                    $action = Get-PhaseWaitAction $false $started $info.state $deadlineReached
+                    if ($action -eq 'Fallback') {
+                        break
+                    }
+                    if ($action -eq 'StopAndFallback') {
+                        if ($info.available -and $info.state -eq 4) {
+                            try {
+                                $service = New-Object -ComObject Schedule.Service
+                                $service.Connect()
+                                $task = $service.GetFolder('\').GetTask($taskName)
+                                $task.Stop(0)
+                            } catch {
+                                Invoke-Native { & schtasks.exe /End /TN $taskName 2>$null } | Out-Null
+                            }
+                            $stopDeadline = (Get-Date).AddSeconds(10)
+                            while ((Get-Date) -lt $stopDeadline) {
+                                $stopped = Get-TaskStateInfo $taskName
+                                if (-not $stopped.available -or $stopped.state -ne 4) { break }
+                                Start-Sleep -Milliseconds 500
+                            }
+                        }
+                        break
+                    }
                     Start-Sleep -Seconds 2
                 }
                 Invoke-Native { & schtasks.exe /Delete /TN $taskName /F 2>$null } | Out-Null
+            }
+            if ($null -ne $parsed) {
+                return $parsed
             }
             if ([IO.File]::Exists($resultPath)) {
                 try {
@@ -824,7 +974,9 @@ public static class DebloatScriptBuilder
             }
             return $null
         }
+        """;
 
+    private const string RegistryHelpers = """
         function Normalize-RegValue([string]$value) {
             if ($value -and $value.StartsWith('0x')) {
                 return [Convert]::ToInt64($value.Substring(2), 16).ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -850,15 +1002,9 @@ public static class DebloatScriptBuilder
             Invoke-Native { & reg.exe add $hivePath /v $name /t $type /d $value /f 2>$null } | Out-Null
             return ($LASTEXITCODE -eq 0)
         }
+        """;
 
-        function Add-Change([string]$target, $current, [string]$desired, [string]$action) {
-            [void]$changes.Add([pscustomobject]@{ target = $target; current = $current; desired = $desired; action = $action })
-        }
-
-        function Add-Skip([string]$target, [string]$reason) {
-            [void]$skippedItems.Add([pscustomobject]@{ target = $target; reason = $reason })
-        }
-
+    private const string ServiceHelpers = """
         function Get-ServiceStartType([string]$serviceName) {
             $output = Invoke-Native { & sc.exe qc $serviceName 2>$null }
             if ($LASTEXITCODE -ne 0) {
@@ -887,7 +1033,7 @@ public static class DebloatScriptBuilder
 
     private const string DefenderHelpers = """
         function Invoke-DefenderSystemTask([string]$innerScript) {
-            return Invoke-SystemTaskPhase $innerScript 'defender'
+            return Invoke-SystemTaskPhase $innerScript 'defender' 240
         }
         """;
 
@@ -1028,12 +1174,15 @@ public static class DebloatScriptBuilder
         if ($null -ne $innerResult) {
             foreach ($item in @($innerResult.changes)) { [void]$changes.Add($item) }
             foreach ($item in @($innerResult.skipped)) { [void]$skippedItems.Add($item) }
+            foreach ($item in @($innerResult.errors)) { if ($null -ne $item) { [void]$errors.Add([string]$item) } }
+            foreach ($item in @($innerResult.warnings)) { if ($null -ne $item) { [void]$warnings.Add([string]$item) } }
             $verified = [bool]$innerResult.verified
             $details = [pscustomobject]@{ via = $via }
         }
         else {
             $verified = $false
             Add-Skip 'defender' 'inner-result-missing'
+            [void]$warnings.Add('inner-result-missing: defender')
             $details = [pscustomobject]@{ via = $via }
         }
         """;

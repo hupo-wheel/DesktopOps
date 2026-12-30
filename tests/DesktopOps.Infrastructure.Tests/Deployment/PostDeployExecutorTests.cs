@@ -1,10 +1,13 @@
+using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Deployment;
 using DesktopOps.Infrastructure.Processes;
+using DesktopOps.Infrastructure.Security;
 using FluentAssertions;
 using Moq;
 
 namespace DesktopOps.Infrastructure.Tests.Deployment;
 
+[Collection("StageExecutorSerial")]
 public sealed class PostDeployExecutorTests
 {
     private const string ExpectedToken = "DEPLOY-R-0-3-WINDOWS-63";
@@ -23,8 +26,27 @@ public sealed class PostDeployExecutorTests
 
     private static StageExecutionOptions RealOptions() => new() { DryRun = false, AllowMutatingOperations = true };
 
+    private static readonly Lazy<BcdApprovalTestKey> SharedBcdKey = new(() => new BcdApprovalTestKey());
+
+    private static readonly Lazy<string> TrustRoot = new(() =>
+    {
+        var root = Path.Combine(Path.GetTempPath(), "DesktopOps.Tests", "postdeploy-trust-" + Guid.NewGuid().ToString("N"));
+        SharedBcdKey.Value.WriteTrustFile(root);
+        return root;
+    });
+
     private static DeployStageRequest Request(string templatesRoot, string mediaRoot, string? unattendPath = null)
-        => new()
+    {
+        var context = new BcdApprovalContext(
+            new string('b', 64),
+            "postdeploy-test-job",
+            0,
+            3,
+            1,
+            BcdBootMode.Uefi);
+        var ledgerDirectory = Path.Combine(Path.GetTempPath(), "DesktopOps.Tests", "ledgers");
+        Directory.CreateDirectory(ledgerDirectory);
+        return new DeployStageRequest
         {
             MediaRoot = mediaRoot,
             DiskNumber = 0,
@@ -34,10 +56,14 @@ public sealed class PostDeployExecutorTests
             Discriminator = "WINDOWS",
             InstallIndex = 2,
             ConfirmToken = ExpectedToken,
-            BcdToken = "BCD-OVERWRITE-OK",
+            BcdToken = SharedBcdKey.Value.Sign(context, DateTimeOffset.Now),
+            BcdApprovalContext = context,
+            BcdTrustPublicKeyPath = BcdTrustAnchorStore.GetStagedTrustPath(TrustRoot.Value),
+            BcdConsumptionLedgerPathOverride = Path.Combine(ledgerDirectory, Guid.NewGuid().ToString("N") + ".json"),
             TemplatesRoot = templatesRoot,
             UnattendPathOverride = unattendPath
         };
+    }
 
     private static DeployStageExecutor CreateExecutor(Mock<IProcessRunner> runner)
         => new(runner.Object, new FakeProbe(), () => DateTimeOffset.Now, _ => false);

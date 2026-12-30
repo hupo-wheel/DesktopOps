@@ -76,7 +76,7 @@ public static class ImmunityScriptBuilder
         builder.AppendLine("$ErrorActionPreference = 'Continue'");
         builder.AppendLine("$immDir = " + ImmunityDirLiteral);
         builder.AppendLine("New-Item -ItemType Directory -Force -Path $immDir | Out-Null");
-        builder.AppendLine("function Imm-Log([string]$m) { try { Add-Content -Path (Join-Path $immDir 'immunity.log') -Value ((Get-Date).ToString('s') + ' ' + $m) } catch { } }");
+        builder.AppendLine("function Imm-Log([string]$m) { $t = [string]$m; $t = $t -replace '(?<=://)[^/\\s:@]+:[^/\\s@]+@', '<redacted>@'; $t = $t -replace '(?i)\\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)(\\s*[=:]\\s*)(\"(?:\\\\.|[^\"\\\\])*\"|[^\\s;,}\\]]+)', '$1$2<redacted>'; $t = $t -replace '(?i)(?<!\\S)(--?(?:password|passwd|pwd|token|secret|api-key|apikey))\\s+(\"[^\"]*\"|[^\\s]+)', '$1 <redacted>'; try { [IO.File]::AppendAllText((Join-Path $immDir 'immunity.log'), ((Get-Date).ToString('s') + ' ' + $t) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false))) } catch { [Console]::Error.WriteLine('log-write-failed: immunity') } }");
         builder.AppendLine("function Imm-Place([string]$raw) {");
         builder.AppendLine("  try {");
         builder.AppendLine("    $p = [System.Environment]::ExpandEnvironmentVariables($raw)");
