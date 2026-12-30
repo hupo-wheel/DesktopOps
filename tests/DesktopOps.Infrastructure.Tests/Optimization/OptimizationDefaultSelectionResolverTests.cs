@@ -86,6 +86,31 @@ public sealed class OptimizationDefaultSelectionResolverTests
     }
 
     [Fact]
+    public void BuildDefaultCatalogSelection_Does_Not_Expose_Hidden_System_Files()
+    {
+        var root = FindRepoRoot();
+        var optimizeDirectory = Path.Combine(root, "manifests", "optimize");
+        var catalogs = OptimizeCatalogLoader.LoadDirectory(optimizeDirectory).ToList();
+        var defaults = OptimizeDefaultsMap.LoadDefault(root);
+        var mergeMap = OptimizeMergeMap.LoadDefault(root);
+        var applicability = OptimizeApplicabilityMap.LoadDefault(root);
+        var taxonomy = OptimizeTaxonomyMap.LoadDefault(root);
+        var imageOs = new ImageOsInfo(10, 0, 19045, "Windows 10", false);
+
+        var selection = OptimizationDefaultSelectionResolver.BuildDefaultCatalogSelection(
+            catalogs,
+            defaults,
+            mergeMap,
+            applicability,
+            taxonomy,
+            imageOs);
+
+        catalogs.Should().Contain(catalog => catalog.AllItems().Any(item => item.Id == "g05-i03"));
+        defaults.EnabledItems.Should().NotContain("g05-i03");
+        selection.EnabledItems.Should().NotContain("g05-i03");
+    }
+
+    [Fact]
     public void ResolveCatalogSelection_DistinguishesUnconfigured_From_ExplicitEmpty()
     {
         var root = FindRepoRoot();

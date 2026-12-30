@@ -335,14 +335,17 @@ public sealed class PeGuidedOrchestrator
 
         var trustPublicKeyPath = dryRun
             ? null
-            : ResolveTrustPublicKeyPath(planDirectory, runRequest.StagingDirectory);
+            : ResolveTrustPublicKeyPath(
+                planDirectory,
+                runRequest.StagingDirectory,
+                plan.Mode == PeGuidedMode.Auto);
         BcdTrustAnchorData? trustAnchor = null;
         if (!dryRun)
         {
             if (trustPublicKeyPath is null)
             {
                 return Fail(StageExitCodes.Guard,
-                    "未找到 BCD 授权信任公钥（暂存目录 security\\bcd-trust-v1.pub）：请重新 prepare 后再执行。",
+                    "未找到 BCD 授权信任公钥（暂存目录 security\\" + (plan.Mode == PeGuidedMode.Auto ? BcdTrustAnchorStore.AutoTrustFileName : BcdTrustAnchorStore.TrustFileName) + "）：请重新 prepare 后再执行。",
                     plan, planFile, []);
             }
 
@@ -699,21 +702,21 @@ public sealed class PeGuidedOrchestrator
         return candidates.FirstOrDefault(Directory.Exists);
     }
 
-    private static string? ResolveTrustPublicKeyPath(string? planDirectory, string? explicitStaging)
+    private static string? ResolveTrustPublicKeyPath(string? planDirectory, string? explicitStaging, bool unattended)
     {
         if (!string.IsNullOrWhiteSpace(planDirectory))
         {
-            return BcdTrustAnchorStore.GetStagedTrustPath(planDirectory);
+            return BcdTrustAnchorStore.GetStagedTrustPath(planDirectory, unattended);
         }
 
         if (!string.IsNullOrWhiteSpace(explicitStaging))
         {
-            return BcdTrustAnchorStore.GetStagedTrustPath(explicitStaging);
+            return BcdTrustAnchorStore.GetStagedTrustPath(explicitStaging, unattended);
         }
 
         foreach (var root in PeGuidedPlanStore.DefaultStagingRoots)
         {
-            var candidate = BcdTrustAnchorStore.GetStagedTrustPath(root);
+            var candidate = BcdTrustAnchorStore.GetStagedTrustPath(root, unattended);
             if (File.Exists(candidate))
             {
                 return candidate;

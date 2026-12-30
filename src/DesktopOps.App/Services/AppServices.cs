@@ -76,12 +76,15 @@ public sealed class AppServices : IDisposable
                 LicenseEditionKeyStore.TryLoad(Path.Combine(oemDirectory, "license-edition-keys.yaml"))),
             OemSystemBuilderLoader.TryLoad(Path.Combine(oemDirectory, "oem-system-builders.yaml")));
         DismService = new DismService(ProcessRunner, logger: Logger);
-        AppxProbe = new SharedAppxImageProbe(new DismAppxImageProbe(
-            ProcessRunner,
-            Path.Combine(Paths.CacheRoot, "appx-probe"),
-            Path.Combine(Paths.RootDirectory, "temp"),
-            Logger,
-            new WimApiAppxDirectScanner()));
+        AppxProbe = new SharedAppxImageProbe(new IsoAwareAppxImageProbe(
+            new DismAppxImageProbe(
+                ProcessRunner,
+                Path.Combine(Paths.CacheRoot, "appx-probe"),
+                Path.Combine(Paths.RootDirectory, "temp"),
+                Logger,
+                new WimApiAppxDirectScanner()),
+            IsoMedia,
+            Logger));
         var ed2kServersManifest = Path.Combine(AppContext.BaseDirectory, "manifests", "ed2k", "servers.yaml");
         var btTrackersManifest = Path.Combine(AppContext.BaseDirectory, "manifests", "bt", "trackers.yaml");
         var aria2Executable = ResolveAria2NextExecutable();
@@ -115,7 +118,7 @@ public sealed class AppServices : IDisposable
             new SourceMetricsStore(Path.Combine(Paths.RootDirectory, "state", "source-routing.json")),
             routingPolicy,
             Logger);
-        ImageIndexes = new WimImageIndexService(DismService, Logger);
+        ImageIndexes = new WimImageIndexService(DismService, Logger, IsoMedia);
         SelfCheck = new SelfCheckService(new WindowsSelfCheckProbe(), Logger);
         ShellIconOverlayRepair = new ShellIconOverlayRepairService(Logger, ProcessRunner);
         StartupSelfCheck = new StartupSelfCheckViewModel(

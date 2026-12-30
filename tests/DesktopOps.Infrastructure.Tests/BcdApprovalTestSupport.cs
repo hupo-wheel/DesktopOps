@@ -35,8 +35,10 @@ internal sealed class BcdApprovalTestKey : IDisposable
     public string WriteTrustFile(string stagingRoot)
     {
         var path = BcdTrustAnchorStore.GetStagedTrustPath(stagingRoot);
+        var autoPath = BcdTrustAnchorStore.GetStagedTrustPath(stagingRoot, unattended: true);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, PublicKeyBlob);
+        File.WriteAllBytes(autoPath, PublicKeyBlob);
         return path;
     }
 

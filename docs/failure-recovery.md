@@ -47,7 +47,7 @@
 | HTTP 地址报错 | 地址里带了用户名密码，或者不是 `http(s)://` | 换成匿名直链 |
 | SHA256 不匹配 | 下载损坏或期望值填错 | 核对期望值（64 位十六进制）；不匹配时程序会立即失败且**不覆盖已有缓存**，重新获取即可 |
 | 下载中断 | 网络波动 | 直接重新获取：HTTP 走 `Range/If-Range` 续传；本地/SMB 按长度和修改时间续传；取消后断点会保留 |
-| 索引读取提示不支持 | 你选的是 ISO 或 `.swm` | 向导里只读缓存内的 WIM/ESD 索引；ISO 先用 `DesktopOps.Cli image inspect --iso <文件>` 探测（只读挂载、结束自动卸载） |
+| 索引读取提示不支持 | `.swm` 拆分镜像仍不支持；ISO 内部缺少 `sources\install.wim`/`install.esd`、或为 Linux/PE/XP 旧介质，或 ISO 挂载失败 | WIM/ESD/ISO 均可读取索引：ISO 会自动只读挂载定位安装映像并在 `finally` 卸载；按界面给出的具体原因换镜像。也可用 `DesktopOps.Cli image inspect --iso <文件>` 单独探测（只读挂载、结束自动卸载） |
 | 缓存占满磁盘 | 镜像都存了一份 | `DesktopOps.Cli image cache list` 查看，`image cache clean --iso-sha256 <哈希>` 或 `--all --yes` 清理 |
 
 ## 3. `unattend.xml` 生成与导出
@@ -80,7 +80,7 @@
 | `pe build` 报 DISM 失败 | 挂载/复制失败，常见于未提权或空间不足 | 用管理员（Windows 系统权限，非终末地）终端运行；看 `pe-builds\<planId>\report.json`；清理输出目录重试。**源 ISO 只读，没被改过**，原始 ISO 可继续用 |
 | `pe boot register` 失败 | 暂存目录不在系统盘、BCD 写入失败、缺少 `--allow-mutations` | 默认暂存 `C:\DesktopOpsPE`（必须在系统盘）；加 `--allow-mutations`；已存在旧注册时加 `--force`。`pe boot status` 可看当前状态 |
 | 误注册了引导 | — | 重新开机前执行 `DesktopOps.Cli pe boot unregister --allow-mutations`；之后 `pe boot status` 确认“待执行 bootsequence：无、加载器条目：无” |
-| App 最终确认时 CNG 弹窗点了取消/失败 | auto 计划在这时才做 CNG 签名并写入 `Authorization` + `bcdApproval`；失败不会写部分授权、不会注册引导 | 重新点最终确认并批准 CNG 弹窗；或先在交互桌面运行 `DesktopOps.Cli deploy bcd-authorize --plan <暂存目录>\deploy-plan.json` 再重试。日志/界面会显示“CNG 签发/暂存 BCD 授权失败…” |
+| App 写入 BCD 授权/注册引导失败 | 自动模式使用独立自动机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发（无 CNG 弹窗）；失败时不写部分授权、不注册引导 | 查看界面/日志错误并重试；若切换到 manual 模式或手动运行 `deploy bcd-authorize --plan <暂存目录>\deploy-plan.json`，则会走 CNG 高保护窗口（需人工输入保护密码并允许）。写入 BCD 前执行中心仍会再次确认；已写入可在执行中心点“取消本次引导”撤销 |
 | 注册后进不了 PE | 硬重置丢了 BCD 事务日志、或选了错误设备 | 进原系统重新注册；必要时用 Windows 安装盘修复引导。启动后在 PE 里取消：见下一节 |
 
 ## 6. PE 内引导部署（`pe-guided`）
@@ -90,12 +90,12 @@
 | 一启动就退出（NotPe） | 不在 WinPE 里 | 确认是从注册好的 PE 引导进来的 |
 | 退出（Guard） | 没提权 | 正常从 PE 钩子启动即可；手动测试时用提权终端 |
 | 确认串反复报错 | 输入与四要素不完全一致（大小写敏感）或 `--discriminator` 与卷标对不上 | 对照 [security.md](security.md) 第 2 节重抄；`manual` 模式最多 3 次，超了只能重启重来 |
-| `auto` 模式拒绝执行 | 计划里没固化确认串/`BCDSIG-v1` 签名信封、确认串与四要素不匹配、信封过期或与计划不匹配、或 PE 侧没带 `--auto` | 用 `pe-guided prepare --mode auto --confirm-token ...` 重签（交互桌面会弹 CNG 确认），或对已有 auto 计划跑 `deploy bcd-authorize --plan <计划文件>`；PE 侧确保命令带 `--auto`；v2 计划还需 `Authorization` 哈希匹配 |
+| `auto` 模式拒绝执行 | 计划里没固化确认串/`BCDSIG-v1` 签名信封、确认串与四要素不匹配、信封过期或与计划不匹配、或 PE 侧没带 `--auto` | 自动模式直接重新 `pe-guided prepare --mode auto ...`（静默重签，无需 CNG 弹窗；非交互会话也可用），或对已有 auto 计划跑 `deploy bcd-authorize --plan <计划文件>`；PE 侧确保命令带 `--auto`；v2 计划还需 `Authorization` 哈希匹配 |
 | 提示 `静态口令 BCD-OVERWRITE-OK 已废弃` | 旧固定口令已作废（任何入口都不再接受） | 不要改回旧串或手改计划；运行 `deploy bcd-authorize --plan <计划文件>` 重新签发 `BCDSIG-v1` 信封，或重新 `pe-guided prepare --mode auto` |
-| CNG 弹窗取消 / 无交互桌面 / “非交互会话无法显示 CNG 确认弹窗” | 信封没有签发，也不会降级为旧口令 | 在可见桌面的交互会话里执行 `deploy bcd-authorize` 或重新 `prepare --mode auto`；首次建钥需在“此应用需要创建加密密钥”窗口设置并确认保护密码后点“确定”，之后每次签发在“需要凭据”窗口输入该密码并点“允许”；纯远程/服务/重定向会话必须把预先签发好的信封通过 `--bcd-token <BCDSIG-v1...>` 传入，否则直接退出码 2 |
+| CNG 弹窗取消 / 无交互桌面 / “非交互会话无法显示 CNG 确认弹窗” | 仅 `manual` 人工签名路径会弹 CNG 高保护窗口；信封没有签发时不会降级为旧口令 | 自动模式（`--mode auto`、App 自动准备/注册、`deploy bcd-authorize` 自动签发）使用独立自动密钥静默签发，非交互会话也可用，不需要处理 CNG 弹窗。人工模式请在可见交互桌面运行 `deploy bcd-authorize`：首次建钥需在“此应用需要创建加密密钥”窗口设置并确认保护密码后点“确定”，之后每次签发在“需要凭据”窗口输入该密码并点“允许”；纯远程/服务/重定向会话必须传入预先签发好的信封或改用自动模式，否则退出码 2 |
 | 提示“BCD 授权信封已过期”/“签发时间晚于当前时间超过 2 分钟”/“有效期不得超过 10 分钟” | 信封 TTL ≤ 10 分钟；过期或系统时钟不一致 | 重新 `deploy bcd-authorize` 签发（在 PE 启动前 10 分钟内签），并核对主机/PE 时间 |
 | 提示“计划哈希不一致”/“目标磁盘/分区与当前计划不一致”/“作业标识（jobId）不一致”或签名失败/keyId 不一致 | 签名后计划被改过、换盘/换分区/换作业，或信任公钥不是签发该信封的密钥 | 先让计划定稿，再 `deploy bcd-authorize` 重签；确认使用了同一台机器/同一个 `security\bcd-trust-v1.pub`，不要手工替换信任文件 |
-| 提示“未找到 BCD 授权信任公钥”/“信任公钥无效”/“重解析点” | 暂存缺少 `security\bcd-trust-v1.pub`，文件尺寸不对/不是合法 P-256 公钥，或文件/目录链含符号链接/目录联接 | 重新运行 `deploy bcd-authorize`（会给计划目录暂存信任公钥）或重新 `prepare`；确认暂存目录及上级目录不是 junction/符号链接；确认 `icacls` 收紧 ACL 未被安全软件拦截（失败会直接报错，不会继续） |
+| 提示“未找到 BCD 授权信任公钥”/“信任公钥无效”/“重解析点” | 暂存缺少 `security\bcd-trust-auto-v1.pub`（auto）或 `security\bcd-trust-v1.pub`（manual），文件尺寸不对/不是合法 P-256 公钥，或文件/目录链含符号链接/目录联接 | 自动模式重新运行 `pe-guided prepare --mode auto`（会静默签发并暂存自动信任公钥）；人工模式重新运行 `deploy bcd-authorize` 或 `prepare`；确认暂存目录及上级目录不是 junction/符号链接；确认 `icacls` 收紧 ACL 未被安全软件拦截（失败会直接报错，不会继续） |
 | D09d 报“拒绝跨作业/跨计划重放” | 消费账本 `S:\EFI\DesktopOps\bcd-approval-consumed.json`（UEFI）或 `W:\DesktopOps\bcd-approval-consumed.json`（Legacy）已有**其他** `jobId`/计划哈希的记录 | 该阶段在 D09e/D10 之前，**还没有碰 BCD**。同一 job+plan 中断重试幂等允许；换作业/换计划必须重新生成计划并签发新信封（不要手删账本；确需重置请按快照/恢复流程并知晓审计记录会丢失） |
 | D09d 报账本写入失败（fail-closed） | 账本所在卷不可写（ESP/目标卷未分配盘符、只读、空间/权限问题） | 当步已阻断在 D09e/D10 之前，不修改引导；先按 D09/D03 步骤消息排查 ESP/目标卷写权限与剩余空间，再对同一计划重试 |
 | 部署中途失败 | 看 `deploy-result.json` 与暂存目录里的结果工件、以及各步骤的消息 | 修复原因后按 PE 内提示重试（同 job+plan 账本幂等）；彻底放弃就还原虚拟机快照（若是在虚拟机里） |

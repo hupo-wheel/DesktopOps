@@ -289,13 +289,19 @@ public sealed class PeDeployService
         {
             try
             {
-                using var bcd = new CngBcdApprovalService(_runner, _paths);
+                using var bcd = new CngBcdApprovalService(
+                    _runner,
+                    _paths,
+                    null,
+                    BcdApprovalProtectionMode.Unattended);
                 var signed = await bcd.SignAsync(
                     new CngBcdApprovalRequest(
                         BcdApprovalPlanBinding.CreateV1Context(plan),
-                        ResolveParentWindowHandle()),
+                        0),
                     cancellationToken).ConfigureAwait(false);
                 plan = plan with { BcdToken = signed.Token };
+                await bcd.StageTrustAnchorAsync(options.StagingDirectory.Trim(), cancellationToken)
+                    .ConfigureAwait(false);
             }
             catch (BcdApprovalException exception)
             {
@@ -309,7 +315,13 @@ public sealed class PeDeployService
             }
         }
 
-        using var trustStager = new CngBcdApprovalService(_runner, _paths);
+        var trustStager = new CngBcdApprovalService(
+            _runner,
+            _paths,
+            null,
+            plan.Mode == PeGuidedMode.Auto
+                ? BcdApprovalProtectionMode.Unattended
+                : BcdApprovalProtectionMode.Interactive);
         var orchestrator = new PeGuidedOrchestrator(
             _runner, new ProcessEnvironmentProbe(_runner), null, _logger, null, trustStager);
         var outcome = await orchestrator.PrepareAsync(
@@ -534,7 +546,13 @@ public sealed class PeDeployService
             DriverFirstLogon = BuildDriverFirstLogonNode()
         });
 
-        using var trustStager = new CngBcdApprovalService(_runner, _paths);
+        var trustStager = new CngBcdApprovalService(
+            _runner,
+            _paths,
+            null,
+            plan.Mode == DeploymentPlanMode.Auto
+                ? BcdApprovalProtectionMode.Unattended
+                : BcdApprovalProtectionMode.Interactive);
         var orchestrator = new PeGuidedOrchestrator(
             _runner, new ProcessEnvironmentProbe(_runner), null, _logger, null, trustStager);
         var outcome = await orchestrator.PrepareDeploymentPlanAsync(
@@ -1074,13 +1092,17 @@ public sealed class PeDeployService
             var source = _settings?.WizardMode == WizardMode.Expert
                 ? AuthorizationSource.ExpertFinal
                 : AuthorizationSource.NoviceStep3;
-            using var bcd = new CngBcdApprovalService(_runner, _paths);
             var parentWindowHandle = ResolveParentWindowHandle();
             if (plan.Mode == DeploymentPlanMode.Auto)
             {
+                using var bcd = new CngBcdApprovalService(
+                    _runner,
+                    _paths,
+                    null,
+                    BcdApprovalProtectionMode.Unattended);
                 var context = BcdApprovalPlanBinding.CreateV2Context(plan);
                 var signed = await bcd.SignAsync(
-                    new CngBcdApprovalRequest(context, parentWindowHandle),
+                    new CngBcdApprovalRequest(context, 0),
                     cancellationToken).ConfigureAwait(false);
                 var authorized = plan.Authorization is null
                     ? DeploymentPlanHasher.Authorize(plan, source, DateTimeOffset.UtcNow)
@@ -1098,7 +1120,8 @@ public sealed class PeDeployService
             }
 
             // manual：先确保 CNG 密钥/信任公钥存在并暂存，成功后再写人工授权（失败不写部分授权）。
-            await bcd.EnsureAndStageTrustAnchorAsync(stagingDirectoryFull, parentWindowHandle, cancellationToken)
+            using var manualBcd = new CngBcdApprovalService(_runner, _paths);
+            await manualBcd.EnsureAndStageTrustAnchorAsync(stagingDirectoryFull, parentWindowHandle, cancellationToken)
                 .ConfigureAwait(false);
             if (plan.Authorization is not null)
             {

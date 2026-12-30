@@ -4,20 +4,26 @@ using DesktopOps.Infrastructure.Dism;
 
 namespace DesktopOps.Infrastructure.Images;
 
-/// <summary>通过 DISM 枚举已缓存 WIM/ESD 的索引。</summary>
+/// <summary>通过 DISM 枚举已缓存 WIM/ESD 的索引；ISO 会只读挂载定位 install.wim/esd 后在 finally 卸载。</summary>
 public sealed class WimImageIndexService : IImageIndexService
 {
     private readonly IDismService _dismService;
     private readonly IStructuredLogger? _logger;
+    private readonly IsoMediaMounter? _isoMedia;
 
     /// <summary>创建索引服务。</summary>
     /// <param name="dismService">DISM 服务。</param>
     /// <param name="logger">结构化日志器（可选）。</param>
-    public WimImageIndexService(IDismService dismService, IStructuredLogger? logger = null)
+    /// <param name="isoMedia">ISO 挂载器（可选；为 null 时无法读取 ISO 索引）。</param>
+    public WimImageIndexService(
+        IDismService dismService,
+        IStructuredLogger? logger = null,
+        IsoMediaMounter? isoMedia = null)
     {
         ArgumentNullException.ThrowIfNull(dismService);
         _dismService = dismService;
         _logger = logger;
+        _isoMedia = isoMedia;
     }
 
     /// <inheritdoc />
@@ -40,10 +46,12 @@ public sealed class WimImageIndexService : IImageIndexService
 
         if (extension.Equals(".iso", StringComparison.OrdinalIgnoreCase))
         {
-            throw new NotSupportedException("P2 不挂载 ISO。请提供 WIM/ESD 文件，ISO 支持将在后续阶段提供。");
+            if (_isoMedia is null)
+            {
+                throw new NotSupportedException("当前版本未配置 ISO 挂载器，无法读取 ISO 镜像索引。");
+            }
         }
-
-        if (!extension.Equals(".wim", StringComparison.OrdinalIgnoreCase)
+        else if (!extension.Equals(".wim", StringComparison.OrdinalIgnoreCase)
             && !extension.Equals(".esd", StringComparison.OrdinalIgnoreCase))
         {
             throw new NotSupportedException("P2 仅支持 .wim 和 .esd 镜像。");
@@ -58,10 +66,27 @@ public sealed class WimImageIndexService : IImageIndexService
                 ["sha256"] = image.Sha256
             }).ConfigureAwait(false);
 
+        IsoMountResult? mounted = null;
         try
         {
+            var imagePath = image.FilePath;
+            if (extension.Equals(".iso", StringComparison.OrdinalIgnoreCase))
+            {
+                mounted = await _isoMedia!.MountAndLocateAsync(image.FilePath, cancellationToken)
+                    .ConfigureAwait(false);
+                imagePath = mounted.InstallImagePath;
+                await LogAsync(
+                    LogLevel.Information,
+                    "image.index.iso-mounted",
+                    new Dictionary<string, object?>
+                    {
+                        ["iso"] = image.FilePath,
+                        ["innerPath"] = imagePath
+                    }).ConfigureAwait(false);
+            }
+
             var info = await _dismService.GetWimInfoAsync(
-                image.FilePath,
+                imagePath,
                 imageIndex: null,
                 cancellationToken).ConfigureAwait(false);
 
@@ -99,6 +124,39 @@ public sealed class WimImageIndexService : IImageIndexService
                 },
                 exception.Message).ConfigureAwait(false);
             throw;
+        }
+        catch (IsoMediaException exception)
+        {
+            await LogAsync(
+                LogLevel.Error,
+                "image.index.failed",
+                new Dictionary<string, object?>
+                {
+                    ["path"] = image.FilePath
+                },
+                exception.Message).ConfigureAwait(false);
+            throw;
+        }
+        finally
+        {
+            if (mounted is not null && _isoMedia is not null)
+            {
+                try
+                {
+                    await _isoMedia.DismountAsync(mounted.IsoPath, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (IsoMediaException exception)
+                {
+                    await LogAsync(
+                        LogLevel.Warning,
+                        "image.index.iso-unmount-failed",
+                        new Dictionary<string, object?>
+                        {
+                            ["iso"] = mounted.IsoPath
+                        },
+                        exception.Message).ConfigureAwait(false);
+                }
+            }
         }
     }
 

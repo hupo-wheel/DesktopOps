@@ -29,8 +29,10 @@ internal static class BcdApprovalCli
     /// <summary>创建使用默认机器信任锚路径的 CNG 签发服务。</summary>
     /// <param name="runner">进程执行器。</param>
     /// <returns>CNG 签发服务。</returns>
-    public static CngBcdApprovalService CreateService(IProcessRunner runner)
-        => new(runner, DesktopOpsPaths.CreateDefault());
+    public static CngBcdApprovalService CreateService(
+        IProcessRunner runner,
+        BcdApprovalProtectionMode mode = BcdApprovalProtectionMode.Interactive)
+        => new(runner, DesktopOpsPaths.CreateDefault(), null, mode);
 
     /// <summary>当前会话是否具备可见交互桌面/控制台（CNG 高保护弹窗的前置条件）。</summary>
     /// <returns>具备交互桌面返回 true。</returns>

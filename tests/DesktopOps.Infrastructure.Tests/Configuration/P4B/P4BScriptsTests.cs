@@ -168,6 +168,22 @@ public sealed partial class P4BScriptsTests
     }
 
     [Fact]
+    public void BuildRollback_Secedit_Normalizes_Privilege_Principals_To_Sids()
+    {
+        var script = P4BScripts.BuildRollback(
+            "RB-secedit",
+            "secedit",
+            [],
+            [],
+            SeceditTemplate.Areas,
+            dryRun: false);
+
+        script.Should().Contain("rollback-secedit.inf").And.Contain("[Privilege Rights]")
+            .And.Contain("Translate([System.Security.Principal.SecurityIdentifier])");
+        DecodePayload(script).GetProperty("kind").GetString().Should().Be("secedit");
+    }
+
+    [Fact]
     public void BuildArchive_Uses_Compress_Archive()
     {
         var script = P4BScripts.BuildArchive(

@@ -14,7 +14,7 @@
 **Windows 本地重装全流程运维工具**  
 WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 
-[![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-brightgreen.svg)](LICENSE)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![WinUI 3](https://img.shields.io/badge/WinUI-3-0078D4)](https://learn.microsoft.com/windows/apps/winui/winui3/)
 [![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011%20x64-0078D4?logo=windows&logoColor=white)](docs/support-matrix.md)
@@ -168,7 +168,7 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 - **哈希**：SHA256 期望值可以自己填（64 位十六进制）；不匹配就立即失败，绝不覆盖已有对象。
 - **断点续传**：HTTP 用 `Range`/`If-Range`；本地和 SMB 按文件长度与修改时间判断；取消后断点保留。
 - **去重**：同一个 SHA256 只存一份，存放在 `C:\ProgramData\DesktopOps\cache\images\objects\<sha256>\<文件名>`，再获取就复用缓存。
-- **索引**：镜像向导里只读缓存里的 WIM/ESD 索引，ISO 与 `.swm` 拆分镜像会明确提示暂不支持；命令行 `image inspect --iso <文件>` 则会只读挂载 ISO 探测，结束后一定卸载并复查无残留。
+- **索引**：镜像向导读取缓存镜像的索引；WIM/ESD 直接读取，ISO 会只读挂载定位 `sources\install.wim`/`install.esd` 后读取索引并在 `finally` 卸载（预装应用探测同样支持 ISO），`.swm` 拆分镜像仍明确提示暂不支持；命令行 `image inspect --iso <文件>` 也会只读挂载探测并复查无残留。
 
 > [!TIP]
 > **终端记录**  
@@ -217,13 +217,13 @@ WinUI 3 · .NET 10 · GNOME 骨架 × Material 3 视觉
 走到执行那一步，终端要两把“共鸣密钥”：
 
 - **主确认串**：`DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>`，例如 `DEPLOY-R-0-3-WINDOWS-63`。卷标清洗后只能用字母、数字、点、下划线和中文，长度 1–32；卷标为空或不合法时回退成 `WINDOWS`；容量按 GB 向下取整；输入必须完全一致（区分大小写）。
-- **BCD 签名授权信封（`BCDSIG-v1...`）**：旧固定口令 `BCD-OVERWRITE-OK` 已废弃。现在必须在交互桌面用本机 CNG 密钥（`ForceHighProtection` 保护窗口：首次建钥在 Windows 安全中心设置并确认密钥保护密码后点“确定”，之后每次签发输入该密码并点“允许”）签发一张 ≤10 分钟有效的一次性信封：`DesktopOps.Cli deploy bcd-authorize --plan <deploy-plan.json>`，或让 `pe-guided prepare --mode auto`/界面最终确认自动弹 CNG 窗口。它绑定计划哈希/目标磁盘分区/作业号，PE 验签通过并在改 BCD 前记入一次性消费账本；旧口令、过期、篡改、换盘、换作业、重放都会被拒绝。详见 [docs/security.md](docs/security.md) 2.2。
+- **BCD 签名授权信封（`BCDSIG-v1...`）**：旧固定口令 `BCD-OVERWRITE-OK` 已废弃。`auto` 计划使用独立自动模式机器密钥（`DesktopOps-BcdApproval-Auto-v1`，不可导出、无 UI 策略）静默签发一张 ≤10 分钟有效的一次性信封并暂存自动信任锚 `security\bcd-trust-auto-v1.pub`，`pe-guided prepare --mode auto`、App 自动准备/注册与 `deploy bcd-authorize` 自动路径在非交互会话也无 CNG 弹窗、无需密码；`manual` 计划与手动签发仍使用人工机器密钥 `DesktopOps-BcdApproval-v1`（`ForceHighProtection` 保护窗口）并 fail-closed。信封绑定计划哈希/目标磁盘分区/作业号，PE 验签通过并在改 BCD 前记入一次性消费账本；旧口令、过期、篡改、换盘、换作业、重放都会被拒绝。详见 [docs/security.md](docs/security.md) 2.2。
 
 **PE 的那条线**是这样的：
 
 1. 程序**不自带 PE**，漂泊者需要自己准备一份合法的 **FirPE ISO**（当前清单适配 FirPE 2.1.1，靠结构识别而不是版本号）。
 2. `DesktopOps.Cli pe build --source <PE.iso> --output <目录>`：默认只生成构建计划（写到 `C:\ProgramData\DesktopOps\pe-builds`）；加 `--allow-mutations` 才会真正提取 WIM 副本、注入钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）和载荷。**源 ISO 只读，不会被改。**
-3. `DesktopOps.Cli pe boot register --wim <WIM> --allow-mutations`：把 PE 暂存到系统盘（默认 `C:\DesktopOpsPE`）并注册一次性引导序列。注册后请**优雅关机再开机**，别硬重置，免得丢 BCD 事务日志。这个工具不会自动重启电脑。（界面「部署向导」最终确认时才弹 CNG 保护窗口并签发信封；取消/不允许不会写部分授权、不会注册引导。）
+3. `DesktopOps.Cli pe boot register --wim <WIM> --allow-mutations`：把 PE 暂存到系统盘（默认 `C:\DesktopOpsPE`）并注册一次性引导序列。注册后请**优雅关机再开机**，别硬重置，免得丢 BCD 事务日志。这个工具不会自动重启电脑。（界面「部署向导」在执行中心再次确认写入 BCD 后才注册引导；自动模式静默签发信封，人工模式仍弹 CNG 保护窗口，失败都不会写部分授权或注册引导。）
 4. 进入 PE 后，FirPE 的 `pecmd.ini` 钩子会在收尾阶段调用 `DesktopOps.Cli.exe pe-guided --auto`，按计划装系统：分区、应用镜像、`bcdboot` 写引导、应用 `unattend.xml`。三种模式任选：`manual`（PE 里手动敲主确认串并粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封，最多 3 次）、`auto`（主确认串与签名信封已固化进计划，PE 侧还要 `--auto` 双保险，PE 启动时会完整验签信封）、`probe`（只演练，零变更不重启）。只有 `auto` 且计划里 `rebootOnSuccess=true` 才会自动重启。
 5. 一句话分工：**FirPE 负责把 PE 跑起来，DesktopOps 负责在 PE 里把系统装好。**
 
@@ -368,7 +368,8 @@ docs/                       使用与维护文档（见下方文档地图）
 | [docs/contributing.md](docs/contributing.md) | 开发环境、构建测试打包、Issue 提交 |
 | [docs/architecture.md](docs/architecture.md) | 分层职责、目录说明、远程能力边界 |
 | [docs/design-system.md](docs/design-system.md) | 界面设计系统（GNOME 骨架 × MD3 视觉） |
-| [docs/testing/README.md](docs/testing/README.md) | VM 集成测试分级、证据与报告说明 |
+| [docs/testing/README.md](docs/testing/README.md) | VM 集成测试分级、证据与报告说明、完整重装回归清单 |
+| [docs/testing/Full-Reinstall-Win10-Win11-test-report.md](docs/testing/Full-Reinstall-Win10-Win11-test-report.md) | Win10/Win11 四系统完整重装与 App v2 端到端测试报告 |
 | [README-ENVIRONMENT.md](README-ENVIRONMENT.md) | 开发环境分阶段说明、离线载荷与 NuGet 配置细节 |
 
 <p align="right"><a href="#toc">↑ 返回目录</a></p>
@@ -395,10 +396,10 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 1. **PE 镜像、Windows 镜像要漂泊者自己合法获取**：本仓库和 Release 都不内置、不下载任何 PE/Windows 镜像、厂商软件或驱动。
 2. 定制实现只是适配了 FirPE 公开的脚本钩子机制（`pecmd.ini` 内置 hook 阶段约定），**与 FirPE 项目没有任何官方关联**。
 3. 用 FirPE 做出来的定制产物（含 FirPE 组件的 WIM）**不要跟着本仓库或 Release 一起分发**；如果确实要分发，请自行遵守 FirPE 的授权条款（README 旧版写作 LPL 2.0，全称与具体条款以 FirPE 仓库的 LICENSE 为准）以及其中各个第三方组件各自的许可。
-4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MPL 2.0 许可提供。
+4. 注入的钩子脚本（`manifests/pe/assets/onBootFinished.cmd`）是本仓库自己写的纯 ASCII 脚本，同样按本仓库的 MITNC-1.1 许可提供。
 5. **美化小工具第三方说明**：UltraUXThemePatcher、MacType、OldNewExplorer 均不随本仓库或 Release 分发，仅在用户点击后从官方渠道下载或跳转官方页面；MacType 为 GPL-3.0 项目 `snowie2000/mactype`，仅按清单下载其官方发布包；成品主题由第三方站点致美化提供。字体修改模块基于 `Tatsu-syo/noMeiryoUI`（MIT）二创移植，详见上方“小工具二创说明”。安装或应用第三方主题、字体的风险由使用者自行承担，操作前请创建系统还原点。
 
-**免责声明**：本软件按 MPL 2.0 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
+**免责声明**：本软件按 MITNC-1.1 许可「按原样」提供，不附带任何担保（具体以 [LICENSE](LICENSE) 为准）。重装系统或修改配置可能导致数据丢失、开不了机，请先在虚拟机或能回滚的机器上验证好了再用于正式环境；使用风险由使用者自行承担。
 
 <p align="right"><a href="#toc">↑ 返回目录</a></p>
 
@@ -412,11 +413,12 @@ FirPE 项目地址：<https://github.com/FirPE-Team>（官方网站：<https://f
 
 重装系统这件事，说到底不是一场战斗，而是一次有准备的出发：先体检、再备料、画好地图、带好钥匙、一步一步走完，最后把该调的都调顺。DesktopOps Assistant 不替漂泊者做决定，它只负责把每一步摊开、把风险说清、把退路写好。
 
-本项目采用 [MPL 2.0（Mozilla Public License 2.0）](LICENSE) 开源：
+本项目采用 [MITNC-1.1（MIT + No Capture License）](LICENSE) 提供源码（source-available，非 OSI 认证开源协议）：
 
-- 可以自由使用、修改和商用。
-- 修改了本项目受 MPL 覆盖的源码文件后，需要继续按 MPL 2.0 公开改动后的文件源码；分发可执行文件（如 Release 里的安装包）时，也要按 MPL 2.0 的要求以合理方式提供对应源码。
-- 请保留文件中的版权与许可声明。
+- 除许可证第 2 节定义的“排除方”（Excluded Party）及其受限用途外，可以自由使用、复制、修改、合并、发布、分发、再许可和商用。
+- 分发副本或实质性部分时，必须保留版权声明、完整许可证文本、`LicenseRef-MITNC-1.1` SPDX 标识及相关权利管理信息。
+- 普通用户仍可把本项目内容交给第三方 AI 服务做本会话范围内的临时推理，但服务方不得留存、训练或用于其他被排除的用途。
+- 第三方组件与素材仍遵循其各自许可证，不因本项目换证而改变。
 - 完整条款见 [LICENSE](LICENSE)。
 
 祝你重装顺利，漂泊者，愿你的终端常亮、没有无音区。有问题欢迎来提 Issue。

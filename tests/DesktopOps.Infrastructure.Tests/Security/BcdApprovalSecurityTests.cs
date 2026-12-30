@@ -32,6 +32,33 @@ public sealed class BcdApprovalSecurityTests
     }
 
     [Fact]
+    public void CngUnattendedKeyPolicy_Uses_NoUi_NoExport_MachineKey_And_SeparateKeyName()
+    {
+        var parameters = CngBcdApprovalKeyPolicy.CreateUnattendedParameters();
+
+        CngBcdApprovalKeyPolicy.UnattendedKeyName.Should().Be("DesktopOps-BcdApproval-Auto-v1");
+        CngBcdApprovalKeyPolicy.GetKeyName(BcdApprovalProtectionMode.Unattended)
+            .Should().Be(CngBcdApprovalKeyPolicy.UnattendedKeyName);
+        CngBcdApprovalKeyPolicy.GetKeyName(BcdApprovalProtectionMode.Interactive)
+            .Should().Be(CngBcdApprovalKeyPolicy.KeyName);
+        parameters.ExportPolicy.Should().Be(CngExportPolicies.None);
+        parameters.KeyCreationOptions.Should().Be(CngKeyCreationOptions.MachineKey);
+        parameters.KeyUsage.Should().Be(CngKeyUsages.Signing);
+        parameters.Provider.Should().Be(CngProvider.MicrosoftSoftwareKeyStorageProvider);
+        parameters.UIPolicy.Should().BeNull();
+        parameters.ParentWindowHandle.Should().Be((nint)0);
+    }
+
+    [Fact]
+    public void TrustAnchor_AutoPath_IsDistinct_From_ManualPath()
+    {
+        BcdTrustAnchorStore.GetStagedTrustPath("C:\\stage", unattended: true)
+            .Should().EndWith("security\\" + BcdTrustAnchorStore.AutoTrustFileName);
+        BcdTrustAnchorStore.GetStagedTrustPath("C:\\stage")
+            .Should().EndWith("security\\" + BcdTrustAnchorStore.TrustFileName);
+    }
+
+    [Fact]
     public void BuildPublicKeyBlobFromParameters_Matches_Cng_Export()
     {
         using var key = new BcdApprovalTestKey();

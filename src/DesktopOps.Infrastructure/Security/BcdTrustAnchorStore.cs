@@ -48,8 +48,11 @@ public sealed record BcdTrustAnchorData(string FilePath, byte[] PublicKeyBlob, s
 /// <summary>BCD 授权信任公钥读写：固定文件名、拒绝重解析点、限制体积、校验 CNG P-256 类型与指纹。</summary>
 public static class BcdTrustAnchorStore
 {
-    /// <summary>信任公钥文件名。</summary>
+    /// <summary>人工模式信任公钥文件名。</summary>
     public const string TrustFileName = "bcd-trust-v1.pub";
+
+    /// <summary>自动模式（无人值守签名）信任公钥文件名。</summary>
+    public const string AutoTrustFileName = "bcd-trust-auto-v1.pub";
 
     /// <summary>暂存目录下信任公钥的固定相对目录。</summary>
     public const string TrustRelativeDirectory = "security";
@@ -60,10 +63,13 @@ public static class BcdTrustAnchorStore
     /// <summary>返回暂存目录下固定信任公钥路径。</summary>
     /// <param name="stagingDirectory">暂存根目录。</param>
     /// <returns>信任公钥完整路径。</returns>
-    public static string GetStagedTrustPath(string stagingDirectory)
+    public static string GetStagedTrustPath(string stagingDirectory, bool unattended = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingDirectory);
-        return Path.Combine(Path.GetFullPath(stagingDirectory), TrustRelativeDirectory, TrustFileName);
+        return Path.Combine(
+            Path.GetFullPath(stagingDirectory),
+            TrustRelativeDirectory,
+            unattended ? AutoTrustFileName : TrustFileName);
     }
 
     /// <summary>从文件加载并校验信任公钥；失败时返回 null 并给出错误。</summary>

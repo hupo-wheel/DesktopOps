@@ -72,31 +72,31 @@ DEPLOY-R-<磁盘号>-<分区号>-<卷标或序列号后4位>-<容量GB>
 
 ### 2.2 BCD 签名授权信封（`BCDSIG-v1`）
 
-**这是什么 / 为什么要这样**：方案 R 会清理旧 BCD 并重建引导，属于“覆盖引导”的破坏性操作。过去用的固定口令 `BCD-OVERWRITE-OK` 是公开常量，任何脚本都能直接抄上去自动确认，既不能证明有人在现场，也挡不住复制粘贴。现在改成 **CNG 签名的一次性授权信封**：只有拿着本机 CNG 私钥、并且在 Windows CNG 保护弹窗里点过确认，才能签出有效信封；信封把“这次计划哈希、目标磁盘/分区、作业号、有效期”全绑死，换计划、换盘、过期、换作业都不认。
+> **自动 / 人工两种保护模式（2026-12-30 起）**：`auto` 计划使用独立的自动模式机器密钥（`DesktopOps-BcdApproval-Auto-v1`：`MachineKey`、`Signing`、`ExportPolicy=None`、`UIPolicy=null`）直接签名并暂存 `security\bcd-trust-auto-v1.pub`，全程不弹窗、不需要人工输入，适配“全程自动重装”；`manual` 计划继续使用 `DesktopOps-BcdApproval-v1` 与 `ForceHighProtection` 弹窗，信任锚为 `security\bcd-trust-v1.pub`，两套密钥与信任锚隔离。自动模式不再证明“有人在现场”，其安全边界是本机管理员/ACL + 计划绑定 + 10 分钟有效期 + 一次性消费账本；人工模式保留人在场确认。
+
+**这是什么 / 为什么要这样**：方案 R 会清理旧 BCD 并重建引导，属于“覆盖引导”的破坏性操作。过去用的固定口令 `BCD-OVERWRITE-OK` 是公开常量，任何脚本都能直接抄上去自动确认，既不能证明有人在现场，也挡不住复制粘贴。现在改成 **CNG 签名的一次性授权信封**：只有拿着本机 CNG 私钥才能签出有效信封，信封把“这次计划哈希、目标磁盘/分区、作业号、有效期”全绑死，换计划、换盘、过期、换作业都不认。人工模式（`manual` 与手动签发）额外要求签名时必须通过 `ForceHighProtection` 的 Windows 安全中心弹窗确认；自动模式（`auto`）为满足全程自动重装，改用与人工钥隔离的自动机器密钥静默签发（无弹窗、无密码），但信封的验签、计划绑定、短 TTL 与一次性消费账本完全一致。
 
 它代替的是“BCD 覆盖确认串”这一把钥匙，**不再有固定答案**。`--bcd-token` 这个参数名和手动/自动确认流程保留，但值只接受 `BCDSIG-v1...` 信封；任何入口输入旧字面值 `BCD-OVERWRITE-OK` 都会得到迁移错误：`静态口令 BCD-OVERWRITE-OK 已废弃：请使用 CNG 签发的 BCDSIG-v1 签名授权信封（deploy bcd-authorize 签发）。`
 
 #### 2.2.1 正常会发生什么
 
-1. **本机首次签发**（主机端、交互桌面执行 `deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]`，或 `pe-guided prepare --mode auto` / App 最终确认自动触发）：
-   - 使用固定机器密钥名 `DesktopOps-BcdApproval-v1`，默认 KSP 为 `MicrosoftSoftwareKeyStorageProvider`，算法 ECDSA P-256；
-   - 建钥参数固定：`MachineKey`（本机所有管理员账户共用同一把机器密钥）、`CngKeyUsages.Signing`、`ExportPolicy=None`（私钥不可导出）、`UIPolicy=ForceHighProtection`（首次建钥/使用受保护密钥时 Windows 安全中心会弹出 CNG 保护窗口，App 传入主窗口句柄，CLI 传入控制台父句柄）；
-   - 弹窗真实长什么样（VM 实测）：首次建钥时窗口标题为 `Windows 安全中心`，标题文案“此应用需要创建加密密钥”，显示密钥名称 `DesktopOps BCD 覆盖授权` 与描述，并**要求输入两次“创建密码/确认密码”**（由 CNG 保护密钥用的强保护口令，DesktopOps 不保存、不记录；请自行记住），点“确定”才建钥；之后每次签名会弹出“需要凭据 / 若要允许此应用访问你的私钥，请输入密码”窗口，**输入刚才设置的密码并点“允许”**。点“取消/不允许”即签发失败（退出码 2），不会产生信封或部分授权；密钥建好后同一台机器后续签发都复用这把机器密钥；
-   - 只把**公钥**（72 字节 CNG ECC P-256 公钥 blob，`keyId` 为它的 SHA-256 小写十六进制）写到 `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub`；若某个 KSP 在 `ExportPolicy=None` 下连公钥 blob 都不让导出，就由公开参数拼出等价 72 字节 blob，**绝不导出私钥、绝不降级为可导出私钥或静态口令**；
-   - 把信任公钥复制到暂存根下的固定路径 `<暂存目录>\security\bcd-trust-v1.pub`，并用 `icacls` 把“父目录 + 文件”收紧为只允许 **Administrators + SYSTEM** 完全控制（失败即中止，fail-closed）。
+1. **本机首次签发**（主机端执行 `deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]`、`pe-guided prepare --mode auto`，或 App 自动准备/注册引导）：
+   - **自动模式（`auto`，默认）**：使用独立机器密钥名 `DesktopOps-BcdApproval-Auto-v1`，KSP `MicrosoftSoftwareKeyStorageProvider`，算法 ECDSA P-256；建钥参数固定为 `MachineKey`、`CngKeyUsages.Signing`、`ExportPolicy=None`（私钥不可导出）、`UIPolicy=null`（无 UI 提示），不传父窗口句柄。签名时直接静默完成，不弹 CNG 窗口、无需密码，在 WinRM/服务/重定向等非交互会话下同样可用。只把公钥写到 `C:\ProgramData\DesktopOps\security\bcd-trust-auto-v1.pub`，并暂存到 `<暂存目录>\security\bcd-trust-auto-v1.pub`。
+   - **人工模式（`manual` 与手动签发）**：使用机器密钥 `DesktopOps-BcdApproval-v1`，建钥参数固定为 `MachineKey`、`CngKeyUsages.Signing`、`ExportPolicy=None`、`UIPolicy=ForceHighProtection`（调用方传入主窗口/控制台父窗口句柄）。弹窗真实长什么样（VM 实测）：首次建钥时窗口标题为 `Windows 安全中心`，文案“此应用需要创建加密密钥”，要求输入两次“创建密码/确认密码”并点“确定”；之后每次签名提示“需要凭据 / 若要允许此应用访问你的私钥，请输入密码”，输入刚才设置的密码并点“允许”。点“取消/不允许”即签发失败（退出码 2），不产生信封或部分授权。公钥写到 `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub`，并暂存到 `<暂存目录>\security\bcd-trust-v1.pub`。密钥保护密码由 CNG 管理，DesktopOps 不保存、不记录。
+   - **两种模式共同规则**：只写入 72 字节 CNG ECC P-256 公钥 blob（`keyId` 为它的 SHA-256 小写十六进制）；若某个 KSP 在 `ExportPolicy=None` 下不让导出公钥 blob，则由公开参数拼出等价 72 字节 blob，绝不导出私钥、绝不降级为可导出私钥或静态口令。信任公钥用 `icacls` 把“父目录 + 文件”收紧为只允许 **Administrators + SYSTEM** 完全控制（失败即中止，fail-closed）；人工与自动的密钥名、信任公钥文件名与暂存路径彼此隔离，跨模式使用会被拒绝。
 2. **信封长相**：`BCDSIG-v1.<payloadBase64Url>.<signatureBase64Url>`，无填充 Base64Url，总长 ≤ 2048 字符；payload 是固定字段顺序的规范 JSON（`schemaVersion=1`、`action="BCD-OVERWRITE"`、`planSha256`、`jobId`、`diskNumber`、`windowsPartitionNumber`、`espPartitionNumber`、`bootMode`、`nonce`（16 字节随机值的 Base64Url）、`issuedAtUtc`、`expiresAtUtc`、`keyId`），字段顺序/大小写/时间格式被改过也判非法。签名用 ECDSA P-256 + SHA-256、P1363 固定 64 字节格式（`r || s`）。
 3. **有效期**：`expiresAtUtc > issuedAtUtc` 且总时长 ≤ **10 分钟**；`issuedAtUtc` 最多允许比当前时间晚 **2 分钟**（容忍时钟偏差）。过期或时间异常一律拒绝。
 4. **计划怎么带信封**：
    - v2 计划（`desktopops.deployment-plan`）的新字段是 `bcdApproval: { token: "BCDSIG-v1..." }`，只允许 `auto` 模式固化；旧字段 `bcdToken` 在 v2 里出现会报迁移错误。`DeploymentPlanHasher.Compute` 会排除 `planSha256`、`authorization`、`bcdApproval`、`progress`，所以“先签名、后写 Authorization/计划哈希”不会自引用，且旧计划（无 `bcdApproval`）的哈希完全不变；
    - v1 计划（`pe-guided prepare` 非 `--v2`）的 `bcdToken` 字段现在只放 `BCDSIG-v1...` 信封（同样仅 `auto` 可固化）；
    - `manual`/`probe` 计划不得固化信封；`probe` 只演练，不需要信封。
-5. **App 闭环**：`PrepareDeploymentAsync`（v2）默认只写未签名的 auto 计划；到最终确认/注册引导 `RegisterBootAsync` 时，`PeDeployService.TryAuthorizeStagedPlanAsync` 才调用 CNG 签名（传入主窗口句柄），成功后把 `Authorization` 和 `bcdApproval` 一起写回计划并做 Final 校验；点取消或失败则**不注册引导、不写部分授权**。若选 `manual`，App 只确保信任公钥已暂存并写人工授权，不往计划里塞信封。
+5. **App 闭环**：自动模式（默认）在准备/注册前调用 `CngBcdApprovalService` 的 `Unattended` 模式静默签发：v1 计划在 `PrepareAsync` 直接写入 `bcdToken` 并暂存 `bcd-trust-auto-v1.pub`；v2 计划在 `RegisterBootAsync` 前的 `TryAuthorizeStagedPlanAsync` 写入 `bcdApproval`（并补齐 `Authorization`）与自动信任锚；失败则**不注册引导、不写部分授权**。若选 `manual`，App 只确保人工信任公钥 `bcd-trust-v1.pub` 已暂存（可能弹 CNG 保护窗口）并写人工授权，不往计划里塞信封。执行中心在写入 BCD 前仍需二次确认，写入后由你点击“立即重启开始安装”，不会自动重启。
 6. **CLI**：
-   - `deploy bcd-authorize --plan <计划文件> [--out <envelope.txt>]`：在交互桌面签发；对 `auto` 计划把 `bcdApproval`（v2，同时补齐 `Authorization(ExpertFinal)`）或 `bcdToken`（v1）写回计划，并把 `--out` 写为纯信封文本（UTF-8 无 BOM）；对 `manual` 计划不改计划文件，只打印/写出信封，让你粘贴给 PE；非交互会话（WinRM/服务会话/标准输入输出重定向）会在签名前直接报 `BCD 授权签发失败：非交互会话无法显示 CNG 确认弹窗…` 并退出码 2（不会挂起等待，也不会降级）；
-   - `pe-guided prepare --mode auto`：未给 `--bcd-token` 时在交互桌面弹 CNG 确认签发；非交互会话（输入或输出被重定向/WinRM 等无法弹窗）必须显式提供有效 `--bcd-token <BCDSIG-v1...>`，否则退出码 **2** 并提示先运行 `deploy bcd-authorize`，**不会降级**；给了 `--bcd-token` 会先做结构 + 计划绑定 + 信任公钥验签；
+   - `deploy bcd-authorize --plan <计划文件> [--out <envelope.txt>]`：`auto` 计划在交互与非交互会话都直接静默签发（`DesktopOps-BcdApproval-Auto-v1`），把 `bcdApproval`（v2，同时补齐 `Authorization(ExpertFinal)`）或 `bcdToken`（v1）写回计划并暂存自动信任锚；`manual` 计划要求可见交互桌面，经 CNG 高保护弹窗签发，不改计划文件，只打印/写出信封让你粘贴给 PE。`--out` 写纯信封文本（UTF-8 无 BOM）。
+   - `pe-guided prepare --mode auto`：未给 `--bcd-token` 时直接静默用自动机器密钥签发并暂存 `security\bcd-trust-auto-v1.pub`，交互/非交互会话都不弹 CNG 窗口、不需要密码；若显式提供 `--bcd-token <BCDSIG-v1...>`，会先做结构 + 计划绑定 + **自动信任公钥**验签，验签失败退出码 2，不会降级；
    - `deploy --stage deploy` / `pe-guided` 的 `--bcd-token` 同样只收信封；`--stage deploy` 另需配套 `--bcd-public-key`（暂存信任公钥路径）、`--bcd-plan-sha256` 与 `--bcd-job-id`（信封绑定的计划哈希与作业号，必须成对提供）。
 7. **PE 侧怎么验**：
-   - `PeGuidedOrchestrator.RunAsync` 在加载计划、校验通过后、进入任何盘符/阶段前完成验签（此时 D08 还没格式化，暂存里的信任公钥可读）：只从“当前计划所在目录的固定相对路径 `security\bcd-trust-v1.pub`”读公钥；该文件及其整条目录链不得是重解析点/符号链接，大小必须在 64..128 且正好 72 字节，必须是合法 ECDSA P-256 公钥；**绝不信任信封自报公钥**；
+   - `PeGuidedOrchestrator.RunAsync` 在加载计划、校验通过后、进入任何盘符/阶段前完成验签（此时 D08 还没格式化，暂存里的信任公钥可读）：从“当前计划所在目录的固定相对路径”读取对应信任公钥——`auto` 计划只认 `security\bcd-trust-auto-v1.pub`，`manual` 计划只认 `security\bcd-trust-v1.pub`；该文件及其整条目录链不得是重解析点/符号链接，大小必须正好 72 字节且为合法 ECDSA P-256 公钥；**绝不信任信封自报公钥**；
    - `auto`：读取计划里固化的信封，校验 `keyId`、签名、时间、计划上下文（`planSha256`/`jobId`/磁盘/分区/`bootMode`）全部一致；
    - `manual`：提示不再显示固定答案，只显示主确认串 `DEPLOY-R-...` 与“请粘贴 BCDSIG-v1 信封”，人工输入主确认串 + 信封，最多 3 次，每次都用完整验签；信封由主机端 `deploy bcd-authorize` 现签（10 分钟内有效）；
    - 纵深防御：`DeployStageExecutor` 的 G03/D06 也会独立再验一次（不依赖 orchestrator 的结论）；验签结论在 G03 缓存后供后续步骤使用。
@@ -108,7 +108,7 @@ DEPLOY-R-<磁盘号>-<分区号>-<卷标或序列号后4位>-<容量GB>
 
 #### 2.2.2 出错了会怎样（全部 fail-closed）
 
-- CNG 弹窗被取消、无交互桌面、KSP 拒绝、`ForceHighProtection` 失败 → `BcdApprovalException`，App/CLI 返回错误（CLI 退出码 **2**），不产生信封、不写部分授权、不注册引导；
+- `manual` 模式 CNG 弹窗被取消、无交互桌面、KSP 拒绝、`ForceHighProtection` 失败，或自动模式建钥/签名/暂存失败 → `BcdApprovalException`，App/CLI 返回错误（CLI 退出码 **2**），不产生信封、不写部分授权、不注册引导；
 - 输入旧口令 `BCD-OVERWRITE-OK` → 迁移错误（见上），不会当成有效授权；
 - 信封格式/规范 JSON/Base64Url/长度非法、`schemaVersion`/`action` 不对、签名不是 64 字节 P1363 → 拒绝；
 - `keyId` 与信任公钥不一致、签名对不上（内容被改或非本机密钥签发）→ 拒绝；
@@ -120,7 +120,7 @@ DEPLOY-R-<磁盘号>-<分区号>-<卷标或序列号后4位>-<容量GB>
 
 #### 2.2.3 怎么自己检查
 
-- 看信任公钥：`Get-Item "$env:ProgramData\DesktopOps\security\bcd-trust-v1.pub"` 应为 72 字节；`icacls` 看是否只保留 Administrators 与 SYSTEM；暂存目录里同样有 `security\bcd-trust-v1.pub`；
+- 看信任公钥：自动模式看 `C:\ProgramData\DesktopOps\security\bcd-trust-auto-v1.pub` 与暂存目录 `security\bcd-trust-auto-v1.pub`，人工模式看 `bcd-trust-v1.pub`；均应为 72 字节，`icacls` 只保留 Administrators 与 SYSTEM；
 - 看签发输出：`deploy bcd-authorize` 会打印计划哈希、作业标识、公钥 `keyId`、有效期至、信任公钥路径，最后一行是信封；`--out` 文件是纯信封文本；
 - 看计划：`deploy-plan.json` 里 v2 是 `bcdApproval.token`，v1 是 `bcdToken`；`manual` 计划不应出现任何信封；
 - 看 PE 结果：`deploy-result.json` 的 G03/D06 步骤消息会写“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”，`D09d.bcd-approval-consume` 会写账本路径与“已写入一次性消费账本”/“同一作业重试：沿用已消费…”；
@@ -131,7 +131,7 @@ DEPLOY-R-<磁盘号>-<分区号>-<卷标或序列号后4位>-<容量GB>
 **能防住**：
 
 - 没有本机 CNG 私钥的脚本/自动化无法凭公开常量伪造信封；
-- 每次新造信封都必须通过 `ForceHighProtection` 的 Windows 安全中心 CNG 保护窗口（首次设置/确认密钥保护密码，之后输入该密码并点“允许”；取消/不允许即失败，无静默降级分支）；
+- 人工模式每次新造信封都必须通过 `ForceHighProtection` 的 Windows 安全中心 CNG 保护窗口（首次设置/确认密钥保护密码，之后输入该密码并点“允许”；取消/不允许即失败，无静默降级分支）；自动模式使用独立的不可导出自动机器密钥静默签发，不要求现场人工确认，但同样绑定计划/目标/作业/10 分钟有效期与一次性消费账本，并受本机管理员/ACL 边界保护；
 - 改计划、换盘/分区、换作业、过期、未来签发、旧常量提交、篡改信封负载/签名、替换成非可信公钥（`keyId` 不符）全部拒绝；
 - 同一个信封在消费账本记录后被另一作业/计划重放会被拒绝。
 
@@ -139,7 +139,7 @@ DEPLOY-R-<磁盘号>-<分区号>-<卷标或序列号后4位>-<容量GB>
 
 - 已经取得**管理员或 SYSTEM 权限**、能控制当前进程、暂存目录或引导后续命令的攻击者，可以绕过 DesktopOps 直接调用 `bcdedit`/`bcdboot`，或替换信任公钥文件，或窃取尚未消费的预授权信封（bearer capability）；这不是应用层确认串能解决的，需要 Secure Boot、BitLocker 预启动 PIN、WDAC/AppLocker 等 OS 策略兜底；
 - 预授权 `auto` 信封在 10 分钟有效期内、消费之前，谁拿到信封原文谁就能在匹配的同一计划/作业上使用；ACL、短 TTL、一次性消费账本只是把窗口压小；
-- CNG 保护窗口证明的是“当前交互会话里有人知道密钥保护密码并点了允许”；它不是 Windows 登录身份认证，不提供抗抵赖或远程审计意义上的“人机在场证明”，密钥保护密码仍可能被当前用户泄露或被拥有管理员权限的攻击者重置/重建密钥；
+- 人工模式的 CNG 保护窗口仅证明“当前交互会话里有人知道密钥保护密码并点了允许”；它不是 Windows 登录身份认证，不提供抗抵赖或远程审计意义上的“人机在场证明”，密钥保护密码仍可能被当前用户泄露或被拥有管理员权限的攻击者重置/重建密钥；自动模式不声称“人在现场”，其 `UIPolicy=null` 密钥攻击者可被同样管理员权限直接调用，因此安全强度依赖 ACL、短 TTL 与一次性消费账本；
 - 信任公钥由本机生成（每台机器一把，不依赖发布者私钥分发到终端），并由 ACL 保护；它不作为信封自报字段被信任，所以“信封里自带公钥”的方案不会通过。
 
 #### 2.2.5 旧静态口令迁移
@@ -257,7 +257,7 @@ Windows 应答文件规范要求账户密码以节点形式写进 `unattend.xml`
 
 - `remote configure` 写入的东西：`remote rollback --target <主机> --allow-mutations` 会消费目标机 `C:\ProgramData\DesktopOps\state\p4b\backup` 下的 B01 备份逐项还原；但不会撤销已写入注册表之外的副作用（比如服务重启）。
 - 离线注册表注入：执行前会自动备份 hive 到 `<盘根>\DesktopOpsBackup\<时间戳>`。
-- `pe boot register`：`pe boot unregister --allow-mutations` 取消一次性引导并清暂存（暂存里的 `security\bcd-trust-v1.pub` 随之清掉；`C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` 是本机信任锚，不会被自动删）。
+- `pe boot register`：`pe boot unregister --allow-mutations` 取消一次性引导并清暂存（暂存里的 `security\bcd-trust-auto-v1.pub`/`security\bcd-trust-v1.pub` 随之清掉；`C:\ProgramData\DesktopOps\security\` 下的本机信任锚不会随暂存删除，可在确认不再使用对应模式的密钥后人工清理）；
 - BCD 授权信封：有效期 ≤ 10 分钟且消费后不可跨作业/跨计划重放；过期或需要重试时重新运行 `deploy bcd-authorize --plan <计划文件>` 签发，不要手工复制/改写计划或账本。
 - `pe build`：源 ISO 只读，不需要回滚；不想要了删输出目录即可。
 - `unattend` 导出：删对应时间戳目录。

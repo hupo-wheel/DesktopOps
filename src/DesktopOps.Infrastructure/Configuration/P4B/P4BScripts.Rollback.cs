@@ -89,8 +89,50 @@ if ($cfg.kind -eq 'secedit') {
         Add-Change 'rollback:secedit' '(current policy)' ('configure from ' + $beforeInf) 'restore'
         if (-not $dryRun) {
             [IO.Directory]::CreateDirectory($stateRoot) | Out-Null
+            $restoreInf = $beforeInf
+            try {
+                $raw = [IO.File]::ReadAllBytes($beforeInf)
+                $isUnicode = ($raw.Length -ge 2 -and $raw[0] -eq 0xFF -and $raw[1] -eq 0xFE)
+                $text = if ($isUnicode) { [Text.Encoding]::Unicode.GetString($raw) } else { [Text.Encoding]::UTF8.GetString($raw) }
+                if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+                $lines = $text -split "`r?`n"
+                $normalized = New-Object System.Collections.Generic.List[string]
+                $inRights = $false
+                $hasRights = $false
+                foreach ($line in $lines) {
+                    $trim = $line.Trim()
+                    if ($trim.StartsWith('[')) { $inRights = ($trim -ieq '[Privilege Rights]') }
+                    if ($inRights -and -not $trim.StartsWith('[') -and $trim.Contains('=')) {
+                        $eq = $line.IndexOf('=')
+                        $name = $line.Substring(0, $eq).Trim()
+                        $principals = New-Object System.Collections.Generic.List[string]
+                        foreach ($part in $line.Substring($eq + 1).Split(',')) {
+                            $token = $part.Trim()
+                            if (-not $token) { continue }
+                            if ($token.StartsWith('*')) { $sidText = $token }
+                            else {
+                                try {
+                                    $sid = (New-Object System.Security.Principal.NTAccount($token)).Translate([System.Security.Principal.SecurityIdentifier])
+                                    $sidText = '*' + $sid.Value
+                                }
+                                catch { continue }
+                            }
+                            if (-not $principals.Contains($sidText)) { $principals.Add($sidText) }
+                        }
+                        $normalized.Add($name + ' = ' + ($principals -join ','))
+                        $hasRights = $true
+                        continue
+                    }
+                    $normalized.Add($line)
+                }
+                if ($hasRights) {
+                    $restoreInf = Join-Path $stateRoot 'rollback-secedit.inf'
+                    [IO.File]::WriteAllText($restoreInf, ($normalized -join "`r`n"), [Text.Encoding]::Unicode)
+                }
+            }
+            catch { $restoreInf = $beforeInf }
             $sdbPath = Join-Path $stateRoot 'rollback.sdb'
-            & secedit.exe /configure /db $sdbPath /cfg $beforeInf /areas @($cfg.areas) /log (Join-Path $stateRoot 'rollback-secedit.log') /overwrite /quiet | Out-Null
+            & secedit.exe /configure /db $sdbPath /cfg $restoreInf /areas @($cfg.areas) /log (Join-Path $stateRoot 'rollback-secedit.log') /overwrite /quiet | Out-Null
             if ($LASTEXITCODE -ne 0) { throw ('secedit 回滚失败，退出码 ' + $LASTEXITCODE) }
         }
     }

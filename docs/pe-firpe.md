@@ -82,7 +82,7 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 | 模式 | 确认方式 | 行为 |
 |---|---|---|
 | `manual` | PE 里人工键入主确认串，再粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封（先用 `deploy bcd-authorize --plan <计划>` 签发，≤10 分钟有效；最多 3 次） | 实跑部署链；重启由用户按键确认 |
-| `auto` | 确认串由准备端固化在计划里；BCD 签名信封在交互桌面由 CNG 弹窗签发（或显式 `--bcd-token <BCDSIG-v1...>`），PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
+| `auto` | 确认串由准备端固化在计划里；BCD 签名信封由准备端用独立自动模式机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发（`UIPolicy=null`，无 CNG 弹窗、无需密码，非交互会话也可用），或显式传入 `--bcd-token <BCDSIG-v1...>`；信任锚为 `security\bcd-trust-auto-v1.pub`；PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
 | `probe` | 无需确认串/信封 | 只演练渲染，零变更、不重启 |
 
 其它常用参数：
@@ -94,7 +94,7 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 | `--windows-letter` / `--esp-letter` / `--windows-label` | 盘符与卷标，默认 `W:` / `S:` / `WINDOWS` |
 | `--driver-dirs a;b` / `--driver-packages a;b` | 离线驱动目录与补丁包（`.msu`/`.cab`） |
 | `--first-boot-evidence` / `--first-boot-evidence-share <unc>` | 注册首登 SYSTEM 任务回收证据与清理报告（执行后自删）；可选额外复制到共享 |
-| `--bcd-token <BCDSIG-v1...>` | 仅接受签名授权信封（旧口令 `BCD-OVERWRITE-OK` 已废弃）；auto 模式未给时在交互桌面弹 CNG 保护窗口（首次建钥设置并确认保护密码，之后输入该密码并允许），非交互会话必须显式提供否则直接退出码 2 |
+| `--bcd-token <BCDSIG-v1...>` | 仅接受签名授权信封（旧口令 `BCD-OVERWRITE-OK` 已废弃）；auto 模式未给时直接静默用自动机器密钥签发（无 CNG 弹窗、交互/非交互均可）；显式提供时按自动信任公钥验签；manual 模式不固化信封 |
 | `--v2` | 生成 v2 闭环计划（`desktopops.deployment-plan`）：自动算 `planSha256`、写暂存期望文件清单；`--mode auto` 时写入一次性授权 `Authorization` 与 `bcdApproval`，PE 侧缺授权/信封即拒绝 |
 
 > 新版本计划建议用 `--v2`：它把计划内容和授权绑在一起，PE 侧改一个字节都能发现。

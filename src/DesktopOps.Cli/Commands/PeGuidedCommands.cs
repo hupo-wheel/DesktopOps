@@ -119,7 +119,20 @@ internal static class PeGuidedCommands
         input = PeGuidedPlanFactory.WithAutoConfirmToken(input);
         using var sink = CliRuntime.CreateLogger(out var logger);
         var runner = new ProcessRunner(logger);
-        var orchestrator = new PeGuidedOrchestrator(runner, new ProcessEnvironmentProbe(runner), null, logger);
+        var trustStager = new CngBcdApprovalService(
+            runner,
+            DesktopOpsPaths.CreateDefault(),
+            null,
+            mode == PeGuidedMode.Auto
+                ? BcdApprovalProtectionMode.Unattended
+                : BcdApprovalProtectionMode.Interactive);
+        var orchestrator = new PeGuidedOrchestrator(
+            runner,
+            new ProcessEnvironmentProbe(runner),
+            null,
+            logger,
+            null,
+            trustStager);
         var templatesFull = Path.GetFullPath(templatesRoot);
         var interactive = !Console.IsInputRedirected && !Console.IsOutputRedirected;
 
@@ -327,15 +340,15 @@ internal static class PeGuidedCommands
                 return (null, "提供的 --bcd-token 非法：" + string.Join("；", bindingErrors));
             }
 
-            var stagingTrust = BcdTrustAnchorStore.GetStagedTrustPath(stagingDirectory);
+            var stagingTrust = BcdTrustAnchorStore.GetStagedTrustPath(stagingDirectory, unattended: true);
             var localTrust = Path.Combine(
                 DesktopOpsPaths.CreateDefault().RootDirectory,
                 BcdTrustAnchorStore.TrustRelativeDirectory,
-                BcdTrustAnchorStore.TrustFileName);
+                BcdTrustAnchorStore.AutoTrustFileName);
             var trustPath = File.Exists(stagingTrust) ? stagingTrust : File.Exists(localTrust) ? localTrust : null;
             if (trustPath is null)
             {
-                return (null, "未找到 BCD 授权信任公钥：请先在交互桌面运行 deploy bcd-authorize --plan <计划文件>（会写入暂存目录 security\\bcd-trust-v1.pub）。");
+                return (null, "未找到自动模式 BCD 授权信任公钥：请重新执行 pe-guided prepare --mode auto 生成计划（会写入暂存目录 security\\" + BcdTrustAnchorStore.AutoTrustFileName + "）。");
             }
 
             var verifyErrors = BcdApprovalCli.VerifyWithTrustAnchor(trustPath, token, context, DateTimeOffset.UtcNow);
@@ -344,21 +357,19 @@ internal static class PeGuidedCommands
                 : (null, "提供的 --bcd-token 验签失败：" + string.Join("；", verifyErrors));
         }
 
-        if (!interactive)
-        {
-            return (null, "非交互会话无法显示 CNG 确认弹窗：请提供 --bcd-token <BCDSIG-v1...>（先在交互桌面运行 deploy bcd-authorize --plan <计划文件> 签发），不会降级为静态口令。");
-        }
-
         try
         {
-            using var service = BcdApprovalCli.CreateService(runner);
+            using var service = BcdApprovalCli.CreateService(
+                runner,
+                BcdApprovalProtectionMode.Unattended);
             var result = await service.SignAsync(new CngBcdApprovalRequest(
-                context, BcdApprovalCli.ConsoleWindowHandle)).ConfigureAwait(false);
+                context, 0)).ConfigureAwait(false);
+            await service.StageTrustAnchorAsync(stagingDirectory).ConfigureAwait(false);
             return (result.Token, null);
         }
         catch (BcdApprovalException exception)
         {
-            return (null, "CNG 签发 BCD 授权信封失败：" + exception.Message);
+            return (null, "自动签发 BCD 授权信封失败：" + exception.Message);
         }
     }
 

@@ -1,5 +1,7 @@
 # CNG 弹窗与 PE 验签手测 Checklist（一次性快照 VM）
 
+> **范围说明（2026-12-30 自动签名改造后）**：本清单针对 **manual 人工模式**（`DesktopOps-BcdApproval-v1` + `ForceHighProtection` CNG 弹窗、`bcd-trust-v1.pub`）。`auto` 自动模式已改为独立自动机器密钥 `DesktopOps-BcdApproval-Auto-v1`（`UIPolicy=null`）静默签发、`bcd-trust-auto-v1.pub` 隔离信任锚，无 CNG 弹窗/密码，其在非交互会话与真实 PE 中的验证见 [Full-Reinstall-Win10-Win11-test-report.md](Full-Reinstall-Win10-Win11-test-report.md)；本清单中涉及 auto 计划的旧描述仅作历史记录，执行手测时请以 manual 模式操作为准。
+
 > 为什么要单独列 Checklist：`ForceHighProtection` 弹窗、机器级 CNG 密钥、真实 PE 验签与一次性消费账本属于**系统级/交互式**验证，自动化单测只能覆盖纯密码学、策略参数和模拟流程。手测必须在**一次性、已打好快照的测试 VM**里做，逐项打勾并留档，不能写成“已验证”之前先打勾。
 >
 > 相关文档：[security.md](../security.md) 2.2（机制与威胁边界）、[cli-reference.md](../cli-reference.md) 3.4（`deploy bcd-authorize`）、[testing/README.md](README.md) 第 11 节（测试说明与证据要求）。

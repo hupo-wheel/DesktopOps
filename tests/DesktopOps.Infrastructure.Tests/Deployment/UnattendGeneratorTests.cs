@@ -157,6 +157,10 @@ public sealed class UnattendGeneratorTests
         commands.Select(command => command.Element(ns + "Order")!.Value).Should().Equal("1", "2");
         commands[1].Element(ns + "Path")!.Value.Should().Be(UnattendBuilder.BypassNroCommand);
         xml.Should().Contain("<HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>");
+        var autoLogon = document.Descendants(ns + "AutoLogon").Single();
+        autoLogon.Element(ns + "Enabled")!.Value.Should().Be("true");
+        autoLogon.Element(ns + "LogonCount")!.Value.Should().Be("1");
+        autoLogon.Element(ns + "Username")!.Value.Should().Be("Administrator");
     }
 
     [Fact]

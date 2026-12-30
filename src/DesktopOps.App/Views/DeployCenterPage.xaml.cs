@@ -35,7 +35,6 @@ public sealed partial class DeployCenterPage : Page
         InitializeComponent();
         Run.TerminalLines.CollectionChanged += OnTerminalLinesChanged;
         Loaded += OnLoaded;
-        Unloaded += (_, _) => PeViewModel.StopAutoRebootCountdown();
     }
 
     /// <summary>导出配置包与部署计划显示模型。</summary>
@@ -54,7 +53,7 @@ public sealed partial class DeployCenterPage : Page
         await PeViewModel.RefreshAsync();
         if (_services.ConsumeExecutionStart())
         {
-            await PeViewModel.StartDeploymentAsync(autoAdvance: true);
+            await PeViewModel.StartDeploymentAsync();
         }
     }
 
@@ -230,7 +229,7 @@ public sealed partial class DeployCenterPage : Page
 
     private async void OnStartDeploymentClick(object sender, RoutedEventArgs e)
     {
-        await PeViewModel.StartDeploymentAsync(autoAdvance: true);
+        await PeViewModel.StartDeploymentAsync();
     }
 
     private async void OnChangeImageClick(object sender, RoutedEventArgs e)
@@ -342,7 +341,7 @@ public sealed partial class DeployCenterPage : Page
     private async void OnRetryClick(object sender, RoutedEventArgs e)
     {
         PeViewModel.ResetLoop();
-        await PeViewModel.StartDeploymentAsync(autoAdvance: true);
+        await PeViewModel.StartDeploymentAsync();
         await PeViewModel.RefreshAsync();
     }
 

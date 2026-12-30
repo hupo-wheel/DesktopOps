@@ -1,6 +1,7 @@
 using DesktopOps.Core.Images;
 using DesktopOps.Infrastructure.Dism;
 using DesktopOps.Infrastructure.Images;
+using DesktopOps.Infrastructure.Processes;
 using FluentAssertions;
 using Moq;
 
@@ -67,7 +68,83 @@ public sealed class WimImageIndexServiceTests
     }
 
     [Fact]
-    public async Task GetIndexes_Rejects_Iso_Without_Calling_Dism()
+    public async Task GetIndexes_Mounts_Iso_And_Dismounts_After_Dism()
+    {
+        using var workspace = new TestWorkspace();
+        var isoPath = workspace.CreateFile("install.iso", "test");
+        var mountedImagePath = workspace.CreateFile("sources/install.wim", "test");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                return requests.Count == 1
+                    ? new ProcessResult(0, "DESKTOPOPS_ISO=E\r\n", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            });
+        var isoMedia = new IsoMediaMounter(
+            runner.Object,
+            _ => mountedImagePath,
+            readOsVersion: _ => null);
+        var dism = new Mock<IDismService>(MockBehavior.Strict);
+        dism.Setup(item => item.GetWimInfoAsync(
+                mountedImagePath,
+                null,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new WimInfo(mountedImagePath,
+            [
+                new WimImageInfo(1, "Windows 11 Pro", Description: "Pro", SizeBytes: 123)
+            ]));
+        var service = new WimImageIndexService(dism.Object, isoMedia: isoMedia);
+
+        var indexes = await service.GetIndexesAsync(CreateCachedImage(isoPath, "install.iso"));
+
+        indexes.Should().ContainSingle();
+        indexes[0].Name.Should().Be("Windows 11 Pro");
+        requests.Should().HaveCount(2);
+        dism.Verify(item => item.GetWimInfoAsync(
+            mountedImagePath,
+            null,
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetIndexes_Dismounts_Iso_When_Dism_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        var isoPath = workspace.CreateFile("install.iso", "test");
+        var mountedImagePath = workspace.CreateFile("sources/install.wim", "test");
+        var requests = new List<ProcessRequest>();
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        runner.Setup(item => item.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest request, CancellationToken _) =>
+            {
+                requests.Add(request);
+                return requests.Count == 1
+                    ? new ProcessResult(0, "DESKTOPOPS_ISO=E\r\n", string.Empty, TimeSpan.FromSeconds(1))
+                    : new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1));
+            });
+        var isoMedia = new IsoMediaMounter(
+            runner.Object,
+            _ => mountedImagePath,
+            readOsVersion: _ => null);
+        var dism = new Mock<IDismService>(MockBehavior.Strict);
+        dism.Setup(item => item.GetWimInfoAsync(
+                mountedImagePath,
+                null,
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DismException("DISM 失败", exitCode: 87));
+        var service = new WimImageIndexService(dism.Object, isoMedia: isoMedia);
+
+        Func<Task> action = () => service.GetIndexesAsync(CreateCachedImage(isoPath, "install.iso"));
+
+        await action.Should().ThrowAsync<DismException>();
+        requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task GetIndexes_Rejects_Iso_When_IsoMounter_Not_Configured()
     {
         using var workspace = new TestWorkspace();
         var isoPath = workspace.CreateFile("install.iso", "test");

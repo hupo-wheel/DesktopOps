@@ -24,9 +24,9 @@
 
 | 项 | 支持 | 说明 |
 |---|---|---|
-| 镜像内系统版本 | Windows 10 22H2 已实测（如 zh-CN `install.wim`）；其它版本未逐一验证 | 26H1 只做过系统优化项测试，不等于完整重装验证 |
-| 镜像格式（向导索引） | WIM、ESD | 向导里只读缓存内 WIM/ESD 索引；ISO 与 `.swm` 明确提示暂不支持 |
-| 镜像格式（CLI 探测） | ISO 只读挂载探测 | `image inspect --iso`；结束自动卸载 |
+| 镜像内系统版本 | Windows 10 22H2、Windows 10 LTSC 2019、Windows 11 26H2、Windows 11 LTSC 2024 已做完整重装与 App v2 端到端实测 | 详见 [testing/Full-Reinstall-Win10-Win11-test-report.md](testing/Full-Reinstall-Win10-Win11-test-report.md)；其它版本未逐一验证 |
+| 镜像格式（向导索引与探测） | WIM、ESD、ISO | WIM/ESD 直接读取；ISO 自动只读挂载定位 `sources\install.wim`/`install.esd`，索引与预装应用探测结束都在 `finally` 卸载；`.swm` 明确提示暂不支持 |
+| 镜像格式（CLI 探测） | ISO 只读挂载探测 | `image inspect --iso`；结束自动卸载并复查无残留 |
 | 部署应用 | `install.wim` / `install.esd` 均可 `/Apply-Image` | 规则 C06：一视同仁 |
 | MCT 加密 ESD | 不支持离线挂载 | NetFx3 跳过并进人工待办（规则 P05） |
 | `.swm` 拆分镜像 | 不支持 | — |
@@ -42,7 +42,7 @@
 |---|---|---|
 | 引导方式 | 借 FirPE（当前适配 2.1.1） | 结构指纹：卷标 `^FIRPE`、`BOOT/11PEX64.WIM`、`BOOT/BOOT.SDI`、`BOOT/BCD`、WIM ≥ 512 MB |
 | 引导注册 | 一次性 bootsequence（`pe boot register`） | 暂存必须在系统盘，默认 `C:\DesktopOpsPE` |
-| PE 模式 | `manual` / `auto` / `probe` | manual 最多 3 次确认串；auto 还需 PE 命令行 `--auto` 且仅在 `rebootOnSuccess=true` 时自动重启；probe 永不重启 |
+| PE 模式 | `manual` / `auto` / `probe` | manual 最多 3 次确认串，主机端 CNG 高保护（`ForceHighProtection`）签发信封；auto 使用独立自动机器密钥静默签发（无 CNG 弹窗/密码），PE 还需命令行 `--auto` 且仅在 `rebootOnSuccess=true` 时自动重启；probe 永不重启 |
 | PE 构建 | WIM 副本 + 钩子 + 载荷 | 不改源 ISO；默认 dry-run |
 | 虚拟机演练 | VMware Workstation（`deploy --stage host` 默认 `vmrun` 路径） | 非 VMware 环境未验证 |
 | 测试远程通道 | WinRM（默认端口 5985） | 目标必须显式指定且不能是本机；修改本机 TrustedHosts 属人工红线 |

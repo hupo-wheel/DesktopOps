@@ -158,14 +158,14 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 **防什么**：阻塞脚本/自动化用公开固定口令自动确认“覆盖 BCD”，并阻止同一授权被换计划/换作业重放；详见 [security.md](security.md) 2.2。
 
 **正常怎么走**（按阶段号）：
-1. **主机端签发**：`deploy bcd-authorize --plan <计划>`（或 `pe-guided prepare --mode auto` 交互 / App 最终确认 `RegisterBootAsync`）→ `CngBcdApprovalService` 用 CNG 机器密钥 `DesktopOps-BcdApproval-v1`（`ForceHighProtection` 弹窗、私钥不可导出）签名 → 生成 `BCDSIG-v1...` 信封，绑定 `planSha256` / `jobId` / 磁盘 / 分区 / `bootMode` / nonce / ≤10 分钟有效期；公钥写到 `%ProgramData%\DesktopOps\security\bcd-trust-v1.pub`，再复制到暂存 `<staging>\security\bcd-trust-v1.pub` 并收紧 ACL 为 Administrators + SYSTEM。
-2. **进入 PE 前/早期（D08 之前）验签**：`PeGuidedOrchestrator.RunAsync` 加载计划后、进入任何盘符/阶段前，从计划目录固定相对路径读信任公钥（拒绝重解析点、尺寸不对、非 P-256），用 `BcdApprovalEnvelope.Verify` 完整验签（keyId → 签名 → 时间 → 计划上下文）；`auto` 读计划固化信封，`manual` 由人粘贴信封（最多 3 次）。同时 `DeployStageExecutor` 的 **G03.preflight-tokens** 独立再做一次纵深验签，结论缓存给 D06 和后续步骤。必须在 D08 之前做完，是因为若目标系统盘就是当前 C:，暂存目录会在 D08 被格式化，不能等到 D10 才读暂存里的公钥。
+1. **主机端签发**：`deploy bcd-authorize --plan <计划>`、`pe-guided prepare --mode auto` 或 App 自动准备/注册（`PrepareAsync` / `RegisterBootAsync` 的 `TryAuthorizeStagedPlanAsync`）→ `CngBcdApprovalService` 按模式选择密钥：`auto` 使用 `DesktopOps-BcdApproval-Auto-v1`（`Unattended`：`UIPolicy=null`、无弹窗、无密码，信任锚 `security\bcd-trust-auto-v1.pub`），`manual` 使用 `DesktopOps-BcdApproval-v1`（`ForceHighProtection` 弹窗、私钥不可导出，信任锚 `security\bcd-trust-v1.pub`）→ 生成 `BCDSIG-v1...` 信封，绑定 `planSha256` / `jobId` / 磁盘 / 分区 / `bootMode` / nonce / ≤10 分钟有效期；公钥写到 `%ProgramData%\DesktopOps\security\`，再复制到暂存 `<staging>\security\` 并收紧 ACL 为 Administrators + SYSTEM；两套密钥与信任锚隔离。
+2. **进入 PE 前/早期（D08 之前）验签**：`PeGuidedOrchestrator.RunAsync` 加载计划后、进入任何盘符/阶段前，从计划目录固定相对路径按模式读信任公钥（auto 只认 `bcd-trust-auto-v1.pub`，manual 只认 `bcd-trust-v1.pub`；拒绝重解析点、尺寸不对、非 P-256），用 `BcdApprovalEnvelope.Verify` 完整验签（keyId → 签名 → 时间 → 计划上下文）；`auto` 读计划固化信封，`manual` 由人粘贴信封（最多 3 次）。同时 `DeployStageExecutor` 的 **G03.preflight-tokens** 独立再做一次纵深验签，结论缓存给 D06 和后续步骤。必须在 D08 之前做完，是因为若目标系统盘就是当前 C:，暂存目录会在 D08 被格式化，不能等到 D10 才读暂存里的公钥。
 3. **应用映像之后（D09c 之后、D09e/D10 之前）写一次性账本**：**D09d.bcd-approval-consume** 调 `BcdApprovalConsumptionStore.Consume` 原子写入 `S:\EFI\DesktopOps\bcd-approval-consumed.json`（UEFI，ESP 从 D03 分配、D09e 只删 `EFI\Microsoft\Boot\BCD` 及日志，不删此目录）或 `W:\DesktopOps\bcd-approval-consumed.json`（Legacy 目标系统卷，D09 应用后可用）。同一 job+plan 中断重试幂等；跨 job/plan 重放拒绝；账本写失败立即阻断，**D09e.clear-esp-bcd 与 D10.bcdboot 都不会执行**。
 4. **真正改引导**：D09e 清旧 ESP BCD → D10 `bcdboot` 重建 → D11/D12；成功后收尾清 bootsequence 沿用已消费记录，不二次索要授权。
 
 **出错了会怎样**：验签失败/过期/篡改/旧口令/信任公钥缺失或被换成重解析点 → 在 G03 或编排器直接 Guard（退出码 2），不进入部署链；账本写失败或重放 → D09d 阻断，不碰 BCD；全部 fail-closed，不降级为静态口令。
 
-**怎么自己检查**：`deploy-result.json` 看 G03/D06 消息（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）和 `D09d.bcd-approval-consume` 消息；主机端看暂存 `security\bcd-trust-v1.pub`（72 字节）与 `deploy-plan.json` 的 `bcdApproval.token`（v2）或 `bcdToken`（v1 auto）；单测见 `BcdApprovalEnvelopeTests`、`BcdApprovalSecurityTests`、`DeployStageExecutorTests`、`PeGuidedTests`。
+**怎么自己检查**：`deploy-result.json` 看 G03/D06 消息（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）和 `D09d.bcd-approval-consume` 消息；主机端看暂存 `security\bcd-trust-auto-v1.pub`（auto）或 `security\bcd-trust-v1.pub`（manual，72 字节）与 `deploy-plan.json` 的 `bcdApproval.token`（v2）或 `bcdToken`（v1 auto）；单测见 `BcdApprovalEnvelopeTests`、`BcdApprovalSecurityTests`、`DeployStageExecutorTests`、`PeGuidedTests`。
 
 ## 5. 远程能力（remote / WinRM）到底算不算“远程控制工具”
 

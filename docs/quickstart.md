@@ -79,7 +79,8 @@
 | `pe-boot\` | PE 引导注册的状态、计划与报告 |
 | `jobs\` | 部署作业（`job.json` 与 `deploy-plan.json`） |
 | `credentials\<名字>.bin` | DPAPI 加密的远程凭据（只有用远程命令/测试时才需要） |
-| `security\bcd-trust-v1.pub` | 本机 CNG BCD 授权信任公钥（72 字节，仅 Administrators + SYSTEM 完全控制；由本机生成，不是密码） |
+| `security\bcd-trust-v1.pub` | 人工模式 BCD 授权信任公钥（72 字节，仅 Administrators + SYSTEM 完全控制；由本机 CNG 密钥生成，不是密码） |
+| `security\bcd-trust-auto-v1.pub` | 自动模式 BCD 授权信任公钥（72 字节，自动模式机器密钥生成，与人工信任锚隔离） |
 
 ## 5. 一条完整的重装路线
 
@@ -94,6 +95,8 @@
 - **HTTP/HTTPS**：填直链，匿名下载，地址里不能带用户名密码。
 - **ED2K / 磁力链接（支持多源）**：可直接粘贴同一镜像的多个链接（每行一条，例如 ED2K + 磁力）。工具会按 `manifests/sources/routing.yaml` 策略并发探测各候选源，按“可用性 → 协议优先级 → 源数量/延迟 → 历史吞吐 → 输入顺序”选路；当前源失败或超过无进度切换时间会自动切到下一条，并按失败冷却与历史吞吐持久化选路指标到 `ProgramData\DesktopOps\state\source-routing.json`。单 ED2K 仍优先使用 Aria2 Next（`manifests/ed2k/servers.yaml` 服务器池按源数量探测排序，默认启用 UPnP 争取 High ID，可选 Kad `nodes.dat`）；用 `scripts/fetch-aria2.ps1` 按固定版本与 SHA256 下载到 `assets/aria2`，缺失或启动失败时自动回退内置 ED2K 客户端。磁力链接缺少 Tracker 时会追加 `manifests/bt/trackers.yaml` 公共 Tracker；BT 连接数上限与 CPU 核心数挂钩（每核心 4 条，限制在 8–48 条），分段并行最多 8 路。
 
+本地文件选择 ISO 时会自动只读挂载、定位 `sources\install.wim` 或 `install.esd` 并缓存校验；直接填写本地 ISO 路径，或通过 HTTP/SMB/ED2K/BT 下载 ISO 也受支持（缓存 ISO 后由版本选择、预装应用探测与介质落位自动挂载/卸载）。
+
 SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后核对，不匹配立即失败。同一条镜像只缓存一份，第二次获取直接命中缓存。下载中断后保留断点，下次续传。
 
 没网也能玩：用本地文件或 SMB 共享。
@@ -102,7 +105,7 @@ SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后�
 
 获取完成后进入「选择映像索引」，工具用 DISM 的 `Get-WimInfo` 读出 WIM/ESD 里的索引列表（比如“Windows 10 专业版”“Windows 10 家庭中文版”），点一下你要装的那个。
 
-注意：这一步只认完整 WIM/ESD；ISO 要先用 `DesktopOps.Cli image inspect --iso <文件>` 只读挂载探测（成功后自动卸载）；`.swm` 拆分镜像暂不支持。
+注意：WIM/ESD 直接读取；ISO 会自动只读挂载并定位其中的 `sources\install.wim`/`install.esd` 后读取索引，读取结束立即卸载；`.swm` 拆分镜像暂不支持。命令行 `DesktopOps.Cli image inspect --iso <文件>` 也提供只读挂载探测。
 
 ### 第 3 步：填调谐单（账户 / 设备名 / 加域 / 网络）
 
@@ -123,7 +126,7 @@ SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后�
 
 对应命令是 `DesktopOps.Cli deploy --plan --target <目标机> --iso <文件>`。它只读地探测目标机的磁盘（`Get-Disk`/`Get-Partition`/`Get-Volume`）、计算 ISO 哈希、只读挂载探测 ISO，然后写一份本地 JSON 计划，**不会写目标机磁盘，也不会导入缓存**。
 
-计划会告诉你：目标磁盘/分区、ESP 怎么选、主确认串样例、BCD 覆盖授权方式（`signedEnvelopeV1`，后面要靠 CNG 签名信封，不再有固定口令）、阻断原因（如果有）。目前方案 R 的规则要点：
+计划会告诉你：目标磁盘/分区、ESP 怎么选、主确认串样例、BCD 覆盖授权方式（`signedEnvelopeV1`，后面要靠 CNG 签名信封，不再有固定口令；auto 自动模式静默签发，manual 人工模式弹 CNG 保护窗口）、阻断原因（如果有）。目前方案 R 的规则要点：
 
 - 目标盘必须 GPT，系统 UEFI 启动；磁盘必须在线可写；
 - 合法 ESP 只有一个就自动用；0 个阻断；多个要用 `--esp <磁盘>:<分区>` 指定；
@@ -136,28 +139,31 @@ SHA256 期望值是可选的（64 位十六进制）；填了就会在完成后�
 1. 准备一份合法的 FirPE ISO（当前适配 2.1.1）。
 2. 构建：`DesktopOps.Cli pe build --source <PE.iso> --output <输出目录> --allow-mutations`。不带 `--allow-mutations` 时只出计划。源 ISO 只读不改。
 3. 准备并授权计划：
-   - 用界面向导（推荐）：在「部署向导」走到最终确认后点开始/确认，Windows 安全中心会弹出 **CNG 保护窗口**（首次建钥需设置并确认“保护密码”，之后每次签发需输入该密码并点“允许”）；只有允许后程序才会把一次性签名授权信封写进计划并注册引导；点取消/不允许就停在确认前，不写部分授权、不注册引导。
-   - 用命令行（auto）：`DesktopOps.Cli pe-guided prepare --staging C:\DesktopOpsPE --mode auto ...` 在可见桌面里运行，同样会弹 CNG 保护窗口（首次设置/确认保护密码，之后输入密码并允许）；在远程/无桌面会话里必须自己先签好信封并用 `--bcd-token <BCDSIG-v1...>` 传入，否则退出码 2（不会降级）。
+   - 用界面向导（推荐）：「部署向导」最终确认并点“开始执行”后，执行中心会自动准备安装环境（校验 FirPE 载体、注入载荷、生成计划），**不会立刻写 BCD**；准备完成后需点击“设置重启后自动安装”并在确认框中确认，才会写入一次性 PE 引导；之后还需点击“立即重启开始安装”并确认才会重启进入 PE。自动模式使用独立自动模式机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发 `BCDSIG-v1` 信封并暂存 `security\bcd-trust-auto-v1.pub`，**无 CNG 弹窗、无需密码**。
+   - 用命令行（auto）：`DesktopOps.Cli pe-guided prepare --staging C:\DesktopOpsPE --mode auto ...` 会自动用本机不可导出的自动模式机器密钥签发 `BCDSIG-v1` 信封并暂存 `security\bcd-trust-auto-v1.pub`，**全程不弹 CNG 窗口、无需输入密码**，在 WinRM/服务等非交互会话下也可用；如需外部预签名，再显式传 `--bcd-token <BCDSIG-v1...>`。
    - 用命令行（manual）：先运行 `DesktopOps.Cli deploy bcd-authorize --plan C:\DesktopOpsPE\deploy-plan.json`（弹 CNG 保护窗口并输入密码/允许，打印一张 10 分钟内有效的一次性信封），进 PE 后粘贴。
 4. 注册：`DesktopOps.Cli pe boot register --wim <构建出的WIM> --allow-mutations`（如果前一步已通过 App 生成 v2 计划，注意不要让计划里的签名信封过期；过期就重新签发）。默认暂存到 `C:\DesktopOpsPE`，并写入一次性引导序列。想撤销：`pe boot unregister --allow-mutations`。
 5. 注册完请**优雅关机**（`shutdown /s /t 0`），不要硬重置。
 
-#### 第 6.5 步（人话版）：那个 CNG 弹窗到底在确认什么？
+#### 第 6.5 步（人话版）：BCD 授权信封与两种签名模式
 
-**这是什么 / 为什么要这样**：重装方案会删掉旧 BCD 并重建引导，所以不能再用公开的固定口令“糊弄”过去。程序会让本机 CNG 密钥签一张**一次性授权信封**（`BCDSIG-v1...`）：它把这次计划的哈希、目标磁盘/分区、作业号和 10 分钟有效期都绑在一起。拿到信封之前，Windows 必须先问过你。
+**这是什么 / 为什么要这样**：重装方案会删掉旧 BCD 并重建引导，所以不能再用公开的固定口令“糊弄”过去。程序会让本机 CNG 密钥签一张**一次性授权信封**（`BCDSIG-v1...`）：它把这次计划的哈希、目标磁盘/分区、作业号和 10 分钟有效期都绑在一起，并由 PE 在改 BCD 前验签、记入一次性消费账本。
 
-**正常会发生什么**：点开始/确认 → Windows 安全中心弹出 CNG 保护窗口（首次在本机建不可导出的机器密钥时，标题为“此应用需要创建加密密钥”，需要**设置并确认一个密钥保护密码**并点“确定”；之后每次签发会提示“需要凭据”，**输入该密码并点“允许”**）→ 程序拿到签名信封 → 写入计划/注册引导/进入 PE，到 PE 里自动验签并在改 BCD 前把它记进“已消费”账本。这个密码由 Windows/CNG 管理，DesktopOps 不保存也不记录，请自己记住；忘记后只能删除本机 CNG 密钥与信任公钥再重新建钥（会导致旧信任公钥失效，需要重新签发/暂存）。
+**正常会发生什么（分两种模式）**：
 
-**出错了会怎样**：点取消、无交互桌面、信封过期、改了计划、换了磁盘/作业、机器不是原来那台（信任公钥不匹配）或旧口令 `BCD-OVERWRITE-OK` —— 全部会被拦住（退出码 2 / PE Guard），不会执行部署链、不会碰 BCD；账本写失败也会在 D09e/D10 之前停下。
+- `auto` 自动模式（默认，App 向导与 `pe-guided prepare --mode auto` 走这条）：使用独立的自动模式机器密钥 `DesktopOps-BcdApproval-Auto-v1`（`MachineKey`、`Signing`、`ExportPolicy=None`、`UIPolicy=null`）直接签名，信任公钥为 `security\bcd-trust-auto-v1.pub`。**全程不弹 CNG 窗口、不需要输入密码**，在 WinRM/服务等非交互会话下也可用；签发/暂存失败就中止，不写部分授权、不注册引导。
+- `manual` 人工模式（手动确认流程，保持 fail-closed）：使用人工机器密钥 `DesktopOps-BcdApproval-v1`，建钥参数带 `ForceHighProtection`。首次在本机建不可导出密钥时，Windows 安全中心会弹出“此应用需要创建加密密钥”，需**设置并确认一个密钥保护密码**并点“确定”；之后每次签发会提示“需要凭据”，**输入该密码并点“允许”**。信任公钥为 `security\bcd-trust-v1.pub`。这个密码由 Windows/CNG 管理，DesktopOps 不保存也不记录；取消/不允许即失败，不降级。
 
-**怎么自己检查**：暂存目录里有 `security\bcd-trust-v1.pub`（72 字节，仅管理员/SYSTEM 可写）；`deploy bcd-authorize` 输出计划哈希、`keyId` 和有效期；PE 结束后看 `deploy-result.json` 的 G03/D06（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）与 `D09d.bcd-approval-consume`（“已写入一次性消费账本”/“同一作业重试：沿用已消费…”）。更完整的安全边界见 [security.md](security.md) 2.2。
+**出错了会怎样**：点取消、无交互桌面（manual 路径）、信封过期、改了计划、换了磁盘/作业、机器不是原来那台（信任公钥/`keyId` 不匹配）或旧口令 `BCD-OVERWRITE-OK` —— 全部会被拦住（退出码 2 / PE Guard），不会执行部署链、不会碰 BCD；账本写失败也会在 D09e/D10 之前停下。
+
+**怎么自己检查**：自动/人工模式的暂存目录分别有 `security\bcd-trust-auto-v1.pub` / `security\bcd-trust-v1.pub`（72 字节，仅管理员/SYSTEM 可写）；`deploy bcd-authorize` 输出计划哈希、`keyId` 和有效期；PE 结束后看 `deploy-result.json` 的 G03/D06（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）与 `D09d.bcd-approval-consume`（“已写入一次性消费账本”/“同一作业重试：沿用已消费…”）。更完整的安全边界见 [security.md](security.md) 2.2。
 
 ### 第 7 步：进 PE 安装
 
 重启后进入 FirPE，钩子脚本在收尾阶段自动调用 `DesktopOps.Cli.exe pe-guided --auto`：
 
 - `manual` 模式：在 PE 里手动输入主确认串 `DEPLOY-R-<磁盘>-<分区>-<卷标或序列号后4位>-<容量GB>`，再粘贴主机端刚签发的 `BCDSIG-v1...` 信封（用 `deploy bcd-authorize` 生成，**10 分钟内有效**），最多 3 次机会；不再有固定口令；
-- `auto` 模式：主确认串和签名信封提前固化在计划里（签发时已过 CNG 确认），PE 侧仍要 `--auto` 才算数；只有计划写明 `rebootOnSuccess=true` 才会自动重启；
+- `auto` 模式：主确认串和签名信封提前固化在计划里（自动模式由独立自动密钥静默签发，人工签发则经 CNG 保护窗口），PE 侧仍要 `--auto` 才算数；只有计划写明 `rebootOnSuccess=true` 才会自动重启；
 - `probe` 模式：只演练不写盘、不重启。
 
 装完后的结果写在暂存目录和 `X:\DesktopOps` 的 `deploy-result.json` 里（含 G03/D06 验签与 D09d 账本消费结果）。

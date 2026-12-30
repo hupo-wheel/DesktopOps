@@ -79,7 +79,7 @@ src\DesktopOps.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\DesktopOps.App.
 src\DesktopOps.Cli\bin\Debug\net10.0-windows10.0.22621.0\DesktopOps.Cli.exe help
 ```
 
-> 注意：CNG 真实弹窗（`ForceHighProtection`）和实际 BCD 消费只在**打好快照的一次性 VM**里手测（见 [testing/README.md](testing/README.md) 第 11 节）；开发宿主机只做构建与无交互单测，不要在宿主机上真签真部署。
+> 注意：CNG 真实弹窗（`ForceHighProtection`，仅 manual 人工模式）和实际 BCD 消费只在**打好快照的一次性 VM**里手测（见 [testing/README.md](testing/README.md) 第 11 节）；auto 自动模式的静默签名与非交互路径由无交互单测覆盖，并在完整重装 VM 回归中验证；开发宿主机只做构建与无交互单测，不要在宿主机上真签真部署。
 
 发布（解包、WinAppSDK 自包含）：
 
@@ -138,9 +138,9 @@ dotnet test tests\DesktopOps.Integration.Tests --filter "Tier=L2"
 
 不设置 `DESKTOPOPS_RUN_VM_TESTS=1` 时，`dotnet test DesktopOps.sln` 里的 VM 用例会显示 Skip 并提示“请先确认一次性 VM 已开机并打好快照”。
 
-### 4.2 CNG 交互手测（只在 VM）
+### 4.2 BCD 签名与 CNG 交互手测（只在 VM）
 
-`ForceHighProtection` 弹窗、首次建钥（Windows 安全中心要求设置/确认密钥保护密码）、后续签发输入密码并允许、取消不发信封、非交互会话失败关闭、真实 PE 消费账本等无法用无交互单测可靠覆盖，必须在一次性快照 VM 里按 [testing/CNG-BCD-approval-vm-checklist.md](testing/CNG-BCD-approval-vm-checklist.md) 手测并留档；单测只覆盖纯密码学测试密钥、建钥策略参数断言、信任公钥解析、账本与阶段逻辑。
+manual 模式的 `ForceHighProtection` 弹窗、首次建钥（Windows 安全中心要求设置/确认密钥保护密码）、后续签发输入密码并允许、取消不发信封、manual 非交互会话失败关闭，以及真实 PE 消费账本等无法用无交互单测可靠覆盖，必须在一次性快照 VM 里按 [testing/CNG-BCD-approval-vm-checklist.md](testing/CNG-BCD-approval-vm-checklist.md) 手测并留档。auto 模式使用独立自动机器密钥（`DesktopOps-BcdApproval-Auto-v1`，`UIPolicy=null`）静默签发，不弹 CNG 窗口、无需密码；单测覆盖自动/人工建钥策略、信任锚隔离、非交互签发与验签、账本与阶段逻辑，完整重装回归见 [testing/Full-Reinstall-Win10-Win11-test-report.md](testing/Full-Reinstall-Win10-Win11-test-report.md)。
 
 ### 4.3 测试证据与报告
 
@@ -156,6 +156,10 @@ powershell -ExecutionPolicy Bypass -File scripts\test-report.ps1
 | `-OutputPath` | `docs\testing\P4-A-test-report.md` | 报告输出路径 |
 
 报告内容：汇总表、用例明细、失败原因、复现命令、证据文件说明。
+
+### 4.4 完整重装回归夹具
+
+`scripts/vm-full-reinstall.ps1` 封装了 VMware 快照 VM 上的完整重装回归（`-Action preflight|wizard|collect|restore|all`），guest 侧脚本位于 `scripts/vm-full-reinstall/`，使用 DPAPI 凭据、vmcli 截图与快照回滚；执行前先确认 VM 为一次性快照并遵守宿主 WinRM/防火墙/TrustedHosts 红线。完整测试报告见 [testing/Full-Reinstall-Win10-Win11-test-report.md](testing/Full-Reinstall-Win10-Win11-test-report.md)，回归清单见 [testing/README.md](testing/README.md) 第 10 节。
 
 ## 5. 打包 `scripts/package.ps1`
 
@@ -215,7 +219,7 @@ Release 附件只放自己构建的便携包与安装包，**不要**附带 FirP
 - 策略、软件、驱动、OEM 等内容一律写进 `manifests/`，不要在代码里写死；字段说明见 [manifests-schema.md](manifests-schema.md)。
 - 每个步骤要幂等、可重入、支持 dry-run；破坏性操作要有二次确认与回滚说明。
 - 凭据走 DPAPI，日志与报告先脱敏后落盘/输出（统一走 `LogRedactor`；不要绕开 `StructuredLogger` 或白名单直接写日志文件，`LogWriteSourceGovernanceTests` 会拦截）；不内置或下载任何厂商版权软件与驱动。
-- BCD 覆盖授权只接受 CNG 签名的 `BCDSIG-v1` 信封；不要重新引入固定口令、公开默认私钥/公钥或绕过验签的分支；CNG 建钥参数（`ForceHighProtection`、`ExportPolicy=None`、`MachineKey`、`Signing`）改动要同步单测断言与 [security.md](security.md)。
+- BCD 覆盖授权只接受 CNG 签名的 `BCDSIG-v1` 信封；不要重新引入固定口令、公开默认私钥/公钥或绕过验签的分支；auto 模式使用独立自动机器密钥 `DesktopOps-BcdApproval-Auto-v1`（`MachineKey`、`Signing`、`ExportPolicy=None`、`UIPolicy=null`）与 `bcd-trust-auto-v1.pub`，manual 模式保留 `DesktopOps-BcdApproval-v1` + `ForceHighProtection` 与 `bcd-trust-v1.pub`，两套隔离；建钥参数改动要同步单测断言与 [security.md](security.md)。
 - 改了界面资源/主题，跑一遍 `Ui/ThemeGuardTests` 等守卫测试；设计约束见 [design-system.md](design-system.md)。
 - 改了 HTTP/优化清单，跑 `optimize check` 与 `optimize audit`。
 - 每阶段至少保证 `dotnet build` 零错误、核心逻辑有单元测试。

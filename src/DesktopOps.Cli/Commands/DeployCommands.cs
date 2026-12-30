@@ -437,23 +437,26 @@ internal static class DeployCommands
             return 2;
         }
 
-        if (!BcdApprovalCli.IsInteractiveConsole())
+        if (!modeIsAuto && !BcdApprovalCli.IsInteractiveConsole())
         {
             Console.Error.WriteLine(
-                "BCD 授权签发失败：非交互会话无法显示 CNG 确认弹窗：请在已登录的可见交互桌面运行 deploy bcd-authorize（或在交互桌面用 pe-guided prepare --mode auto 签发）；不会降级为静态口令，也不会在无桌面会话内挂起等待。");
+                "BCD 授权签发失败：人工模式需要可见交互桌面（请运行 deploy bcd-authorize 签名）；auto 计划会自动使用无人值守机器密钥签发，不会弹窗或降级为静态口令。");
             return 2;
         }
 
         using var sink = CliRuntime.CreateLogger(out var logger);
         var runner = new ProcessRunner(logger);
         var planDirectory = Path.GetDirectoryName(fullPlanPath)!;
+        var protectionMode = modeIsAuto
+            ? BcdApprovalProtectionMode.Unattended
+            : BcdApprovalProtectionMode.Interactive;
         CngBcdApprovalResult signed;
         try
         {
-            using var service = BcdApprovalCli.CreateService(runner);
+            using var service = BcdApprovalCli.CreateService(runner, protectionMode);
             signed = await service.SignAsync(new CngBcdApprovalRequest(
                     context,
-                    BcdApprovalCli.ConsoleWindowHandle))
+                    modeIsAuto ? 0 : BcdApprovalCli.ConsoleWindowHandle))
                 .ConfigureAwait(false);
             await service.StageTrustAnchorAsync(planDirectory).ConfigureAwait(false);
         }
@@ -521,7 +524,7 @@ internal static class DeployCommands
         Console.WriteLine("  作业标识：" + context.JobId);
         Console.WriteLine("  公钥 keyId：" + signed.KeyId);
         Console.WriteLine("  有效期至：" + signed.Payload.ExpiresAtUtc.ToString("o", CultureInfo.InvariantCulture));
-        Console.WriteLine("  信任公钥：" + BcdTrustAnchorStore.GetStagedTrustPath(planDirectory));
+        Console.WriteLine("  信任公钥：" + BcdTrustAnchorStore.GetStagedTrustPath(planDirectory, unattended: modeIsAuto));
         if (!string.IsNullOrWhiteSpace(outPath) && outPath != "true")
         {
             Console.WriteLine("  信封文件：" + Path.GetFullPath(outPath));

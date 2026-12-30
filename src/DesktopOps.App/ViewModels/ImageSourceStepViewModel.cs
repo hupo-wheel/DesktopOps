@@ -291,7 +291,9 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
                     cancellation.Token);
 
             // 对缓存文件再检测一次：覆盖 SMB/HTTP 来源，并确保任何入口都无法绕过 XP 拒绝。
-            var cachedInfo = WimOsVersionReader.TryRead(image.FilePath);
+            var cachedInfo = Path.GetExtension(image.FilePath).Equals(".iso", StringComparison.OrdinalIgnoreCase)
+                ? await ReadCachedIsoOsInfoAsync(image.FilePath, cancellation.Token).ConfigureAwait(true)
+                : WimOsVersionReader.TryRead(image.FilePath);
             if (cachedInfo is { IsUnsupportedLegacy: true })
             {
                 SetStatus(InfoBarSeverity.Error, cachedInfo.UnsupportedInstallMessage);
@@ -325,6 +327,16 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
         catch (ImageAcquisitionException exception)
         {
             SetStatus(InfoBarSeverity.Error, exception.Message);
+        }
+        catch (IsoMediaException exception)
+        {
+            SetStatus(InfoBarSeverity.Error, exception.Message);
+            await LogFailureAsync(exception.Message).ConfigureAwait(true);
+        }
+        catch (NotSupportedException exception)
+        {
+            SetStatus(InfoBarSeverity.Error, exception.Message);
+            await LogFailureAsync(exception.Message).ConfigureAwait(true);
         }
         catch (ArgumentException exception)
         {
@@ -362,6 +374,33 @@ public sealed partial class ImageSourceStepViewModel : ObservableObject, IDispos
                 _restartPending = false;
                 _nextAcquireIsAuto = true;
                 _ = AcquireAsync();
+            }
+        }
+    }
+
+    private async Task<ImageOsInfo?> ReadCachedIsoOsInfoAsync(
+        string isoPath,
+        CancellationToken cancellationToken)
+    {
+        if (_isoMedia is null)
+        {
+            throw new NotSupportedException("当前版本不支持 ISO 挂载，请直接选择 WIM/ESD 镜像。");
+        }
+
+        var mounted = await _isoMedia.MountAndLocateAsync(isoPath, cancellationToken).ConfigureAwait(true);
+        try
+        {
+            return mounted.OsInfo;
+        }
+        finally
+        {
+            try
+            {
+                await _isoMedia.DismountAsync(mounted.IsoPath, CancellationToken.None).ConfigureAwait(true);
+            }
+            catch (IsoMediaException exception)
+            {
+                await LogUnmountFailureAsync(mounted.IsoPath, exception.Message).ConfigureAwait(true);
             }
         }
     }

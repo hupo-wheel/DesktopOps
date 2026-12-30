@@ -44,16 +44,33 @@ public interface IBcdTrustAnchorStager
     Task<string> StageTrustAnchorAsync(string stagingDirectory, CancellationToken cancellationToken = default);
 }
 
+/// <summary>BCD 授权签名保护模式：人工模式保留 ForceHighProtection 弹窗，自动模式使用无 UI 的机器密钥。</summary>
+public enum BcdApprovalProtectionMode
+{
+    /// <summary>人工模式：建钥/签名弹出 Windows 安全中心高保护确认。</summary>
+    Interactive,
+
+    /// <summary>自动模式：不可导出机器密钥直接签名，不弹窗、无需人工输入。</summary>
+    Unattended
+}
+
 /// <summary>CNG BCD 授权建钥策略（纯工厂：便于单测断言 ForceHighProtection / NoExport / MachineKey）。</summary>
 public static class CngBcdApprovalKeyPolicy
 {
-    /// <summary>固定机器密钥名。</summary>
+    /// <summary>人工模式固定机器密钥名。</summary>
     public const string KeyName = "DesktopOps-BcdApproval-v1";
+
+    /// <summary>自动模式固定机器密钥名（与人工模式隔离）。</summary>
+    public const string UnattendedKeyName = "DesktopOps-BcdApproval-Auto-v1";
 
     /// <summary>固定保护级别（保持与 <see cref="CreateParameters"/> 一致，便于审计断言）。</summary>
     public const CngUIProtectionLevels ProtectionLevel = CngUIProtectionLevels.ForceHighProtection;
 
-    /// <summary>创建生产建钥参数。</summary>
+    /// <summary>获取指定模式的密钥名。</summary>
+    public static string GetKeyName(BcdApprovalProtectionMode mode)
+        => mode == BcdApprovalProtectionMode.Unattended ? UnattendedKeyName : KeyName;
+
+    /// <summary>创建人工模式建钥参数（ForceHighProtection 弹窗）。</summary>
     /// <param name="parentWindowHandle">弹窗父窗口句柄（0 表示无父窗口）。</param>
     /// <returns>建钥参数。</returns>
     public static CngKeyCreationParameters CreateParameters(nint parentWindowHandle) => new()
@@ -69,6 +86,18 @@ public static class CngBcdApprovalKeyPolicy
             "DesktopOps BCD 授权",
             "DesktopOps BCD 授权确认"),
         ParentWindowHandle = parentWindowHandle
+    };
+
+    /// <summary>创建自动模式建钥参数：无 UI、不可导出、机器范围。</summary>
+    /// <returns>建钥参数。</returns>
+    public static CngKeyCreationParameters CreateUnattendedParameters() => new()
+    {
+        ExportPolicy = CngExportPolicies.None,
+        KeyCreationOptions = CngKeyCreationOptions.MachineKey,
+        KeyUsage = CngKeyUsages.Signing,
+        Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider,
+        UIPolicy = null,
+        ParentWindowHandle = 0
     };
 }
 
@@ -99,6 +128,7 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
 
     private readonly IProcessRunner _runner;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly BcdApprovalProtectionMode _mode;
     private readonly string _trustFilePath;
     private readonly string _trustDirectory;
     private readonly SemaphoreSlim _trustGate = new(1, 1);
@@ -111,11 +141,18 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
     public CngBcdApprovalService(
         IProcessRunner runner,
         DesktopOpsPaths paths,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        BcdApprovalProtectionMode mode = BcdApprovalProtectionMode.Interactive)
         : this(
             runner,
-            Path.Combine(paths.RootDirectory, BcdTrustAnchorStore.TrustRelativeDirectory, BcdTrustAnchorStore.TrustFileName),
-            clock)
+            Path.Combine(
+                paths.RootDirectory,
+                BcdTrustAnchorStore.TrustRelativeDirectory,
+                mode == BcdApprovalProtectionMode.Unattended
+                    ? BcdTrustAnchorStore.AutoTrustFileName
+                    : BcdTrustAnchorStore.TrustFileName),
+            clock,
+            mode)
     {
         ArgumentNullException.ThrowIfNull(paths);
     }
@@ -127,10 +164,12 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
     public CngBcdApprovalService(
         IProcessRunner runner,
         string trustFilePath,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        BcdApprovalProtectionMode mode = BcdApprovalProtectionMode.Interactive)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(trustFilePath);
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
+        _mode = mode;
         _trustFilePath = Path.GetFullPath(trustFilePath);
         _trustDirectory = Path.GetDirectoryName(_trustFilePath)
             ?? throw new ArgumentException("信任公钥路径没有父目录。", nameof(trustFilePath));
@@ -185,7 +224,9 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
 
         var anchor = BcdTrustAnchorStore.Load(_trustFilePath, out var loadError)
             ?? throw new BcdApprovalException(loadError ?? "本机 BCD 信任公钥无效。");
-        var targetPath = BcdTrustAnchorStore.GetStagedTrustPath(stagingDirectory);
+        var targetPath = BcdTrustAnchorStore.GetStagedTrustPath(
+            stagingDirectory,
+            _mode == BcdApprovalProtectionMode.Unattended);
         var targetDirectory = Path.GetDirectoryName(targetPath)!;
 
         await _trustGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -232,7 +273,7 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
         _trustGate.Dispose();
     }
 
-    private static byte[] EnsureKeyAndGetPublicBlob(nint parentWindowHandle)
+    private byte[] EnsureKeyAndGetPublicBlob(nint parentWindowHandle)
     {
         try
         {
@@ -298,11 +339,12 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
         }
     }
 
-    private static CngKey OpenOrCreateKey(nint parentWindowHandle)
+    private CngKey OpenOrCreateKey(nint parentWindowHandle)
     {
-        if (CngKey.Exists(CngBcdApprovalKeyPolicy.KeyName, KeyProvider, CngKeyOpenOptions.MachineKey))
+        var keyName = CngBcdApprovalKeyPolicy.GetKeyName(_mode);
+        if (CngKey.Exists(keyName, KeyProvider, CngKeyOpenOptions.MachineKey))
         {
-            var existing = CngKey.Open(CngBcdApprovalKeyPolicy.KeyName, KeyProvider, CngKeyOpenOptions.MachineKey);
+            var existing = CngKey.Open(keyName, KeyProvider, CngKeyOpenOptions.MachineKey);
             if (existing.Algorithm != CngAlgorithm.ECDsaP256)
             {
                 existing.Dispose();
@@ -314,8 +356,10 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
 
         return CngKey.Create(
             CngAlgorithm.ECDsaP256,
-            CngBcdApprovalKeyPolicy.KeyName,
-            CngBcdApprovalKeyPolicy.CreateParameters(parentWindowHandle));
+            keyName,
+            _mode == BcdApprovalProtectionMode.Unattended
+                ? CngBcdApprovalKeyPolicy.CreateUnattendedParameters()
+                : CngBcdApprovalKeyPolicy.CreateParameters(parentWindowHandle));
     }
 
     private static byte[] ExportPublicBlob(CngKey key, ECDsaCng ecdsa)

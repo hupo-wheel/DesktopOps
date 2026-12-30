@@ -328,12 +328,18 @@ public sealed class FirpeInjector : IFirpeInjector
         if (source.Kind is FirpeCarrierKind.Iso or FirpeCarrierKind.InjectedIso)
         {
             var mount = await _mounter.MountAsync(source.Path, cancellationToken).ConfigureAwait(false);
-            var root = mount.DriveLetter.TrimEnd(':') + "\\";
+            var root = ResolveMountRoot(mount.DriveLetter);
             return new SourceContext(new PeSourceProbe(root, ReadVolumeLabel(root)), mount);
         }
 
         var directory = Path.GetFullPath(source.Path);
         return new SourceContext(new PeSourceProbe(directory, ReadVolumeLabel(directory)), null);
+    }
+
+    internal static string ResolveMountRoot(string driveLetter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(driveLetter);
+        return driveLetter.TrimEnd('\\', '/') + "\\";
     }
 
     private static Task DisposeSourceAsync(SourceContext context)

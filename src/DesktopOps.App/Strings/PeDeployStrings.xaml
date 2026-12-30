@@ -27,7 +27,7 @@
     <x:String x:Key="PeDeploy.ModeAuto">自动确认（auto）</x:String>
     <x:String x:Key="PeDeploy.ModeManualHint">PE 内需人工键入四要素确认码与主机端 CNG 签发的 BCD 签名授权信封（BCDSIG-v1...）后才会执行部署链；需要人守在电脑前。</x:String>
     <x:String x:Key="PeDeploy.ModeProbeHint">PE 内只渲染部署计划并回写结果，不做任何写盘与重启；用于演练确认。</x:String>
-    <x:String x:Key="PeDeploy.ModeAutoHint">默认。确认码随计划自动固化；点击开始后 Windows 安全中心会弹出 CNG 保护提示：首次需为机器密钥设置并确认保护密码，之后每次签发需输入该密码并点“允许”，随后签发一次性 BCD 授权信封（绑定计划哈希/目标，有效期不超过 10 分钟）；取消/不允许则不注册 PE 引导。PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
+    <x:String x:Key="PeDeploy.ModeAutoHint">默认。确认码随计划自动固化；使用独立自动模式机器密钥静默签发一次性 BCD 授权信封（绑定计划哈希/目标，有效期不超过 10 分钟），无需 CNG 弹窗或密码输入；签发失败则不注册 PE 引导。PE 内仍要求 --auto 开关；勾选“部署成功后自动重启”将在部署完成后直接重启进入新系统。</x:String>
     <x:String x:Key="PeDeploy.ConfirmToken">四要素主确认码（auto 必需）</x:String>
     <x:String x:Key="PeDeploy.ConfirmTokenHint">留空 = 按当前目标自动生成并固化（如 DEPLOY-R-0-3-WINDOWS-63）；仅专家需要手动覆盖</x:String>
     <x:String x:Key="PeDeploy.RebootOnSuccess">部署成功后自动重启（仅 auto）</x:String>
@@ -38,7 +38,7 @@
     <x:String x:Key="PeDeploy.RegisterApply">注册引导（写入 BCD）</x:String>
     <x:String x:Key="PeDeploy.UnregisterDryRun">卸载引导（演练）</x:String>
     <x:String x:Key="PeDeploy.UnregisterApply">卸载引导（真实）</x:String>
-    <x:String x:Key="PeDeploy.Boundary">边界：确认开始执行后自动完成准备、写入一次性 PE 引导并在 10 秒后自动重启进入安装环境；格式化与系统安装只在 PE 内核对确认码后执行。写入 BCD 后可随时用“卸载引导（真实）”撤销。</x:String>
+    <x:String x:Key="PeDeploy.Boundary">边界：确认开始执行后自动完成准备（校验载体、注入载荷、生成计划），写入一次性 PE 引导前会再次请你确认；写入后可点击“立即重启开始安装”进入安装环境，也可用“取消本次引导”撤销。格式化与系统安装只在 PE 内核对确认码后执行。</x:String>
     <x:String x:Key="PeDeploy.Preparing">正在生成 PE 部署计划…</x:String>
     <x:String x:Key="PeDeploy.PrepareOk">PE 部署计划已生成：{PlanFile}</x:String>
     <x:String x:Key="PeDeploy.PrepareFailed">生成 PE 部署计划失败：{Message}</x:String>
@@ -69,7 +69,7 @@
     <x:String x:Key="PeDeploy.StorageKindNvme">NVMe</x:String>
     <x:String x:Key="PeDeploy.StorageKindIntelVmd">Intel VMD</x:String>
     <x:String x:Key="PeDeploy.StorageKindAmdRaid">AMD RAID</x:String>
-    <x:String x:Key="PeDeploy.PlanTokens">固化确认码：{Confirm}｜BCD 授权：最终确认时经 CNG 签名签发一次性信封｜成功后自动重启：{Reboot}</x:String>
+    <x:String x:Key="PeDeploy.PlanTokens">固化确认码：{Confirm}｜BCD 授权：自动模式静默签发、人工模式经 CNG 高保护签发一次性信封｜成功后自动重启：{Reboot}</x:String>
     <x:String x:Key="PeDeploy.MediaAuto">链内自动探测</x:String>
     <x:String x:Key="PeDeploy.ErrorLine">错误：{Message}</x:String>
     <x:String x:Key="PeDeploy.Running">正在执行：{Action}…</x:String>
@@ -96,7 +96,7 @@
     <x:String x:Key="PeDeploy.ConfirmRegisterStaging">暂存目录：{Staging}</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterDescription">引导条目描述：{Description}</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterForce">覆盖冲突：{Force}</x:String>
-    <x:String x:Key="PeDeploy.ConfirmRegisterRollback">回滚：写入后可在本页执行“卸载引导（真实）”撤销。</x:String>
+    <x:String x:Key="PeDeploy.ConfirmRegisterRollback">回滚：写入后可在本页执行“取消本次引导”撤销。</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterPrimary">确认写入 BCD</x:String>
     <x:String x:Key="PeDeploy.ConfirmCancel">取消</x:String>
     <x:String x:Key="PeDeploy.ConfirmUnregisterTitle">确认卸载 PE 引导</x:String>
@@ -129,7 +129,6 @@
     <x:String x:Key="PeDeploy.LoopAwaitConfirm">载体已就绪，请确认写入一次性 PE 引导（即将修改本机 BCD）。</x:String>
     <x:String x:Key="PeDeploy.LoopRegisterBoot">正在写入一次性 PE 引导…</x:String>
     <x:String x:Key="PeDeploy.LoopRebootPending">自动安装环境已就绪。点击“立即重启开始安装”开始安装，或稍后自行重启。</x:String>
-    <x:String x:Key="PeDeploy.AutoRebootIn">一次性 PE 引导已写入，将在 {Seconds} 秒后自动重启进入安装环境…</x:String>
     <x:String x:Key="PeDeploy.LoopMissingWim">注入未产出 WIM，无法注册引导。</x:String>
     <x:String x:Key="PeDeploy.LoopStateIdle">就绪，可开始一键部署</x:String>
     <x:String x:Key="PeDeploy.LoopStateRunning">部署进行中</x:String>

@@ -253,6 +253,11 @@ public sealed partial class ImageSelectionStepViewModel : ObservableObject
             SetStatus(InfoBarSeverity.Error, exception.Message);
             await LogFailureAsync(exception.Message).ConfigureAwait(true);
         }
+        catch (IsoMediaException exception)
+        {
+            SetStatus(InfoBarSeverity.Error, exception.Message);
+            await LogFailureAsync(exception.Message).ConfigureAwait(true);
+        }
         catch (Exception exception) when (
             exception is IOException
                 or UnauthorizedAccessException

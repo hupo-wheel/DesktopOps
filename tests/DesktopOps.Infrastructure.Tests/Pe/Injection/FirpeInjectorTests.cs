@@ -201,6 +201,14 @@ public sealed class FirpeInjectorTests
         File.Exists(Path.Combine(output, "inject.manifest.json")).Should().BeFalse("失败后不写清单");
     }
 
+    [Theory]
+    [InlineData("F:")]
+    [InlineData("F:\\")]
+    public void ResolveMountRoot_Keeps_Drive_Colon(string letter)
+    {
+        FirpeInjector.ResolveMountRoot(letter).Should().Be("F:\\");
+    }
+
     private static FirpeInjector CreateInjector(string sourceRoot)
         => new(
             new FakeMounter(sourceRoot),

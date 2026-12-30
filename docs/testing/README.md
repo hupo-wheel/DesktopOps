@@ -153,7 +153,7 @@ L3（未来阶段）：分区/格式化/卸载系统组件等不可逆步骤，�
 
 ```powershell
 # 主机端：校验计划并写暂存目录（deploy-plan.json + templates\diskpart\*.tpl）
-# auto 模式在交互桌面会弹一次 CNG 确认签发 BCD 授权信封；非交互会话必须额外传 --bcd-token <BCDSIG-v1...>，否则退出码 2
+# auto 模式使用独立自动机器密钥静默签发 BCD 授权信封（无 CNG 弹窗、无需密码），交互/非交互会话均可；也可显式传 --bcd-token <BCDSIG-v1...>
 DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE --mode auto --disk 0 --windows-partition 3 --esp-partition 1 --capacity-gb 63 --index 1 --templates-root templates\diskpart
 
 # 手动模式：先在交互桌面签发一张 ≤10 分钟有效的信封，PE 里手动粘贴
@@ -168,7 +168,7 @@ pe-guided 三种模式：
 | 模式 | 确认方式 | 行为 |
 | --- | --- | --- |
 | `manual` | PE 内人工键入四要素主确认串与主机端 CNG 签发的 `BCDSIG-v1...` 信封（先用 `deploy bcd-authorize --plan <计划>` 签发，≤10 分钟有效；最多 3 次） | 实跑部署链；重启由用户按键确认 |
-| `auto` | 准备端把主确认串与 `BCDSIG-v1` 签名信封固化进计划（准备时交互弹 CNG 或显式 `--bcd-token`），PE 侧还需命令行 `--auto` | 实跑部署链；仅 `rebootOnSuccess=true` 时自动重启 |
+| `auto` | 准备端把主确认串与 `BCDSIG-v1` 签名信封固化进计划（独立自动机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发，无 CNG 弹窗/密码；显式 `--bcd-token` 会按自动信任公钥 `security\bcd-trust-auto-v1.pub` 验签），PE 侧还需命令行 `--auto` | 实跑部署链；仅 `rebootOnSuccess=true` 时自动重启 |
 | `probe` | 无需确认串/信封 | 仅 dry-run 渲染并回写 `deploy-result.json`，零变更不重启 |
 
 ### 9.2 闸门
@@ -185,9 +185,9 @@ pe-guided 三种模式：
 - 探针 E2E 证据：`artifacts/vm-evidence-p5c-probe/`；全量 E2E 证据：`artifacts/vm-evidence-p5c-full2/`
 - 全量 E2E 脚本：`artifacts/pe-guided-full2-e2e.ps1`（快照 `P5C-pre-full2`，结束后还原并校验环境）
 
-## 10. Win11 26H1 端到端回归清单（PE 进度条 + 首登 + 部署后自动安装）
+## 10. 端到端重装回归清单（PE 进度条 + 首登 + 部署后自动安装）
 
-在一次性可重装虚拟机（Win11 26H2 完整镜像已可用；同时补充 Win10 LTSC 2019 与 Win11 LTSC 2024）中验证时，按以下清单逐项核对并保存截图/JSON 证据：
+在一次性可重装虚拟机上按以下清单逐项核对并保存截图/JSON 证据；2026-12-30 已在 Win11 26H2、Win10 22H2、Win11 LTSC 2024、Win10 LTSC 2019 四套系统完成完整重装与 App v2 端到端回归，结果与证据见 [Full-Reinstall-Win10-Win11-test-report.md](Full-Reinstall-Win10-Win11-test-report.md)。`scripts/vm-full-reinstall.ps1` 封装了 `preflight|wizard|collect|restore|all` 夹具动作。
 
 1. **准备**：VM 内构建 PE WIM（`pe build`，载荷包含当前 App 与 `payload\DesktopOps.Cli.exe`）→ 在 VM 内生成自动计划（`pe-guided prepare`，含 AppX 删除、优化默认组、首登脚本、部署后软件快照如 winpcap、install.wim）→ `pe boot register`。
 2. **PE 进度条**：软重启进 WinPE 后钩子拉起 `pe-guided --auto --force`，录屏/截屏核对：
@@ -200,11 +200,11 @@ pe-guided 三种模式：
 5. **部署后自动安装**：`schtasks /query /tn DesktopOpsPostDeploy /xml` 可被 Win11 正常解析；首登自动打开 `DesktopOps.App.exe --route software --post-deploy` 并进入「软件安装」页 → 确认框 → 安装结果（成功数/失败数）→ 公共桌面与公共开始菜单快捷方式存在 → 任务与 `post-deploy.json` 均已自删。
 6. **常见坑**：App 必须是自包含发布（否则纯净系统缺 .NET Desktop Runtime 会弹框失败）；首登清理文件多时 OOBE 可能停留 10 分钟以上，耐心等待后再判定失败。
 
-## 11. CNG BCD 授权交互手测清单（仅一次性快照 VM）
+## 11. manual 模式 CNG BCD 授权交互手测清单（仅一次性快照 VM）
 
 > 为什么不能在开发机或普通单测里做：`CngKeyCreationOptions.MachineKey` + `ForceHighProtection` 会真的弹 Windows CNG 保护确认框，还会在机器级写入密钥和信任公钥；违反“只在一次性快照 VM 做系统级/交互验证”的约束。当前仓库的单测只用临时测试密钥（无 UI、不持久化）验证密码学、建钥策略参数、信任公钥与账本逻辑；**真实弹窗、真实 PE 验签/消费、跨重启账本需要在 VM 里人工按本清单验证并留档**。
 
-> **当前验证状态（2026-12-30 一次性快照 VM 手测）**：自动化单测（Core / Infrastructure / App / CLI）已覆盖信封编解码与验签、CNG 建钥策略参数、信任公钥加载防护、消费账本、v1/v2 计划绑定、阶段/orchestrator 集成与 CLI 退出码。已在 `win10-22h2`（快照 `win10-22h2-verified`）完成真实 `ForceHighProtection` 建钥/签名弹窗、CNG 密码凭据、信任公钥/ACL、非交互失败关闭、旧口令与计划绑定负例、`deploy --stage deploy --dry-run` 的 D06 验签/拒绝矩阵、信任公钥重解析点与账本单测复跑；**真实 PE 引导消费账本（B3）与 App 最终确认（B6）本轮未执行**（原因与逐项结果见 [CNG-BCD-approval-vm-checklist.md](CNG-BCD-approval-vm-checklist.md) 第 3 节与证据目录 `artifacts/cng-bcd-approval-20261230-1220/`）。
+> **当前验证状态（2026-12-30）**：自动化单测（Core / Infrastructure / App / CLI）已覆盖信封编解码与验签、CNG 建钥策略参数（人工 `ForceHighProtection` 与自动 `UIPolicy=null`）、信任公钥加载防护、消费账本、v1/v2 计划绑定、阶段/orchestrator 集成、非交互 auto 静默签发与 CLI 退出码。自动模式已在 Win11 26H2 / Win10 22H2 / Win11 LTSC 2024 / Win10 LTSC 2019 的完整重装 VM 回归中通过非交互自动签名与 PE 验签（见 [Full-Reinstall-Win10-Win11-test-report.md](Full-Reinstall-Win10-Win11-test-report.md)）；manual 模式真实 `ForceHighProtection` 建钥/签名弹窗、CNG 密码凭据、信任公钥/ACL、非交互失败关闭、旧口令与计划绑定负例、`deploy --stage deploy --dry-run` 的 D06 验签/拒绝矩阵已记录在 [CNG-BCD-approval-vm-checklist.md](CNG-BCD-approval-vm-checklist.md) 与 `artifacts/cng-bcd-approval-20261230-1220/`。
 
 **前提**：一次性 VM 已开机并已打好快照（记录快照名）；VM 内以管理员（Windows 系统权限）账户、在可见交互桌面操作；准备好可回滚快照；证据目录建议 `docs/testing/artifacts/cng-bcd-approval-<yyyyMMdd-HHmmss>/`（只记录退出码、`icacls`、`keyId`、有效期和截图；**不要把未消费信封原文贴进公开证据**，它相当于一次性入场券）。
 
@@ -212,11 +212,11 @@ pe-guided 三种模式：
 
 | 用例 | 步骤 | 期望结果（正常/失败） |
 | --- | --- | --- |
-| CNG 首次建钥 + 取消 | 删除（或首次全新 VM 不存在）`C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub`；在交互桌面运行 `DesktopOps.Cli deploy bcd-authorize --plan <auto 或 manual 计划>`，在 Windows 安全中心“此应用需要创建加密密钥”弹窗点**取消** | 命令失败退出码 **2**；不打印信封、不写 `bcdApproval`/`bcdToken`、无部分授权；全新机器上信任公钥文件不应被当成成功产物（若已有密钥，取消也不输出信封）；记录 `BcdApprovalException` 提示文字 |
-| CNG 首次建钥 + 批准 | 再运行同一命令，在“此应用需要创建加密密钥”弹窗**设置并确认密钥保护密码**（Windows 安全中心要求，DesktopOps 不保存）后点**确定**；之后每次签发在“需要凭据”弹窗输入该密码并点**允许** | 输出 `BCD 签名授权信封已签发`，打印计划哈希/作业/`keyId`/有效期至；`--out` 文件只有一行 `BCDSIG-v1...`；计划目录出现 72 字节 `security\bcd-trust-v1.pub`；`icacls` 显示只授权 Administrators 与 SYSTEM；auto 计划写回信封并通过 Final 校验 |
+| manual CNG 首次建钥 + 取消 | 删除（或首次全新 VM 不存在）`C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub`；在交互桌面运行 `DesktopOps.Cli deploy bcd-authorize --plan <manual 计划>`，在 Windows 安全中心“此应用需要创建加密密钥”弹窗点**取消** | 命令失败退出码 **2**；不打印信封、不写 `bcdApproval`/`bcdToken`、无部分授权；全新机器上信任公钥文件不应被当成成功产物（若已有密钥，取消也不输出信封）；记录 `BcdApprovalException` 提示文字 |
+| manual CNG 首次建钥 + 批准 | 再运行同一 `manual` 计划命令，在“此应用需要创建加密密钥”弹窗**设置并确认密钥保护密码**（Windows 安全中心要求，DesktopOps 不保存）后点**确定**；之后每次签发在“需要凭据”弹窗输入该密码并点**允许** | 输出 `BCD 签名授权信封已签发`，打印计划哈希/作业/`keyId`/有效期至；`--out` 文件只有一行 `BCDSIG-v1...`；计划目录出现 72 字节 `security\bcd-trust-v1.pub`；`icacls` 显示只授权 Administrators 与 SYSTEM；manual 计划文件不固化信封（由 PE 内人工粘贴） |
 | ForceHighProtection 生效 | 观察首次建钥/每次使用密钥是否确有交互提示（含设置/输入密码）；尝试用工具/脚本导出私钥（可选，仅验证被策略拒绝） | 有 Windows 安全中心保护窗口；私钥导出被拒绝（`ExportPolicy=None`），未出现“降级为可导出私钥/无 UI 密钥”分支 |
 | `ExportPolicy=None` 下公钥可用 | 检查 `bcd-trust-v1.pub` 为 72 字节；对照日志/代码路径确认走了 `Export(EccPublicBlob)` 或公开参数回退；跑一次 PE 验签 | 无论走哪条路径，信任公钥都是合法 CNG ECC P-256 公钥并可验签通过 |
-| 非交互会话失败关闭 | 通过 WinRM/服务/重定向会话（非交互）运行 `pe-guided prepare --mode auto`（不给 `--bcd-token`）或直接 `deploy bcd-authorize` | 无法弹 CNG 时不降级：`prepare` 退出码 **2** 并提示“非交互会话无法显示 CNG 确认弹窗…”；`bcd-authorize` 报 `BCD 授权签发失败` 退出码 2；不产生信封、不写部分授权 |
+| 非交互会话行为 | 通过 WinRM/服务/重定向会话（非交互）分别运行 `pe-guided prepare --mode auto`（不给 `--bcd-token`）、`deploy bcd-authorize --plan <auto 计划>`、`deploy bcd-authorize --plan <manual 计划>` | auto 路径使用独立自动机器密钥静默签发成功（无 CNG 弹窗/密码），暂存 `security\bcd-trust-auto-v1.pub`；manual 路径无法弹 CNG 时不降级：`deploy bcd-authorize` 报人工模式需要可见交互桌面并退出码 **2**，不产生信封、不写部分授权 |
 | 旧静态口令拒绝 | 在 CLI/PE 向导输入 `BCD-OVERWRITE-OK` | 报迁移错误“静态口令 BCD-OVERWRITE-OK 已废弃…”，fail-closed，不执行部署链 |
 | 信封过期 | 签出一张信封，等超过 10 分钟（或手动将 VM 时钟前调后还原）在 PE/校验路径使用 | 校验失败，错误含“已过期”，Guard 退出码 2 |
 | 篡改计划哈希 | 对 auto 计划签发信封后，修改计划任一参与哈希的字段（如卷标/容量）再在 PE 启动 | 拒绝（“哈希不匹配”/“计划哈希不一致”），不进入磁盘/引导步骤 |
