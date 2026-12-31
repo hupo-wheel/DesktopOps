@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using DesktopOps.Core.Software;
@@ -857,6 +858,79 @@ public sealed class SoftwareDownloadAndInstallTests
         selector.Candidates.Should().ContainSingle();
         selector.Candidates[0].Headers!["Referer"].Should().Be("https://www.nvidia.com/");
         seenReferer.Should().ContainSingle().Which.Should().Be("https://www.nvidia.com/");
+    }
+
+    [Fact]
+    public async Task Downloader_Direct_Retries_On_Transient_Dns_Failure()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = new byte[2048];
+        new Random(11).NextBytes(payload);
+        var calls = 0;
+        var handler = new StubHttpHandler(_ =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                throw new HttpRequestException(
+                    "不知道这样的主机。 (download.microsoft.com:443)",
+                    new SocketException((int)SocketError.HostNotFound));
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "vcredist-retry",
+            Name = "VCRedist Retry",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://download.microsoft.com/download/x/vcredist_x86.EXE",
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        calls.Should().Be(2, "首次 DNS 失败应自动重试一次后成功");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+    }
+
+    [Fact]
+    public async Task Downloader_Direct_Does_Not_Retry_On_Sha256_Mismatch()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = new byte[512];
+        new Random(13).NextBytes(payload);
+        var calls = 0;
+        var handler = new StubHttpHandler(_ =>
+        {
+            calls++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "vcredist-badsha",
+            Name = "VCRedist BadSha",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://download.microsoft.com/download/y/vcredist_x86.EXE",
+                Sha256 = new string('a', 64)
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = async () => await downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>().WithMessage("*SHA256*");
+        calls.Should().Be(1, "SHA256 校验失败是确定性错误，不应重试");
     }
 
     [Fact]

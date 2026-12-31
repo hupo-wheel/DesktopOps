@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -53,6 +54,10 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
     private readonly string _cacheRoot;
     private readonly IStructuredLogger? _logger;
     private readonly HttpSegmentedDownloader _segmented;
+
+    // 瞬时网络/DNS 抖动（如 VMware NAT DNS 一时不应答）时同一线路的重试次数与退避基数。
+    private const int TransientDownloadAttempts = 3;
+    private const int TransientDownloadDelayMs = 1500;
 
     /// <summary>创建下载器。</summary>
     public SoftwarePackageDownloader(
@@ -178,7 +183,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             {
                 var partPath = finalPath + ".part";
                 TryDelete(partPath);
-                await DownloadCandidateAsync(
+                await DownloadCandidateWithRetryAsync(
                     partPath,
                     fileName,
                     candidate.Uri,
@@ -765,6 +770,81 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         }
 
         return id;
+    }
+
+    private async Task DownloadCandidateWithRetryAsync(
+        string partPath,
+        string fileName,
+        Uri uri,
+        SoftwareItemDefinition item,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await DownloadCandidateAsync(
+                    partPath,
+                    fileName,
+                    uri,
+                    item,
+                    progress,
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (attempt < TransientDownloadAttempts && IsTransientNetworkError(exception))
+            {
+                TryDelete(partPath);
+                await LogAsync(LogLevel.Warning, "software.download.transientRetry", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["attempt"] = attempt,
+                    ["error"] = exception.Message
+                }).ConfigureAwait(false);
+                progress?.Report(new SoftwareInstallProgress(
+                    item.Id!,
+                    item.Name!,
+                    "下载",
+                    null,
+                    $"网络/DNS 暂时不可用，第 {attempt} 次重试…"));
+                await Task.Delay(
+                    TimeSpan.FromMilliseconds(TransientDownloadDelayMs * attempt),
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static bool IsTransientNetworkError(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SocketException socket
+                && socket.SocketErrorCode is SocketError.HostNotFound or SocketError.HostUnreachable
+                    or SocketError.NetworkUnreachable or SocketError.NetworkDown or SocketError.TimedOut
+                    or SocketError.ConnectionReset or SocketError.TryAgain or SocketError.NoData)
+            {
+                return true;
+            }
+
+            if (current is HttpRequestException)
+            {
+                var message = current.Message;
+                if (message.Contains("不知道这样的主机", StringComparison.Ordinal)
+                    || message.Contains("No such host", StringComparison.OrdinalIgnoreCase)
+                    || message.Contains("未能解析", StringComparison.Ordinal)
+                    || message.Contains("Name or service", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private async Task DownloadCandidateAsync(
