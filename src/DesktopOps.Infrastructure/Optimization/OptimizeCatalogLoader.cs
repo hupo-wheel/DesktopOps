@@ -101,7 +101,54 @@ public static partial class OptimizeCatalogLoader
             catalogs.Add(catalog);
         }
 
+        ApplyItemOperationOverrides(directory, catalogs);
         return catalogs;
+    }
+
+    private static void ApplyItemOperationOverrides(string directory, List<OptimizeCatalog> catalogs)
+    {
+        var overridePath = Path.Combine(directory, "overrides", "item-overrides.yaml");
+        if (!File.Exists(overridePath))
+        {
+            return;
+        }
+
+        var map = OptimizeItemOverrideMap.Load(overridePath);
+        var itemsById = catalogs
+            .SelectMany(catalog => catalog.AllItems())
+            .Where(item => item.Id is not null)
+            .ToDictionary(item => item.Id!, StringComparer.Ordinal);
+        var changed = new List<OptimizeItem>();
+        foreach (var entry in map.Entries)
+        {
+            if (entry.Id is null || !itemsById.TryGetValue(entry.Id, out var item))
+            {
+                continue;
+            }
+
+            var touched = false;
+            if (entry.Operations is not null)
+            {
+                item.Operations = entry.Operations;
+                touched = true;
+            }
+
+            if (entry.Note is not null)
+            {
+                item.Note = entry.Note;
+                touched = true;
+            }
+
+            if (touched)
+            {
+                changed.Add(item);
+            }
+        }
+
+        foreach (var item in changed)
+        {
+            ValidateItem(item, "item-overrides.yaml", new HashSet<string>(StringComparer.Ordinal));
+        }
     }
 
     /// <summary>解析并校验清单文本。</summary>
@@ -318,9 +365,9 @@ public static partial class OptimizeCatalogLoader
                     file,
                     "assetWrite.asset 仅允许 blank.ico：" + owner);
                 Require(
-                    BlankIconAsset.IsTargetPath(operation.Path),
+                    BlankIconAsset.IsTargetPath(operation.Path) || BlankIconAsset.IsLegacyTargetPath(operation.Path),
                     file,
-                    "assetWrite.path 仅允许 %systemroot%\\Blank.ico：" + owner);
+                    "assetWrite.path 仅允许 " + BlankIconAsset.TargetPath + "（兼容旧 " + BlankIconAsset.LegacyTargetPath + "）：" + owner);
                 Require(
                     operation.Hive is null && operation.Key is null && operation.Name is null
                         && operation.Data is null && operation.Command is null,
@@ -500,7 +547,7 @@ public static partial class OptimizeCatalogLoader
         {
             if (string.Equals(operation.Kind, "assetWrite", StringComparison.Ordinal)
                 && string.Equals(operation.Asset, BlankIconAsset.AssetName, StringComparison.Ordinal)
-                && BlankIconAsset.IsTargetPath(operation.Path))
+                && (BlankIconAsset.IsTargetPath(operation.Path) || BlankIconAsset.IsLegacyTargetPath(operation.Path)))
             {
                 assetWritten = true;
                 continue;
@@ -513,12 +560,13 @@ public static partial class OptimizeCatalogLoader
                     @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons",
                     StringComparison.OrdinalIgnoreCase)
                 && operation.Name is "29" or "77" or "179"
-                && string.Equals(operation.Data?.Trim(), BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase))
+                && (string.Equals(operation.Data?.Trim(), BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(operation.Data?.Trim(), BlankIconAsset.LegacyTargetPath, StringComparison.OrdinalIgnoreCase)))
             {
                 Require(
                     assetWritten,
                     file,
-                    "Shell Icons " + operation.Name + " 引用 %systemroot%\\Blank.ico 前必须先有 assetWrite blank.ico：" + owner);
+                    "Shell Icons " + operation.Name + " 引用 " + BlankIconAsset.TargetPath + " 前必须先有 assetWrite blank.ico：" + owner);
             }
         }
     }

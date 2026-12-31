@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
@@ -739,6 +740,22 @@ public sealed class SoftwareDownloadAndInstallTests
     }
 
     [Fact]
+    public async Task InstallPackage_When_WingetExecutableMissing_Returns_Actionable_Message()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => throw new Win32Exception(2, "系统找不到指定的文件。"));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("openal-runtime");
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("无法启动 winget.exe").And.Contain("App Installer").And.Contain("官方直链");
+        downloader.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task InstallService_DryRun_Lists_PostInstall_Actions_Without_Running()
     {
         using var workspace = new TestWorkspace();
@@ -1211,12 +1228,13 @@ public sealed class SoftwareDownloadAndInstallTests
     {
         using var workspace = new TestWorkspace();
         var downloader = new FakeDownloader(workspace.Root);
+        var expectedSha = new string('a', 64);
         var runner = new FakeProcessRunner(request => request.FileName == "winget"
-            ? new ProcessResult(0, """
+            ? new ProcessResult(0, $"""
                 Found 7-Zip [7zip.7zip]
                 Installer Url: https://example.test/7zip-setup.exe
                 Installer Type: nullsoft
-                Installer SHA256: abc
+                Installer SHA256: {expectedSha}
                 """, string.Empty, TimeSpan.FromSeconds(1))
             : new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
         var service = new SoftwareInstallService(
@@ -1227,10 +1245,217 @@ public sealed class SoftwareDownloadAndInstallTests
         result.Succeeded.Should().BeTrue();
         result.Steps.Should().ContainSingle().Which.Message.Should().Contain("BGP 选路下载");
         downloader.Requests.Should().ContainSingle(request => request.Id == "7zip"
-            && request.Download!.Url == "https://example.test/7zip-setup.exe");
+            && request.Download!.Url == "https://example.test/7zip-setup.exe"
+            && request.Download.Sha256 == expectedSha);
+        var showCall = runner.Requests.First(call => call.FileName == "winget" && call.Arguments.Contains("show"));
+        showCall.Arguments.Should().Contain("--source");
+        showCall.Arguments.Should().ContainInOrder("--source", "winget");
+        showCall.Timeout.Should().Be(TimeSpan.FromSeconds(45));
         var installerCall = runner.Requests.Last();
         installerCall.FileName.Should().EndWith("7zip.exe");
         installerCall.Arguments.Should().Contain("/S");
+    }
+
+    [Fact]
+    public async Task InstallService_Winget_Routing_Show_Failure_Falls_Back_With_Reason_And_Rich_ExitCode_Summary()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var secretOutput = new string('x', 400) + " password=supersecretvalue";
+        var runner = new FakeProcessRunner(request =>
+        {
+            if (request.Arguments.Contains("show"))
+            {
+                return new ProcessResult(1, "No package found matching input criteria.", string.Empty, TimeSpan.FromSeconds(1));
+            }
+
+            return new ProcessResult(-2147024891, "header\r\n" + secretOutput, string.Empty, TimeSpan.FromSeconds(1));
+        });
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("7zip");
+
+        result.Succeeded.Should().BeFalse();
+        downloader.Requests.Should().BeEmpty();
+        result.Message.Should().StartWith("路由直装未执行（winget show 退出码 1");
+        result.Message.Should().Contain("），回退 winget install：退出码 -2147024891 (0x80070005)：");
+        result.Message.Should().NotContain("supersecretvalue");
+        result.Message.Should().Contain("<redacted:");
+        var installCall = runner.Requests.Last(call => call.FileName == "winget" && call.Arguments.Contains("install"));
+        installCall.Arguments.Should().ContainInOrder("--source", "winget");
+    }
+
+    [Fact]
+    public async Task InstallService_Winget_Timeout_Message_Includes_Output_Summary()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request =>
+            request.Arguments.Contains("show")
+                ? new ProcessResult(1, string.Empty, string.Empty, TimeSpan.FromSeconds(1))
+                : new ProcessResult(-1, "still downloading packages", "some progress", TimeSpan.FromSeconds(60), TimedOut: true));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("7zip");
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("安装超时。");
+        result.Message.Should().Contain("still downloading packages some progress");
+    }
+
+    [Fact]
+    public async Task InstallService_Winget_Routing_Invalid_Sha_Skips_Download_And_Runs_Native_Winget()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(request => request.Arguments.Contains("show")
+            ? new ProcessResult(0, """
+                Installer Url: https://example.test/7zip-setup.exe
+                Installer Type: nullsoft
+                Installer SHA256: abc
+                """, string.Empty, TimeSpan.FromSeconds(1))
+            : new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("7zip");
+
+        result.Succeeded.Should().BeTrue();
+        downloader.Requests.Should().BeEmpty("SHA256 非法时不得经路由下载，应回退 winget 自校哈希");
+        var installCall = runner.Requests.Should().ContainSingle(request =>
+            request.FileName == "winget" && request.Arguments.Contains("install")).Subject;
+        installCall.Arguments.Should().ContainInOrder("--source", "winget");
+    }
+
+    [Fact]
+    public async Task Downloader_GitHubRelease_Invalid_Json_Is_Wrapped_As_SoftwareDownloadException()
+    {
+        using var workspace = new TestWorkspace();
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html>bad gateway</html>", Encoding.UTF8, "application/json")
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "App-.*\\.exe$",
+                Sha256 = new string('b', 64)
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>()
+            .WithMessage("*非预期 JSON*acme/app*");
+    }
+
+    [Fact]
+    public async Task Downloader_GitHubRelease_Endpoint_Timeout_Continues_To_Next_Endpoint()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("mirror-payload");
+        var sha = Convert.ToHexStringLower(SHA256.HashData(payload));
+        var releaseJson = $$"""
+            [
+              {
+                "tag_name": "v1.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  { "name": "App-1.0.0-win.exe", "browser_download_url": "https://github.com/acme/app/releases/download/v1.0.0/App-1.0.0-win.exe", "digest": "sha256:{{sha}}" }
+                ]
+              }
+            ]
+            """;
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com")
+            {
+                throw new TaskCanceledException("simulated endpoint timeout");
+            }
+
+            if (request.RequestUri.Host == "mirror.example"
+                && request.RequestUri.AbsolutePath.StartsWith("/https://api.github.com/", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var policy = new RoutePolicySection
+        {
+            GithubMirrors = [new GitHubMirrorDefinition { Id = "ghproxy", Prefix = "https://mirror.example/" }]
+        };
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "App-.*\\.exe$"
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, policy, null);
+
+        outcome.FilePath.Should().NotBeNullOrWhiteSpace();
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+    }
+
+    [Fact]
+    public async Task Downloader_GitHubRelease_Html_Timeout_Is_Reported_As_Download_Failure_Not_User_Cancellation()
+    {
+        using var workspace = new TestWorkspace();
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.github.com")
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            throw new TaskCanceledException("simulated html timeout");
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "app",
+            Name = "App",
+            Download = new DownloadDefinition
+            {
+                Type = "githubRelease",
+                Repo = "acme/app",
+                AssetRegex = "App-.*\\.exe$",
+                Sha256 = new string('b', 64)
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>()
+            .WithMessage("*GitHub Release 查询失败*超时*");
     }
 
     [Fact]

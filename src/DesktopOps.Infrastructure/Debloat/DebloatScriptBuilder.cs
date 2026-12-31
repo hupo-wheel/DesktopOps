@@ -22,6 +22,9 @@ public static class DebloatScriptBuilder
     /// <summary>单条 FirstLogonCommand 命令行的最大长度（Windows 上限 32767，留余量）。</summary>
     public const int MaxCommandLineLength = 30000;
 
+    /// <summary>winget（App Installer）强制保护名单：即使旧草稿或手工清单将其标为删除也不允许移除。</summary>
+    public static readonly IReadOnlyList<string> MandatoryAppxProtectedNames = ["Microsoft.DesktopAppInstaller"];
+
     private const string EncodedCommandPrefix =
         "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ";
 
@@ -123,10 +126,7 @@ public static class DebloatScriptBuilder
         bool dryRun,
         bool viaSystemTask)
     {
-        var targets = selection.Packages
-            .Where(static package => package.Remove == true)
-            .Select(static package => package.Name!)
-            .ToList();
+        var targets = FilterRemovalTargets(selection, targets: null);
         if (targets.Count == 0)
         {
             return [];
@@ -183,6 +183,22 @@ public static class DebloatScriptBuilder
         return phases;
     }
 
+    private static string[] EffectiveProtectedNames(AppxSelectionManifest selection)
+        => (selection.Protected ?? [])
+            .Concat(MandatoryAppxProtectedNames)
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private static List<string> FilterRemovalTargets(AppxSelectionManifest selection, IEnumerable<string>? targets)
+        => (targets ?? selection.Packages
+            .Where(static package => package.Remove == true)
+            .Select(static package => package.Name!))
+            .Where(name => !string.IsNullOrWhiteSpace(name)
+                && !MandatoryAppxProtectedNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     private static string BuildAppxScript(
         AppxSelectionManifest selection,
         List<string> targets,
@@ -190,16 +206,15 @@ public static class DebloatScriptBuilder
         bool dryRun,
         bool viaSystemTask)
     {
-        var allTargets = selection.Packages
-            .Where(static package => package.Remove == true)
-            .Select(static package => package.Name!)
-            .ToArray();
+        var batchTargets = FilterRemovalTargets(selection, targets);
+        var allTargets = FilterRemovalTargets(selection, null).ToArray();
+        var protectedNames = EffectiveProtectedNames(selection);
         var payload = new
         {
             dryRun,
-            targets = targets.ToArray(),
+            targets = batchTargets.ToArray(),
             allTargets,
-            protectedNames = selection.Protected.ToArray()
+            protectedNames
         };
         if (!viaSystemTask)
         {
@@ -210,9 +225,9 @@ public static class DebloatScriptBuilder
         var innerPayload = new
         {
             dryRun,
-            targets = targets.ToArray(),
+            targets = batchTargets.ToArray(),
             allTargets,
-            protectedNames = selection.Protected.ToArray(),
+            protectedNames,
             resultPath = LogDirectory + @"\" + stepId + "-result.json"
         };
         return BuildSystemTaskPhaseScript(
@@ -231,10 +246,7 @@ public static class DebloatScriptBuilder
         List<FirstLogonCommandSpec> commands,
         AppxSelectionManifest selection)
     {
-        var targets = selection.Packages
-            .Where(static package => package.Remove == true)
-            .Select(static package => package.Name!)
-            .ToList();
+        var targets = FilterRemovalTargets(selection, targets: null);
         if (targets.Count == 0)
         {
             return;
@@ -246,7 +258,7 @@ public static class DebloatScriptBuilder
             dryRun = false,
             targets = allTargets,
             allTargets,
-            protectedNames = selection.Protected.ToArray(),
+            protectedNames = EffectiveProtectedNames(selection),
             resultPath = LogDirectory + @"\" + FirstLogonAppxTaskTag + "-result.json"
         };
         var innerScript = Wrap(
@@ -1062,6 +1074,7 @@ public static class DebloatScriptBuilder
          }}
         }
         function Invoke-AppxRemoval($name,$instances,$provItems,$guardReason,$tag,$ptag){
+         if($pSet.ContainsKey("$name")){Add-Skip $name 'protected-inner-guard'; return}
          $rem=@($instances | Where-Object {-not $_.IsFramework -and -not $_.IsResourcePackage -and -not $_.NonRemovable})
          foreach($pkg in @($instances | Where-Object {$_.IsFramework -or $_.IsResourcePackage -or $_.NonRemovable})){Add-Skip ($name + ' (' + $pkg.PackageFullName + ')') $guardReason}
          if($dryRun){

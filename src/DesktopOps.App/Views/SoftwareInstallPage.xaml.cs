@@ -121,7 +121,14 @@ public sealed partial class SoftwareInstallPage : Page
         });
 
         var summary = await ViewModel.InstallPostDeploySelectionAsync(selectedIds);
-        store.TryDelete(out var cleanupError);
+        var markerDeleted = false;
+        string? cleanupError = null;
+        if (!summary.ShouldKeepMarker)
+        {
+            store.TryDelete(out cleanupError);
+            markerDeleted = cleanupError is null;
+        }
+
         await LogAsync(services, summary.Failed == 0 ? LogLevel.Information : LogLevel.Warning, "software.postdeploy.finished", new Dictionary<string, object?>
         {
             ["installed"] = summary.Installed,
@@ -129,7 +136,10 @@ public sealed partial class SoftwareInstallPage : Page
             ["failed"] = summary.Failed,
             ["manual"] = summary.Manual,
             ["rebootRequired"] = summary.RebootRequired,
-            ["markerDeleted"] = cleanupError is null,
+            ["markerDeleted"] = markerDeleted,
+            ["failureDetails"] = summary.Failures.ToArray(),
+            ["failureDetailsText"] = string.Join(" | ", summary.Failures),
+            ["markerRetained"] = summary.ShouldKeepMarker,
             ["error"] = cleanupError,
             ["message"] = summary.Message
         });

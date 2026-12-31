@@ -1,6 +1,6 @@
-# 条目显示覆盖（手工维护，非生成物）。
-# 用途：dismpp-catalog.yaml 由 CLI 导入器生成、禁止手工编辑；需要动作式显示名、分节名或新手解析时在此声明。
-# 仅影响界面显示（条目标题 / 阶段 2 分节名 / 新手模式一句话解析 / 专家明细的分类行），不改变条目 id 与执行操作；
+# 条目显示与执行操作覆盖（手工维护，非生成物）。
+# 用途：dismpp-catalog.yaml 由 CLI 导入器生成、禁止手工编辑；显示文案在界面层应用，operations/note 由 LoadDirectory 统一覆盖并复验。
+# 不改变条目 id；
 # 覆盖 id 必须存在于 manifests/optimize 的清单中，否则应用加载失败（fail-closed）。
 schemaVersion: 1
 kind: 'optimize.item-overrides'
@@ -87,11 +87,43 @@ entries:
   - id: 'g05-i03'
     impact: '显示系统与隐藏文件（含 AppData）；误删可见系统文件有风险。'
   - id: 'g05-i04'
-    impact: '快捷方式图标不再显示左下角小箭头；纯外观变化。'
+    impact: '直接删除 lnkfile\IsShortcut 去掉左下角小箭头，并清理旧的透明图标覆盖；不再使用 Blank.ico。回滚可恢复 IsShortcut 空值。'
+    operations:
+      - kind: 'regDelete'
+        hive: 'HKLM'
+        key: 'SOFTWARE\Classes\lnkfile'
+        name: 'IsShortcut'
+      - kind: 'regDelete'
+        hive: 'HKLM'
+        key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+        name: '29'
   - id: 'g05-i05'
-    impact: '可执行文件图标不再叠加 UAC 小盾牌；仅外观变化，权限行为不变。'
+    displayName: '隐藏可执行文件小盾牌（关闭 UAC，需重启）'
+    impact: '通过关闭 UAC（EnableLUA=0）消除可执行文件小盾牌，并清理旧角标覆盖；会全局关闭用户账户控制提权，需重启生效，关闭期间部分内置/UWP 应用可能受影响。默认勾选。'
+    note: '通过 EnableLUA=0 关闭 UAC 去掉小盾牌，安全性降低且需重启生效；恢复 EnableLUA=1 后重启可重新开启 UAC。g03 分组先于 g05 执行，若同时选择 g03-i01 由本项后写覆盖。'
+    operations:
+      - kind: 'regWrite'
+        hive: 'HKLM'
+        key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        name: 'EnableLUA'
+        type: 'REG_DWORD'
+        data: '0'
+      - kind: 'regDelete'
+        hive: 'HKLM'
+        key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+        name: '77'
   - id: 'g05-i06'
     impact: 'NTFS 压缩文件不再显示蓝色双箭头角标；压缩与省空间效果不变。'
+    operations:
+      - kind: 'assetWrite'
+        asset: 'blank.ico'
+        path: '%systemroot%\BlankOverlay.ico'
+      - kind: 'regWrite'
+        hive: 'HKLM'
+        key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
+        name: '179'
+        type: 'REG_EXPAND_SZ'
+        data: '%systemroot%\BlankOverlay.ico'
   - id: 'g05-i07'
     impact: 'Shift+右键 菜单增加“在此处打开命令窗口”入口，方便命令行操作。'
   - id: 'g05-i08'

@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using DesktopOps.Infrastructure.Optimization;
 using FluentAssertions;
 
@@ -21,14 +19,17 @@ public sealed class ShellIconManifestAndScriptTests
                 operations:
                   - kind: 'assetWrite'
                     asset: 'blank.ico'
-                    path: '%systemroot%\Blank.ico'
+                    path: '%systemroot%\BlankOverlay.ico'
                   - kind: 'regWrite'
                     hive: 'HKLM'
                     key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
-                    name: '29'
-                    type: 'REG_SZ'
-                    data: '%systemroot%\Blank.ico'
+                    name: '179'
+                    type: 'REG_EXPAND_SZ'
+                    data: '%systemroot%\BlankOverlay.ico'
         """;
+
+    private const string DeferredGuard =
+        "if (-not (Ensure-OptBlankIcon)) { Opt-Log 'BlankOverlay.ico ensure deferred; startup repair will retry' }";
 
     [Fact]
     public void Loader_Accepts_AssetWrite_Before_Shell_Icon_Reference()
@@ -38,7 +39,7 @@ public sealed class ShellIconManifestAndScriptTests
         var operations = catalog.Groups[0].Items[0].Operations;
         operations[0].Kind.Should().Be("assetWrite");
         operations[0].Asset.Should().Be("blank.ico");
-        operations[0].Path.Should().Be("%systemroot%\\Blank.ico");
+        operations[0].Path.Should().Be("%systemroot%\\BlankOverlay.ico");
     }
 
     [Fact]
@@ -47,7 +48,7 @@ public sealed class ShellIconManifestAndScriptTests
         var missing = CatalogWithAsset.Replace("""
                           - kind: 'assetWrite'
                             asset: 'blank.ico'
-                            path: '%systemroot%\Blank.ico'
+                            path: '%systemroot%\BlankOverlay.ico'
                 """, string.Empty, StringComparison.Ordinal);
 
         FluentActions.Invoking(() => OptimizeCatalogLoader.Parse(missing, "icons.yaml"))
@@ -74,11 +75,11 @@ public sealed class ShellIconManifestAndScriptTests
                         hive: 'HKLM'
                         key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
                         name: '77'
-                        type: 'REG_SZ'
-                        data: '%systemroot%\Blank.ico'
+                        type: 'REG_EXPAND_SZ'
+                        data: '%systemroot%\BlankOverlay.ico'
                       - kind: 'assetWrite'
                         asset: 'blank.ico'
-                        path: '%systemroot%\Blank.ico'
+                        path: '%systemroot%\BlankOverlay.ico'
             """;
         FluentActions.Invoking(() => OptimizeCatalogLoader.Parse(reordered, "icons.yaml"))
             .Should().Throw<OptimizeCatalogException>();
@@ -100,9 +101,13 @@ public sealed class ShellIconManifestAndScriptTests
 
         script.Should()
             .Contain("function Ensure-OptBlankIcon")
-            .And.Contain("if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }")
+            .And.Contain("BlankOverlay.ico")
+            .And.Contain(DeferredGuard)
+            .And.NotContain("throw 'Blank.ico asset write failed'")
+            .And.Contain("-ClearIconCache")
+            .And.Contain("-show")
             .And.Contain("SHChangeNotify")
-            .And.Contain("ie4uinit.exe")
+            .And.NotContain("__BLANK_ICON_B64__")
             .And.NotContain("Stop-Process -Name explorer");
         var assetIndex = script.IndexOf("g01-i01", StringComparison.Ordinal);
         var regIndex = script.IndexOf("Shell Icons", StringComparison.Ordinal);
@@ -129,8 +134,8 @@ public sealed class ShellIconManifestAndScriptTests
                         hive: 'HKLM'
                         key: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons'
                         name: '179'
-                        type: 'REG_SZ'
-                        data: '%systemroot%\Blank.ico'
+                        type: 'REG_EXPAND_SZ'
+                        data: '%systemroot%\BlankOverlay.ico'
             """;
         FluentActions.Invoking(() => OptimizeCatalogLoader.Parse(singleReg, "icons.yaml"))
             .Should().Throw<OptimizeCatalogException>();
@@ -159,8 +164,8 @@ public sealed class ShellIconManifestAndScriptTests
                                     Hive = "HKLM",
                                     Key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons",
                                     Name = "179",
-                                    Type = "REG_SZ",
-                                    Data = "%systemroot%\\Blank.ico"
+                                    Type = "REG_EXPAND_SZ",
+                                    Data = "%systemroot%\\BlankOverlay.ico"
                                 }
                             ]
                         }
@@ -173,23 +178,31 @@ public sealed class ShellIconManifestAndScriptTests
             new OptimizeCatalogSelection { EnabledItems = ["g01-i01"] },
             "icons");
 
-        script.Should().Contain("if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }");
+        script.Should().Contain(DeferredGuard);
     }
 
     [Fact]
-    public void Default_Manifest_Contains_AssetWrite_Before_Shell_Icon_References()
+    public void Default_Manifest_Overrides_Apply_Expected_Actions_For_Bug1_Items()
     {
         var path = FindCatalog();
-        var catalog = OptimizeCatalogLoader.Load(path);
+        var catalogs = OptimizeCatalogLoader.LoadDirectory(Path.GetDirectoryName(path)!);
+        var items = catalogs.SelectMany(catalog => catalog.AllItems()).ToList();
 
-        foreach (var id in new[] { "g05-i04", "g05-i05", "g05-i06" })
-        {
-            var item = catalog.AllItems().Single(candidate => candidate.Id == id);
-            item.Operations.Should().NotBeEmpty();
-            item.Operations[0].Kind.Should().Be("assetWrite");
-            item.Operations[0].Asset.Should().Be("blank.ico");
-            item.Operations[0].Path.Should().Be("%systemroot%\\Blank.ico");
-        }
+        var arrow = items.Single(candidate => candidate.Id == "g05-i04");
+        arrow.Operations.Should().Contain(op => op.Kind == "regDelete" && op.Name == "IsShortcut");
+        arrow.Operations.Should().Contain(op => op.Kind == "regDelete" && op.Name == "29");
+        arrow.Operations.Should().NotContain(op => op.Kind == "assetWrite");
+
+        var shield = items.Single(candidate => candidate.Id == "g05-i05");
+        shield.Operations.Should().Contain(op => op.Kind == "regWrite" && op.Name == "EnableLUA" && op.Data == "0");
+        shield.Operations.Should().Contain(op => op.Kind == "regDelete" && op.Name == "77");
+        shield.Operations.Should().NotContain(op => op.Kind == "assetWrite");
+
+        var ntfs = items.Single(candidate => candidate.Id == "g05-i06");
+        ntfs.Operations[0].Kind.Should().Be("assetWrite");
+        ntfs.Operations[0].Path.Should().Be("%systemroot%\\BlankOverlay.ico");
+        ntfs.Operations[1].Kind.Should().Be("regWrite");
+        ntfs.Operations[1].Name.Should().Be("179");
     }
 
     private static string FindCatalog()

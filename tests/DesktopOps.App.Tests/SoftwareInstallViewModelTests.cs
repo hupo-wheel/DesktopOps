@@ -117,6 +117,79 @@ public sealed class SoftwareInstallViewModelTests
         doubao.IsSelected.Should().BeTrue();
     }
 
+    [Fact]
+    public void PostDeployInstallSummary_Tracks_Failures_And_Marker_Retention()
+    {
+        var clean = new PostDeployInstallSummary(3, 0, 0, 0, false, "ok");
+        clean.ShouldKeepMarker.Should().BeFalse();
+        clean.Failures.Should().BeEmpty();
+
+        var failed = new PostDeployInstallSummary(1, 0, 2, 0, false, "partial")
+        {
+            Failures = ["A：退出码 1", "B：网络超时"]
+        };
+        failed.ShouldKeepMarker.Should().BeTrue();
+        failed.Failures.Should().Equal("A：退出码 1", "B：网络超时");
+    }
+
+    [Fact]
+    public async Task DownloadSelected_Continues_Next_Item_When_Single_Download_Throws_FormatException()
+    {
+        var items = new[]
+        {
+            CreateItem("bad-one", "Bad One", downloadKind: "direct", installKind: "exe"),
+            CreateItem("good-two", "Good Two", downloadKind: "direct", installKind: "exe")
+        };
+        var provider = new Mock<ISoftwareCatalogProvider>();
+        provider.Setup(p => p.GetCatalogAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SoftwareCatalogResult(true, "已加载 2 项", items));
+        var planner = new Mock<ISoftwarePlanner>(MockBehavior.Strict);
+        var install = new Mock<ISoftwareInstallService>();
+        install.Setup(i => i.DownloadPackageAsync(
+                "bad-one",
+                It.IsAny<string?>(),
+                It.IsAny<IProgress<SoftwareInstallProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new FormatException("URI 格式错误"));
+        install.Setup(i => i.DownloadPackageAsync(
+                "good-two",
+                It.IsAny<string?>(),
+                It.IsAny<IProgress<SoftwareInstallProgress>?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SoftwareDownloadResult(true, "下载完成") { PackageId = "good-two", FilePath = @"C:\cache\good-two.exe" });
+        var status = new Mock<ISoftwareStatusService>();
+        status.Setup(s => s.InspectAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SoftwareInspectionResult(true, "检测完成", []));
+        var vm = new SoftwareInstallViewModel(
+            provider.Object,
+            planner.Object,
+            install.Object,
+            status.Object,
+            new StringResources());
+
+        await vm.LoadAsync();
+        foreach (var item in vm.Items)
+        {
+            item.IsSelected = true;
+        }
+
+        await vm.DownloadSelectedAsync();
+
+        var bad = vm.Items.Single(item => item.Id == "bad-one");
+        var good = vm.Items.Single(item => item.Id == "good-two");
+        bad.ActionState.Should().Be(SoftwareItemActionState.Failed);
+        bad.ActionStatus.Should().Be("URI 格式错误");
+        good.ActionState.Should().Be(SoftwareItemActionState.Downloaded);
+        good.DownloadedPath.Should().Be(@"C:\cache\good-two.exe");
+        vm.PlanText.Should().Contain("Bad One").And.Contain("Good Two");
+        vm.IsBusy.Should().BeFalse();
+        install.Verify(i => i.DownloadPackageAsync(
+            "good-two",
+            It.IsAny<string?>(),
+            It.IsAny<IProgress<SoftwareInstallProgress>?>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     private static SoftwareCatalogItem CreateItem(
         string id = "demo",
         string name = "Demo",

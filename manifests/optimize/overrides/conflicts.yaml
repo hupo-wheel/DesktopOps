@@ -17,3 +17,6 @@ entries:
   - items: ['g21-i03', 'xy-8-6']
     kind: 'opposite'
     reason: '蓝屏后行为：g21-i03 自动重启，xy-8-6 禁止自动重启，方向相反。'
+  - items: ['g05-i05', 'xy-1-17']
+    kind: 'overlap'
+    reason: 'xy-1-17 也写 HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\EnableLUA=0（关闭 UAC），g05-i05 同样写 EnableLUA=0 并额外清理 Shell Icons\77；两者同时勾选结果同为关闭 UAC，g05-i05 默认勾选。'

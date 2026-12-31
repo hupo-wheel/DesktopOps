@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DesktopOps.Core.Logging;
 using DesktopOps.Core.Software;
@@ -321,6 +323,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 or IOException
                 or UnauthorizedAccessException
                 or InvalidOperationException
+                or FormatException
+                or JsonException
                 or Win32Exception)
         {
             return new SoftwareDownloadResult(false, exception.Message)
@@ -375,6 +379,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 or IOException
                 or UnauthorizedAccessException
                 or InvalidOperationException
+                or FormatException
+                or JsonException
                 or Win32Exception)
         {
             return new SoftwareStepResult(packageId, item.Name!, false, false, false, exception.Message);
@@ -576,35 +582,54 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
 
         if (downloadKind == "winget" || installKind == "winget")
         {
-            var routed = await TryInstallWingetWithRoutingAsync(
-                item, routePolicy, timeout, successCodes, progress, cancellationToken).ConfigureAwait(false);
-            if (routed is not null)
+            try
             {
-                return routed;
-            }
-
-            var packageId = item.Download?.PackageId ?? throw new InvalidOperationException("缺少 winget 包标识。");
-            var arguments = new List<string>
-            {
-                "install", "--id", packageId, "-e",
-                "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
-            };
-            if (!string.IsNullOrWhiteSpace(item.Install?.Args))
-            {
-                arguments.AddRange(SplitArguments(item.Install!.Args!));
-            }
-
-            arguments.AddRange(item.Install?.Arguments ?? []);
-            progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"winget 安装 {packageId}…"));
-            var result = await _processRunner.RunAsync(
-                new ProcessRequest
+                var (routed, fallbackReason) = await TryInstallWingetWithRoutingAsync(
+                    item, routePolicy, timeout, successCodes, progress, cancellationToken).ConfigureAwait(false);
+                if (routed is not null)
                 {
-                    FileName = "winget",
-                    Arguments = arguments,
-                    Timeout = timeout
-                },
-                cancellationToken).ConfigureAwait(false);
-            return ToResult(item, result, successCodes);
+                    return routed;
+                }
+
+                var packageId = item.Download?.PackageId ?? throw new InvalidOperationException("缺少 winget 包标识。");
+                var arguments = new List<string>
+                {
+                    "install", "--id", packageId, "-e",
+                    "--accept-package-agreements", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"
+                };
+                if (!string.IsNullOrWhiteSpace(item.Install?.Args))
+                {
+                    arguments.AddRange(SplitArguments(item.Install!.Args!));
+                }
+
+                arguments.AddRange(item.Install?.Arguments ?? []);
+                progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"winget 安装 {packageId}…"));
+                var result = await _processRunner.RunAsync(
+                    new ProcessRequest
+                    {
+                        FileName = "winget",
+                        Arguments = arguments,
+                        Timeout = timeout
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                var stepResult = ToResult(item, result, successCodes);
+                if (!stepResult.Succeeded && !string.IsNullOrWhiteSpace(fallbackReason))
+                {
+                    return stepResult with { Message = $"路由直装未执行（{fallbackReason}），回退 winget install：{stepResult.Message}" };
+                }
+
+                return stepResult;
+            }
+            catch (Win32Exception exception)
+            {
+                return new SoftwareStepResult(
+                    id,
+                    name,
+                    false,
+                    false,
+                    false,
+                    $"无法启动 winget.exe（{exception.Message}）：系统 App Installer 可能为不含 winget 命令行的旧版，请升级 App Installer 后重试，或改用官方直链安装包。");
+            }
         }
 
         if (installKind == "scoop")
@@ -1509,7 +1534,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         key.SetValue("Path", updated, kind);
     }
 
-    private async Task<SoftwareStepResult?> TryInstallWingetWithRoutingAsync(
+    private async Task<(SoftwareStepResult? Result, string? FallbackReason)> TryInstallWingetWithRoutingAsync(
         SoftwareItemDefinition item,
         RoutePolicySection? routePolicy,
         TimeSpan timeout,
@@ -1517,10 +1542,31 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         IProgress<SoftwareInstallProgress>? progress,
         CancellationToken cancellationToken)
     {
+        async Task<(SoftwareStepResult? Result, string? FallbackReason)> FallbackAsync(string reason, int? exitCode = null, bool? timedOut = null)
+        {
+            var properties = new Dictionary<string, object?>
+            {
+                ["packageId"] = item.Id,
+                ["reason"] = reason
+            };
+            if (exitCode is not null)
+            {
+                properties["exitCode"] = exitCode.Value;
+            }
+
+            if (timedOut is not null)
+            {
+                properties["timedOut"] = timedOut.Value;
+            }
+
+            await LogAsync(LogLevel.Warning, "software.install.wingetRoutingFallback", properties).ConfigureAwait(false);
+            return (null, reason);
+        }
+
         var packageId = item.Download?.PackageId;
         if (string.IsNullOrWhiteSpace(packageId) || routePolicy is null || routePolicy.Mirrors.Count == 0)
         {
-            return null;
+            return await FallbackAsync("路由策略或包标识不可用").ConfigureAwait(false);
         }
 
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "选路", null, $"查询 winget 元数据：{packageId}…"));
@@ -1531,8 +1577,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 new ProcessRequest
                 {
                     FileName = "winget",
-                    Arguments = ["show", "--id", packageId!, "-e", "--accept-source-agreements", "--disable-interactivity"],
-                    Timeout = TimeSpan.FromMinutes(2)
+                    Arguments = ["show", "--id", packageId!, "-e", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"],
+                    Timeout = TimeSpan.FromSeconds(45)
                 },
                 cancellationToken).ConfigureAwait(false);
         }
@@ -1542,12 +1588,16 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
-            return null;
+            return await FallbackAsync("winget 启动失败：" + exception.Message).ConfigureAwait(false);
         }
 
         if (show.TimedOut || show.ExitCode != 0)
         {
-            return null;
+            var showSummary = FormatProcessOutputSummary(show);
+            var reason = show.TimedOut
+                ? "winget show 查询超时"
+                : $"winget show 退出码 {show.ExitCode}" + (showSummary.Length > 0 ? "：" + showSummary : string.Empty);
+            return await FallbackAsync(reason, show.ExitCode, show.TimedOut).ConfigureAwait(false);
         }
 
         var url = ParseWingetShowField(show.StandardOutput, "Installer Url");
@@ -1556,19 +1606,19 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps)
         {
-            return null;
+            return await FallbackAsync("winget show 未提供有效 HTTPS Installer Url").ConfigureAwait(false);
         }
 
         var silent = BuildSilentInstallerArguments(installerType);
         if (silent is null)
         {
-            await LogAsync(LogLevel.Information, "software.install.wingetRoutingSkipped", new Dictionary<string, object?>
-            {
-                ["packageId"] = item.Id,
-                ["installerType"] = installerType,
-                ["reason"] = "未知安装器类型的静默参数，回退 winget install。"
-            }).ConfigureAwait(false);
-            return null;
+            return await FallbackAsync($"未知安装器类型（{installerType}）的静默参数，回退 winget install").ConfigureAwait(false);
+        }
+
+        var installerSha = ParseWingetShowField(show.StandardOutput, "Installer SHA256");
+        if (string.IsNullOrWhiteSpace(installerSha) || installerSha.Length != 64 || !installerSha.All(Uri.IsHexDigit))
+        {
+            return await FallbackAsync("winget show 未提供有效 Installer SHA256").ConfigureAwait(false);
         }
 
         var fileName = Path.GetFileName(Uri.UnescapeDataString(uri.AbsolutePath));
@@ -1585,7 +1635,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             {
                 Type = "direct",
                 Url = url,
-                FileName = fileName
+                FileName = fileName,
+                Sha256 = installerSha
             }
         };
         SoftwareDownloadOutcome outcome;
@@ -1599,12 +1650,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
         catch (Exception exception) when (exception is SoftwareDownloadException or IOException or UnauthorizedAccessException)
         {
-            await LogAsync(LogLevel.Warning, "software.install.wingetRoutingDownloadFailed", new Dictionary<string, object?>
-            {
-                ["packageId"] = item.Id,
-                ["error"] = exception.Message
-            }).ConfigureAwait(false);
-            return null;
+            return await FallbackAsync("路由下载安装包失败：" + exception.Message).ConfigureAwait(false);
         }
 
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "安装", 0, $"静默安装 {fileName}…"));
@@ -1637,7 +1683,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         }
 
         var result = ToResult(item, processResult, successCodes);
-        return result with { Message = result.Message + "（winget 元数据 + BGP 选路下载）" };
+        return (result with { Message = result.Message + "（winget 元数据 + BGP 选路下载）" }, null);
     }
 
     private async Task<SoftwareStepResult> ExecutePowerShellBundleAsync(
@@ -1838,16 +1884,18 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         ProcessResult result,
         IReadOnlyList<int> successCodes)
     {
+        var summary = FormatProcessOutputSummary(result);
         if (result.TimedOut)
         {
-            return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, "安装超时。");
+            var timeoutMessage = "安装超时。" + (summary.Length > 0 ? "：" + summary : string.Empty);
+            return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, timeoutMessage);
         }
 
         if (!successCodes.Contains(result.ExitCode))
         {
-            var detail = string.IsNullOrWhiteSpace(result.StandardError)
-                ? string.Empty
-                : "：" + result.StandardError.Trim();
+            var detail = summary.Length > 0
+                ? $" (0x{unchecked((uint)result.ExitCode):X8})：{summary}"
+                : string.Empty;
             return new SoftwareStepResult(
                 item.Id!,
                 item.Name!,
@@ -1865,6 +1913,38 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
             false,
             reboot,
             reboot ? "安装完成，需重启后生效（退出码 3010）。" : "安装完成。");
+    }
+
+    private static string FormatProcessOutputSummary(ProcessResult result, int maxLength = 280)
+    {
+        var combined = string.IsNullOrWhiteSpace(result.StandardError)
+            ? result.StandardOutput ?? string.Empty
+            : string.IsNullOrWhiteSpace(result.StandardOutput)
+                ? result.StandardError
+                : result.StandardOutput + " " + result.StandardError;
+        var chars = new List<char>(combined.Length);
+        var lastSpace = false;
+        foreach (var ch in combined)
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!lastSpace && chars.Count > 0)
+                {
+                    chars.Add(' ');
+                }
+
+                lastSpace = true;
+            }
+            else if (!char.IsControl(ch))
+            {
+                chars.Add(ch);
+                lastSpace = false;
+            }
+        }
+
+        var flattened = new string(chars.ToArray()).Trim();
+        var redacted = LogRedactor.RedactText(flattened);
+        return redacted.Length <= maxLength ? redacted : redacted[^maxLength..];
     }
 
     internal static List<string> SplitArguments(string text)

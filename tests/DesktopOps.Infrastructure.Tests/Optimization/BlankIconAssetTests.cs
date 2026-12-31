@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using DesktopOps.Infrastructure.Optimization;
 using FluentAssertions;
 
@@ -33,9 +34,43 @@ public sealed class BlankIconAssetTests
             {
                 pixels[p].Should().Be(0, "Blank.ico 必须是全透明像素");
             }
+
+            var maskStart = offset + 40 + width * height * 4;
+            var maskLength = ((width + 31) / 32 * 4) * height;
+            var mask = bytes.AsSpan(maskStart, maskLength);
+            mask.ToArray().Should().OnlyContain(b => b == 0xFF, "AND 掩码必须全 0xFF 才全透明");
         }
 
         sizes.Should().Contain(16).And.Contain(32);
+        bytes.Should().HaveCount(15086);
+        Convert.ToHexString(SHA256.HashData(bytes)).Should()
+            .Be("660A43EB958BEF7178EFC87E641EE26AB51F671534DCB8F2EB3C9433B649BB02");
+    }
+
+    [Fact]
+    public void IsValidIcoFile_Requires_Expected_Bytes_Not_Just_Structure()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "desktopops-ico-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var goodPath = Path.Combine(directory, "good.ico");
+            File.WriteAllBytes(goodPath, BlankIconAsset.Load());
+            BlankIconAsset.IsValidIcoFile(goodPath).Should().BeTrue();
+
+            var badAnd = BlankIconAsset.Load();
+            badAnd[1118] = 0x00;
+            BlankIconAsset.IsValidIco(badAnd).Should().BeTrue();
+            var badPath = Path.Combine(directory, "bad-and.ico");
+            File.WriteAllBytes(badPath, badAnd);
+            BlankIconAsset.IsValidIcoFile(badPath).Should().BeFalse();
+
+            BlankIconAsset.IsValidIcoFile(Path.Combine(directory, "missing.ico")).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

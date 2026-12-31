@@ -89,7 +89,7 @@ DesktopOps 就像一个分工明确的小队：
 | `software-tools\` | 软件安装 | 便携工具解压目录 |
 | `python\3.15.3\` | App/Cli | 首次使用时从随包 `assets\python\python_embed_3153.zip`（官方 `python-3.15.3-embed-amd64`）解压的内置 Python 运行时（持久目录，不随缓存清理删除；系统清理 Python 清理项与小工具共用） |
 | `settings.json` | App | 界面设置 |
-| `post-deploy.json` | PE 部署 / App | 部署后首登自动安装快照（已勾选的软件 ID）；首登安装流程结束或取消后由 App 自删 |
+| `post-deploy.json` | PE 部署 / App | 部署后首登自动安装快照（已勾选的软件 ID）；安装流程结束且 Failed=0 时由 App 自删，存在失败项（Failed>0）时保留 marker 供 `--route software --post-deploy` 重试 |
 | `debloat\`、`optimize\`、`immunity\`、`oem\` | 首登系统任务 | AppX 删除/系统优化等首登结果、脚本与汇总（`*-summary.json`、`first-logon.log`） |
 | `cleanup-report.json` | 首登清理 | `DesktopOpsFirstLogon` 自清理报告（含已移除的 unattend.xml 与 jobId） |
 | `deploy-plans\` | `deploy --plan` | 部署计划 JSON |
@@ -216,7 +216,7 @@ DesktopOps.App.exe --route software --post-deploy
   ├─ 启动即删除自身任务 DesktopOpsPostDeploy（自删，避免重复触发）
   ├─ 创建公共桌面 + 公共开始菜单快捷方式「DesktopOps Assistant」
   ├─ 打开「软件安装」页，读取 post-deploy.json 并弹出确认框
-  └─ 用户确认 → 按快照安装软件 → 删除 post-deploy.json → 记录 software.postdeploy.* 日志
+  └─ 用户确认 → 按快照安装软件 → 全部成功（Failed=0）时删除 post-deploy.json（存在失败项则保留 marker 供 `DesktopOps.App.exe --route software --post-deploy` 幂等重试）→ 记录 software.postdeploy.* 日志
 ```
 
 - 任务 XML 必须用 UTF-16（带 BOM）写入，`schtasks /create /xml` 在 Win11 26H1 才会正常解析；相关内容在 `DesktopOps.Infrastructure/Deployment/PostDeployMarker.cs`、`PostDeployPayloadInstaller.cs`、`UnattendGenerator.cs`。

@@ -264,7 +264,7 @@ public static class DismppCatalogImporter
                 case "FileCreateByZIP":
                 {
                     var path = child.Attribute("Path")?.Value ?? "?";
-                    if (BlankIconAsset.IsTargetPath(path))
+                    if (BlankIconAsset.IsTargetPath(path) || BlankIconAsset.IsLegacyTargetPath(path))
                     {
                         var asset = new OptimizeOperation
                         {
@@ -441,6 +441,9 @@ public static class DismppCatalogImporter
             throw new OptimizeCatalogException(source, $"未支持的 RegWrite Operator：{op}");
         }
 
+        var normalizedData = BlankIconAsset.IsTargetPath(data) || BlankIconAsset.IsLegacyTargetPath(data)
+            ? BlankIconAsset.TargetPath
+            : data;
         return new OptimizeOperation
         {
             Kind = "regWrite",
@@ -448,7 +451,7 @@ public static class DismppCatalogImporter
             Key = key,
             Name = name,
             Type = type,
-            Data = data,
+            Data = normalizedData,
             Operator = op,
             X86View = ParseWow64(element, source)
         };

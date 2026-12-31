@@ -650,7 +650,7 @@ public sealed class SoftwareLatestVersionResolver : ISoftwareLatestVersionResolv
                 new ProcessRequest
                 {
                     FileName = "winget",
-                    Arguments = ["show", "--id", packageId, "--exact", "--disable-interactivity", "--accept-source-agreements"],
+                    Arguments = ["show", "--id", packageId, "--exact", "--source", "winget", "--disable-interactivity", "--accept-source-agreements"],
                     Timeout = TimeSpan.FromSeconds(WingetTimeoutSeconds)
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -736,7 +736,7 @@ public sealed class SoftwareStatusService : ISoftwareStatusService
                 .ToArray();
 
             using var githubGate = new SemaphoreSlim(8);
-            using var wingetGate = new SemaphoreSlim(12);
+            using var wingetGate = new SemaphoreSlim(2);
             var latestTasks = items.Select(async item =>
             {
                 var gate = string.Equals(item.DownloadKind, "githubRelease", StringComparison.OrdinalIgnoreCase)

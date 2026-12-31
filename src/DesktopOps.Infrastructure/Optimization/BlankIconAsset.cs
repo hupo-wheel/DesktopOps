@@ -9,8 +9,14 @@ public static class BlankIconAsset
     /// <summary>资产标识（清单 assetWrite.asset 白名单值）。</summary>
     public const string AssetName = "blank.ico";
 
-    /// <summary>目标路径白名单值（%systemroot%\\Blank.ico）。</summary>
-    public const string TargetPath = @"%systemroot%\Blank.ico";
+    /// <summary>目标路径白名单值（%systemroot%\\BlankOverlay.ico）。</summary>
+    public const string TargetPath = @"%systemroot%\BlankOverlay.ico";
+
+    /// <summary>目标文件名。</summary>
+    public const string TargetFileName = "BlankOverlay.ico";
+
+    /// <summary>旧目标路径（用于存量自愈识别）。</summary>
+    public const string LegacyTargetPath = @"%systemroot%\Blank.ico";
 
     private const string ResourceName = "DesktopOps.Infrastructure.Optimization.Assets.blank.ico";
 
@@ -59,7 +65,11 @@ public static class BlankIconAsset
         return true;
     }
 
-    /// <summary>校验文件是否为有效 ICO 文件。</summary>
+    /// <summary>判断字节是否与内置资产完全一致。</summary>
+    public static bool IsExpectedContent(ReadOnlySpan<byte> data)
+        => data.SequenceEqual(Load());
+
+    /// <summary>校验文件是否为结构合法且内容与内置资产完全一致的 ICO。</summary>
     public static bool IsValidIcoFile(string path)
     {
         try
@@ -75,7 +85,8 @@ public static class BlankIconAsset
                 return false;
             }
 
-            return IsValidIco(File.ReadAllBytes(path));
+            var bytes = File.ReadAllBytes(path);
+            return IsValidIco(bytes) && IsExpectedContent(bytes);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -83,8 +94,44 @@ public static class BlankIconAsset
         }
     }
 
-    /// <summary>判断清单路径是否等于 %systemroot%\\Blank.ico。</summary>
+    /// <summary>判断清单路径是否等于 %systemroot%\\BlankOverlay.ico（或展开后的对应绝对路径）。</summary>
     public static bool IsTargetPath(string? path)
-        => path is not null
-            && string.Equals(path.Trim(), TargetPath, StringComparison.OrdinalIgnoreCase);
+        => MatchesPath(path, TargetPath);
+
+    /// <summary>判断路径是否为旧 %systemroot%\\Blank.ico（或展开后的对应绝对路径）。</summary>
+    public static bool IsLegacyTargetPath(string? path)
+        => MatchesPath(path, LegacyTargetPath);
+
+    private static bool MatchesPath(string? path, string expected)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var trimmed = path.Trim();
+        if (string.Equals(trimmed, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var expanded = Environment.ExpandEnvironmentVariables(trimmed);
+        var expectedExpanded = Environment.ExpandEnvironmentVariables(expected);
+        if (!Path.IsPathRooted(expanded))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(expanded),
+                Path.GetFullPath(expectedExpanded),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 }

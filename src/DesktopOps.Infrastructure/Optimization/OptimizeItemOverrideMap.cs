@@ -7,7 +7,7 @@ namespace DesktopOps.Infrastructure.Optimization;
 /// <summary>
 /// 条目显示覆盖：dismpp 清单由导入器生成、禁止手工编辑，
 /// 需要动作式显示名与分节名时改在 manifests/optimize/overrides/item-overrides.yaml 声明。
-/// 仅影响界面显示，不改变条目 id 与执行操作。
+/// 不改变条目 id；除显示文案外，可选 operations / note 由 LoadDirectory 统一覆盖并复验执行操作。
 /// </summary>
 public sealed class OptimizeItemOverrideMap
 {
@@ -102,15 +102,23 @@ public sealed class OptimizeItemOverrideMap
             var hasName = !string.IsNullOrWhiteSpace(entry.DisplayName);
             var hasSection = !string.IsNullOrWhiteSpace(entry.Section);
             var hasImpact = !string.IsNullOrWhiteSpace(entry.Impact);
-            if (!hasName && !hasSection && !hasImpact)
+            var hasOperations = entry.Operations is not null;
+            var hasNote = entry.Note is not null;
+            if (hasOperations && entry.Operations!.Count == 0)
+            {
+                throw new OptimizeCatalogException(fileLabel, entry.Id + "：operations 不能为空列表。");
+            }
+
+            if (!hasName && !hasSection && !hasImpact && !hasOperations && !hasNote)
             {
                 throw new OptimizeCatalogException(
-                    fileLabel, entry.Id + "：displayName、section 与 impact 至少提供一个。");
+                    fileLabel, entry.Id + "：displayName、section、impact、operations 与 note 至少提供一个。");
             }
 
             RequireNoControlChars(entry.DisplayName, fileLabel, entry.Id + " displayName");
             RequireNoControlChars(entry.Section, fileLabel, entry.Id + " section");
             RequireNoControlChars(entry.Impact, fileLabel, entry.Id + " impact");
+            RequireNoControlChars(entry.Note, fileLabel, entry.Id + " note");
         }
 
         return map;
@@ -147,4 +155,10 @@ public sealed class OptimizeItemOverrideEntry
 
     /// <summary>新手模式一句话解析：做什么、影响什么功能（可选；为空表示新手模式不显示解析）。</summary>
     public string? Impact { get; set; }
+
+    /// <summary>整体替换的执行操作（可选；非 null 时不能为空列表）。</summary>
+    public List<OptimizeOperation>? Operations { get; set; }
+
+    /// <summary>覆盖条目的备注（可选）。</summary>
+    public string? Note { get; set; }
 }

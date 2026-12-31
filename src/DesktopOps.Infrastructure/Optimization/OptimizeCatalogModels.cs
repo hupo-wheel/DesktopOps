@@ -170,7 +170,7 @@ public sealed class OptimizeOperation
     /// <summary>assetWrite 的内置资产名（白名单：blank.ico）。</summary>
     public string? Asset { get; set; }
 
-    /// <summary>assetWrite 的目标路径（白名单：%systemroot%\\Blank.ico）。</summary>
+    /// <summary>assetWrite 的目标路径（白名单：%systemroot%\\BlankOverlay.ico）。</summary>
     public string? Path { get; set; }
 }
 

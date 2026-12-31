@@ -464,16 +464,18 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint.Url, UriKind.Absolute));
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             request.Headers.TryAddWithoutValidation("X-GitHub-Api-Version", "2022-11-28");
+            using var endpointCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            endpointCts.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                using var response = await _httpClient.SendAsync(request, endpointCts.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
-                    lastError = $"HTTP {(int)response.StatusCode}";
+                    lastError = $"{endpoint.Id}: HTTP {(int)response.StatusCode}";
                     continue;
                 }
 
-                json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                json = await response.Content.ReadAsStringAsync(endpointCts.Token).ConfigureAwait(false);
                 await LogAsync(LogLevel.Information, "software.download.releaseSource", new Dictionary<string, object?>
                 {
                     ["packageId"] = item.Id,
@@ -482,9 +484,14 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 }).ConfigureAwait(false);
                 break;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException)
+            {
+                lastError = $"{endpoint.Id}（{new Uri(endpoint.Url).Host}）请求超时（10 秒）";
+                continue;
             }
             catch (HttpRequestException exception)
             {
@@ -499,9 +506,13 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                 return await ResolveGitHubReleaseViaHtmlAsync(item, download, policy, repo, regex, cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException exception)
+            {
+                lastError = $"{lastError}；GitHub Release 页面查询超时（15 秒）：{exception.Message}";
             }
             catch (Exception exception) when (exception is SoftwareDownloadException or HttpRequestException or IOException)
             {
@@ -513,7 +524,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             throw new SoftwareDownloadException($"GitHub Release 查询失败（{repo}）：{lastError ?? "未知错误"}");
         }
 
-        using var document = JsonDocument.Parse(json);
+        using var document = ParseReleaseJson(json, repo);
         if (document.RootElement.ValueKind != JsonValueKind.Array)
         {
             throw new SoftwareDownloadException($"GitHub Release 返回格式异常（{repo}）。");
@@ -588,6 +599,18 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
             $"GitHub Release 未找到匹配资源（{repo}，assetRegex={download.AssetRegex}）。");
     }
 
+    private static JsonDocument ParseReleaseJson(string json, string repo)
+    {
+        try
+        {
+            return JsonDocument.Parse(json);
+        }
+        catch (JsonException ex)
+        {
+            throw new SoftwareDownloadException($"GitHub Release API 返回非预期 JSON（{repo}）：{ex.Message}", ex);
+        }
+    }
+
     private async Task<ResolvedDownload> ResolveGitHubReleaseViaHtmlAsync(
         SoftwareItemDefinition item,
         DownloadDefinition download,
@@ -596,9 +619,11 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         Regex regex,
         CancellationToken cancellationToken)
     {
+        using var latestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        latestCts.CancelAfter(TimeSpan.FromSeconds(15));
         using var latestRequest = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{repo}/releases/latest");
         latestRequest.Headers.TryAddWithoutValidation("User-Agent", "DesktopOps");
-        using var latestResponse = await _httpClient.SendAsync(latestRequest, cancellationToken).ConfigureAwait(false);
+        using var latestResponse = await _httpClient.SendAsync(latestRequest, latestCts.Token).ConfigureAwait(false);
         if (!latestResponse.IsSuccessStatusCode)
         {
             throw new SoftwareDownloadException(
@@ -613,18 +638,20 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         }
 
         var tag = Uri.UnescapeDataString(segments[^1]);
+        using var assetsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        assetsCts.CancelAfter(TimeSpan.FromSeconds(15));
         using var assetsRequest = new HttpRequestMessage(
             HttpMethod.Get,
             $"https://github.com/{repo}/releases/expanded_assets/{Uri.EscapeDataString(tag)}");
         assetsRequest.Headers.TryAddWithoutValidation("User-Agent", "DesktopOps");
-        using var assetsResponse = await _httpClient.SendAsync(assetsRequest, cancellationToken).ConfigureAwait(false);
+        using var assetsResponse = await _httpClient.SendAsync(assetsRequest, assetsCts.Token).ConfigureAwait(false);
         if (!assetsResponse.IsSuccessStatusCode)
         {
             throw new SoftwareDownloadException(
                 $"GitHub Release 资源列表查询失败（{repo}）：HTTP {(int)assetsResponse.StatusCode}。");
         }
 
-        var html = await assetsResponse.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        var html = await assetsResponse.Content.ReadAsStringAsync(assetsCts.Token).ConfigureAwait(false);
         foreach (Match match in Regex.Matches(html, "href=\"([^\"]*/releases/download/[^\"]+)\"", RegexOptions.IgnoreCase))
         {
             var href = WebUtility.HtmlDecode(match.Groups[1].Value);

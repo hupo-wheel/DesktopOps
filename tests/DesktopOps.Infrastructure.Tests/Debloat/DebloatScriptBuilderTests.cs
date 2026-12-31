@@ -132,6 +132,70 @@ public sealed class DebloatScriptBuilderTests
     }
 
     [Fact]
+    public void AppxWingetHardProtection_OverridesTamperedRemoveFlagAndEmptyProtected()
+    {
+        var set = LoadSet();
+        set.AppxSelection.Protected = [];
+        set.AppxSelection.Packages =
+        [
+            new AppxPackageSelection { Name = "Microsoft.DesktopAppInstaller", Remove = true },
+            new AppxPackageSelection { Name = "Microsoft.BingWeather", Remove = true }
+        ];
+
+        var phases = DebloatScriptBuilder.BuildPhases(set, dryRun: true)
+            .Where(phase => phase.StepId.StartsWith("debloat-appx-", StringComparison.Ordinal))
+            .ToList();
+
+        phases.Should().NotBeEmpty();
+        foreach (var phase in phases)
+        {
+            var payload = ReadPayload(phase.Script);
+            payload.GetProperty("protectedNames").EnumerateArray()
+                .Select(item => item.GetString()).Should().Contain("Microsoft.DesktopAppInstaller");
+            payload.GetProperty("targets").EnumerateArray()
+                .Select(item => item.GetString()).Should().NotContain("Microsoft.DesktopAppInstaller")
+                .And.Contain("Microsoft.BingWeather");
+            payload.GetProperty("allTargets").EnumerateArray()
+                .Select(item => item.GetString()).Should().NotContain("Microsoft.DesktopAppInstaller");
+            phase.Script.Should().Contain("protected-inner-guard");
+        }
+    }
+
+    [Fact]
+    public void AppxWingetHardProtection_OnlyProtectedTargetProducesNoAppxRemovalPhases()
+    {
+        var set = LoadSet();
+        set.AppxSelection.Protected = [];
+        set.AppxSelection.Packages =
+        [
+            new AppxPackageSelection { Name = "Microsoft.DesktopAppInstaller", Remove = true }
+        ];
+
+        DebloatScriptBuilder.BuildPhases(set, dryRun: false)
+            .Where(phase => phase.StepId.StartsWith("debloat-appx-", StringComparison.Ordinal))
+            .Should().BeEmpty();
+
+        DebloatScriptBuilder.BuildFirstLogonCommands(set)
+            .Where(command => command.Description.Contains("debloat-appx", StringComparison.Ordinal))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AppxWingetHardProtection_MatchesCaseInsensitiveNames()
+    {
+        var set = LoadSet();
+        set.AppxSelection.Protected = [];
+        set.AppxSelection.Packages =
+        [
+            new AppxPackageSelection { Name = "microsoft.desktopappinstaller", Remove = true }
+        ];
+
+        DebloatScriptBuilder.BuildPhases(set, dryRun: false)
+            .Where(phase => phase.StepId.StartsWith("debloat-appx-", StringComparison.Ordinal))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public void DryRun_Flips_Embedded_Payload()
     {
         var set = LoadSet();

@@ -214,7 +214,7 @@ public sealed class DismppCatalogImporterTests
         item.Operations.Should().HaveCount(2);
         item.Operations[0].Kind.Should().Be("assetWrite");
         item.Operations[0].Asset.Should().Be("blank.ico");
-        item.Operations[0].Path.Should().Be(@"%systemroot%\Blank.ico");
+        item.Operations[0].Path.Should().Be(@"%systemroot%\BlankOverlay.ico");
         item.Operations[1].Kind.Should().Be("regWrite");
         item.Note.Should().BeNull();
     }

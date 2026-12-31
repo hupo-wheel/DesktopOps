@@ -107,11 +107,11 @@ phases:
   - phase: 6
     name: 'P6 开发工具'
 items:
-  # ---------- P0 运行库（winget 获取，自动安装；默认全选） ----------
+  # ---------- P0 运行库（18 项走微软官方直链+固定 SHA256 免 winget；OpenAL/PhysX 走 winget；默认全选） ----------
   - id: vcredist-2005-x86
     name: Visual C++ 2005 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '8.0.61001'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2005 运行库（x86），老游戏依赖。
@@ -122,17 +122,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2005 Redistributable(\s*\(x86\))?$']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2005.x86
+      type: direct
+      url: 'https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE'
+      sha256: '8648c5fc29c44b9112fe52f9a33f80e7fc42d10f3b5b42b2121542a13e44adfd'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/Q /C:"msiexec /i ""vcredist.msi"" /quiet /norestart"'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2005-x64
     name: Visual C++ 2005 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '8.0.61000'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2005 运行库（x64），老游戏依赖。
@@ -143,17 +144,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2005 Redistributable\s*\(x64\)$']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2005.x64
+      type: direct
+      url: 'https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE'
+      sha256: '4487570bd86e2e1aac29db2a1d0a91eb63361fcaac570808eb327cd4e0e2240d'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/Q /C:"msiexec /i ""vcredist.msi"" /quiet /norestart"'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2008-x86
     name: Visual C++ 2008 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '9.0.30729.6161'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2008 运行库（x86）。
@@ -164,17 +166,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2008 Redistributable\b.*(?:-\s*x86\b|\(x86\))']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2008.x86
+      type: direct
+      url: 'https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe'
+      sha256: '8742bcbf24ef328a72d2a27b693cc7071e38d3bb4b9b44dec42aa3d2c8d61d92'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/qn /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2008-x64
     name: Visual C++ 2008 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '9.0.30729.6161'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2008 运行库（x64）。
@@ -185,17 +188,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2008 Redistributable\b.*(?:-\s*x64\b|\(x64\))']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2008.x64
+      type: direct
+      url: 'https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe'
+      sha256: 'c5e273a4a16ab4d5471e91c7477719a2f45ddadb76c7f98a38fa5074a6838654'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/qn /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2010-x86
     name: Visual C++ 2010 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '10.0.40219'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2010 运行库（x86）。
@@ -206,17 +210,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2010\s+(?:x86\s+Redistributable|Redistributable\s*\(x86\))']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2010.x86
+      type: direct
+      url: 'https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x86.exe'
+      sha256: '99dce3c841cc6028560830f7866c9ce2928c98cf3256892ef8e6cf755147b0d8'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2010-x64
     name: Visual C++ 2010 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '10.0.40219'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2010 运行库（x64）。
@@ -227,17 +232,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2010\s+(?:x64\s+Redistributable|Redistributable\s*\(x64\))']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2010.x64
+      type: direct
+      url: 'https://download.microsoft.com/download/1/6/5/165255E7-1014-4D0A-B094-B6A430A6BFFC/vcredist_x64.exe'
+      sha256: 'f3b7a76d84d23f91957aa18456a14b4e90609e4ce8194c5653384ed38dada6f3'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2012-x86
     name: Visual C++ 2012 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '11.0.61030.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2012 运行库（x86）。
@@ -248,17 +254,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2012 Redistributable\s*\(x86\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2012.x86
+      type: direct
+      url: 'https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe'
+      sha256: 'b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2012-x64
     name: Visual C++ 2012 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '11.0.61030.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2012 运行库（x64）。
@@ -269,17 +276,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2012 Redistributable\s*\(x64\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2012.x64
+      type: direct
+      url: 'https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe'
+      sha256: '681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2013-x86
     name: Visual C++ 2013 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '12.0.40664.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2013 运行库（x86）。
@@ -290,17 +298,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2013 Redistributable\s*\(x86\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2013.x86
+      type: direct
+      url: 'https://download.visualstudio.microsoft.com/download/pr/10912113/5da66ddebb0ad32ebd4b922fd82e8e25/vcredist_x86.exe'
+      sha256: '53b605d1100ab0a88b867447bbf9274b5938125024ba01f5105a9e178a3dcdbd'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2013-x64
     name: Visual C++ 2013 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '12.0.40664.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ 2013 运行库（x64）。
@@ -311,17 +320,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ 2013 Redistributable\s*\(x64\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2013.x64
+      type: direct
+      url: 'https://download.visualstudio.microsoft.com/download/pr/10912041/cee5d6bca2ddbcd039da727bf4acb48a/vcredist_x64.exe'
+      sha256: 'a4bba7701e355ae29c403431f871a537897c363e215cafe706615e270984f17c'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2015-x86
     name: Visual C++ 2015-2022 Redistributable (x86)
     publisher: Microsoft
-    version: latest
+    version: '14.52.37029.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ v14 运行库（x86）。
@@ -332,17 +342,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ (?:2015(?:-(?:2019|2022))?|v14) Redistributable\s*\(x86\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2015+.x86
+      type: direct
+      url: 'https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/7B0117E6E20E9E349029C000A8A2715A52CF37C15B6BB697B2908E8BC7066CDF/VC_redist.x86.exe'
+      sha256: '7b0117e6e20e9e349029c000a8a2715a52cf37c15b6bb697b2908e8bc7066cdf'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2015-x64
     name: Visual C++ 2015-2022 Redistributable (x64)
     publisher: Microsoft
-    version: latest
+    version: '14.52.37029.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft Visual C++ v14 运行库（x64）。
@@ -353,20 +364,21 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft Visual C\+\+ (?:2015(?:-(?:2019|2022))?|v14) Redistributable\s*\(x64\)']
     download:
-      type: winget
-      packageId: Microsoft.VCRedist.2015+.x64
+      type: direct
+      url: 'https://download.visualstudio.microsoft.com/download/pr/78d061c5-9ef3-42ab-98ed-3309d1095dc4/9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9/VC_redist.x64.exe'
+      sha256: '9c02c9ed120f671b900e6b9471d890e3b2414117a7e53f4ae2e855466fa2b7c9'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: directx-runtime
     name: DirectX End-User Runtime
     publisher: Microsoft
-    version: latest
+    version: '9.29.1974.0'
     category: 运行库
     group: 系统运行库
-    description: DirectX 9.0c 运行库（June 2010 版）。
+    description: DirectX 9.0c 运行库（微软官方 dxwebsetup 在线安装，含 June 2010 经典组件）。
     phase: 0
     order: 220
     defaultSelected: true
@@ -374,17 +386,18 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft DirectX\b', '^DirectX End-User Runtime']
     download:
-      type: winget
-      packageId: Microsoft.DirectX
+      type: direct
+      url: 'https://download.microsoft.com/download/1/7/1/1718ccc4-6315-4d8e-9543-8e28a4e18c4c/dxwebsetup.exe'
+      sha256: '2cf71d098c608c56e07f4655855a886c3102553f648df88458df616b26fd612f'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/Q'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: xna-framework
     name: XNA Framework Redistributable 4.0
     publisher: Microsoft
-    version: latest
+    version: '4.0.30901.0'
     category: 运行库
     group: 系统运行库
     description: Microsoft XNA Framework 4.0 Refresh 运行库。
@@ -395,11 +408,12 @@ items:
     detect:
       displayNamePatterns: ['^Microsoft XNA Framework Redistributable 4\.0\b']
     download:
-      type: winget
-      packageId: Microsoft.XNARedist
+      type: direct
+      url: 'https://download.microsoft.com/download/5/3/A/53A804C8-EC78-43CD-A0F0-2FB4D45603D3/xnafx40_redist.msi'
+      sha256: '2b03c130c4bb5f106b9619bea8150201f7e982709cfe9a0cc8bde75ff0a83b27'
     install:
-      kind: winget
-      args: '--silent'
+      kind: msi
+      args: '/qn /norestart'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: openal-runtime
@@ -447,7 +461,7 @@ items:
   - id: dotnet-desktop-runtime-8
     name: .NET Desktop Runtime 8.0
     publisher: Microsoft
-    version: latest
+    version: '8.0.34'
     category: 运行库
     group: 系统运行库
     description: .NET 8 Windows Desktop Runtime。
@@ -458,17 +472,18 @@ items:
     detect:
       displayNamePatterns: ['^(?:Microsoft Windows Desktop Runtime|\.NET Desktop Runtime)\s*-?\s*8\.0\b']
     download:
-      type: winget
-      packageId: Microsoft.DotNet.DesktopRuntime.8
+      type: direct
+      url: 'https://download.microsoft.com/download/f5126c7f-c450-4883-a6ac-db5a8625bd16/3a6bc153-80ae-4859-80d1-3f251d2485e0/windowsdesktop-runtime-8.0.34-win-x64.exe'
+      sha256: '37aa8a02acc1973ddd7e3de993a02007ccef26b48fa35b09d087fa8ab4602795'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: dotnet-desktop-runtime-10
     name: .NET Desktop Runtime 10.0
     publisher: Microsoft
-    version: latest
+    version: '10.0.16'
     category: 运行库
     group: 系统运行库
     description: .NET 10 Windows Desktop Runtime。
@@ -479,17 +494,18 @@ items:
     detect:
       displayNamePatterns: ['^(?:Microsoft Windows Desktop Runtime|\.NET Desktop Runtime)\s*-?\s*10\.0\b']
     download:
-      type: winget
-      packageId: Microsoft.DotNet.DesktopRuntime.10
+      type: direct
+      url: 'https://download.microsoft.com/download/91e2a7be-db21-4df0-be3e-56aa8b96af02/5fe82fec-2fb4-4a85-871a-859550d33f4c/windowsdesktop-runtime-10.0.16-win-x64.exe'
+      sha256: 'cb64d47d25e65b95d9a33acacabc8742bf432db2cc687e0642765566fc3a3fd3'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/quiet /norestart'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: windows-app-runtime
     name: Windows App Runtime
     publisher: Microsoft
-    version: latest
+    version: '2.7.2'
     category: 运行库
     group: 系统运行库
     description: 独立 WinUI 运行组件。
@@ -500,9 +516,9 @@ items:
     detect:
       displayNamePatterns: ['Windows App Runtime', '^Microsoft\.WindowsAppRuntime']
     download:
-      type: githubRelease
-      repo: microsoft/WindowsAppSDK
-      assetRegex: 'WindowsAppRuntimeInstall.*\.exe$'
+      type: direct
+      url: 'https://aka.ms/windowsappsdk/2.7/2.7.2/windowsappruntimeinstall-x64.exe'
+      sha256: '868f590fb7c3d714f00de4131b2c2b7108147fe3f52e4c6cb00a343918305f4f'
     install:
       kind: exe
       args: '--quiet'
@@ -511,10 +527,10 @@ items:
   - id: webview2-runtime
     name: Microsoft Edge WebView2 Runtime
     publisher: Microsoft
-    version: latest
+    version: '159.0.4402.72'
     category: 运行库
     group: 系统运行库
-    description: 现代 Windows 桌面应用常用的 WebView2 运行环境（Win11 通常已内置，winget 检测后自动跳过）。
+    description: 现代 Windows 桌面应用常用的 WebView2 运行环境（Win11 通常已内置，已安装且最新时自动跳过）。
     phase: 0
     order: 290
     defaultSelected: true
@@ -522,11 +538,12 @@ items:
     detect:
       displayNamePatterns: ['Microsoft Edge WebView2 Runtime']
     download:
-      type: winget
-      packageId: Microsoft.EdgeWebView2Runtime
+      type: direct
+      url: 'https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d12b912b-206f-4527-a4ae-0133f69b69e6/MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+      sha256: '6cc7c2c8b4b220aac1d593aa80b1bec425933cfc5c57f2a0156409fc13580e01'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/silent /install'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   # ---------- P1 影音与创作（音乐播放、视频剪辑、录屏与直播、播放与解码、视频平台客户端） ----------

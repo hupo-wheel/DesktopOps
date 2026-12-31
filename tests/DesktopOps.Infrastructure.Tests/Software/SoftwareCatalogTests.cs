@@ -122,6 +122,36 @@ public sealed class SoftwareCatalogTests
     }
 
     [Fact]
+    public void P0_Microsoft_Runtimes_Use_Verified_Official_Direct_Links()
+    {
+        var document = SoftwareCatalogManifestLoader.Load(FindCatalogPath());
+
+        var directIds = new[]
+        {
+            "vcredist-2005-x86", "vcredist-2005-x64", "vcredist-2008-x86", "vcredist-2008-x64",
+            "vcredist-2010-x86", "vcredist-2010-x64", "vcredist-2012-x86", "vcredist-2012-x64",
+            "vcredist-2013-x86", "vcredist-2013-x64", "vcredist-2015-x86", "vcredist-2015-x64",
+            "directx-runtime", "xna-framework", "dotnet-desktop-runtime-8", "dotnet-desktop-runtime-10",
+            "windows-app-runtime", "webview2-runtime"
+        };
+        foreach (var id in directIds)
+        {
+            var item = document.Items.Single(entry => entry.Id == id);
+            item.Download!.Type.Should().Be("direct", $"{id} 不应依赖系统 winget.exe");
+            item.Download.Url.Should().StartWith("https://");
+            item.Download.Sha256.Should().MatchRegex("^[0-9a-f]{64}$");
+            item.Version.Should().NotBe("latest");
+            item.Install!.Kind.Should().BeOneOf("exe", "msi");
+            item.Install.Args.Should().NotBeNullOrWhiteSpace();
+        }
+
+        document.Items.Single(item => item.Id == "windows-app-runtime").Download!.Url
+            .Should().StartWith("https://aka.ms/windowsappsdk/");
+        document.Items.Where(item => item.Phase == 0 && item.Download!.Type == "winget")
+            .Select(item => item.Id).Should().BeEquivalentTo(["openal-runtime", "physx-runtime"]);
+    }
+
+    [Fact]
     public async Task Provider_Returns_Ordered_Catalog()
     {
         var provider = new ManifestSoftwareCatalogProvider(FindCatalogPath());
@@ -323,8 +353,8 @@ public sealed class SoftwareCatalogTests
         var webview2 = byId["webview2-runtime"];
         webview2.Phase.Should().Be(0);
         webview2.DefaultSelected.Should().BeTrue();
-        webview2.Download!.Type.Should().Be("winget");
-        webview2.Download.PackageId.Should().Be("Microsoft.EdgeWebView2Runtime");
+        webview2.Download!.Type.Should().Be("direct");
+        webview2.Download.Sha256.Should().NotBeNullOrWhiteSpace();
 
         foreach (var id in new[] { "silverpalace-official", "stellasora-official" })
         {

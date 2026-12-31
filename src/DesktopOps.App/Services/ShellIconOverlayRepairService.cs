@@ -6,7 +6,7 @@ using DesktopOps.Infrastructure.Processes;
 namespace DesktopOps.App.Services;
 
 /// <summary>Shell 图标角标自愈结果。</summary>
-/// <param name="NeededRepair">是否存在指向缺失/损坏 Blank.ico 的配置。</param>
+/// <param name="NeededRepair">是否执行了注册表清理/迁移或图标补写。</param>
 /// <param name="IconWritten">是否补写了透明图标。</param>
 /// <param name="DanglingRemoved">是否删除了悬空 Shell Icons 值。</param>
 /// <param name="Message">诊断信息。</param>
@@ -17,14 +17,12 @@ public sealed record ShellIconRepairResult(
     string Message);
 
 /// <summary>
-/// 启动时自愈 Shell Icons 29/77/179 指向的 %SystemRoot%\Blank.ico：
-/// 缺失或损坏则补写透明图标；写入失败才删除悬空值；只通知 Shell，不强制结束 Explorer。
+/// 启动时自愈 Shell Icons：29/77 的旧空白图标覆盖直接删除，
+/// 179 迁移到修复后的 %SystemRoot%\BlankOverlay.ico；只通知 Shell，不强制结束 Explorer。
 /// </summary>
 public sealed class ShellIconOverlayRepairService
 {
     private const string ShellIconsKeyPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons";
-
-    private static readonly string[] OverlayValueNames = ["29", "77", "179"];
 
     private readonly IStructuredLogger _logger;
     private readonly IProcessRunner _processRunner;
@@ -62,7 +60,7 @@ public sealed class ShellIconOverlayRepairService
         return result;
     }
 
-    /// <summary>执行自愈（读取 64 位注册表视图）。</summary>
+    /// <summary>执行自愈（读取/写入 64 位注册表视图）。</summary>
     public static ShellIconRepairResult Repair()
     {
         if (!OperatingSystem.IsWindows())
@@ -75,124 +73,182 @@ public sealed class ShellIconOverlayRepairService
             windowsDirectory,
             name => ReadShellIconValue(name),
             name => DeleteShellIconValue(name),
-            BlankIconAsset.Load);
+            BlankIconAsset.Load,
+            SetShellIconValue);
     }
 
-    /// <summary>核心可测试逻辑：读取/删除注册表值由回调注入。</summary>
+    /// <summary>核心可测试逻辑：注册表读写与图标字节由回调注入。</summary>
     public static ShellIconRepairResult RepairCore(
         string windowsDirectory,
         Func<string, string?> readValue,
         Action<string> deleteValue,
-        Func<byte[]> iconLoader)
+        Func<byte[]> iconLoader,
+        Action<string, string>? writeValue = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(windowsDirectory);
         ArgumentNullException.ThrowIfNull(readValue);
         ArgumentNullException.ThrowIfNull(deleteValue);
         ArgumentNullException.ThrowIfNull(iconLoader);
 
-        var targetPath = Path.Combine(windowsDirectory, "Blank.ico");
-        var referenced = OverlayValueNames
-            .Select(name => new { Name = name, Value = readValue(name) })
-            .Where(item => IsBlankIconReference(item.Value, windowsDirectory))
-            .ToList();
-        if (referenced.Count == 0)
-        {
-            return new ShellIconRepairResult(false, false, false, "no dangling Shell Icons reference");
-        }
+        var newTarget = Path.Combine(windowsDirectory, BlankIconAsset.TargetFileName);
+        var deleted = new List<string>();
+        var notes = new List<string>();
+        var iconWritten = false;
 
-        if (BlankIconAsset.IsValidIcoFile(targetPath))
+        foreach (var name in new[] { "29", "77" })
         {
-            return new ShellIconRepairResult(false, false, false, "Blank.ico already valid");
-        }
-
-        var written = false;
-        string? writeError = null;
-        try
-        {
-            Directory.CreateDirectory(windowsDirectory);
-            var bytes = iconLoader();
-            if (!BlankIconAsset.IsValidIco(bytes))
+            var value = readValue(name);
+            if (!IsOverlayReference(value, windowsDirectory))
             {
-                writeError = "embedded blank.ico is invalid";
+                continue;
+            }
+
+            try
+            {
+                deleteValue(name);
+                deleted.Add(name);
+            }
+            catch (Exception exception) when (IsRecoverable(exception))
+            {
+                notes.Add("delete " + name + " failed: " + exception.Message);
+            }
+        }
+
+        var value179 = readValue("179");
+        var migrated179 = false;
+        if (IsOverlayReference(value179, windowsDirectory))
+        {
+            var targetReady = BlankIconAsset.IsValidIcoFile(newTarget);
+            string? writeError = null;
+            if (!targetReady)
+            {
+                (targetReady, iconWritten, writeError) = TryWriteIcon(newTarget, iconLoader);
+            }
+
+            if (targetReady)
+            {
+                var expanded = value179 is null ? null : Environment.ExpandEnvironmentVariables(value179.Trim());
+                var alreadyNew = string.Equals(value179?.Trim(), BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase)
+                    || PathsEqual(expanded, newTarget);
+                if (!alreadyNew && writeValue is not null)
+                {
+                    try
+                    {
+                        writeValue("179", BlankIconAsset.TargetPath);
+                        migrated179 = true;
+                    }
+                    catch (Exception exception) when (IsRecoverable(exception))
+                    {
+                        notes.Add("migrate 179 failed: " + exception.Message);
+                    }
+                }
             }
             else
             {
-                var tempPath = targetPath + ".tmp-" + Guid.NewGuid().ToString("N");
-                File.WriteAllBytes(tempPath, bytes);
-                File.Move(tempPath, targetPath, overwrite: true);
-                written = BlankIconAsset.IsValidIcoFile(targetPath);
-                if (!written)
+                notes.Add("BlankOverlay.ico write failed: " + (writeError ?? "unknown"));
+                try
                 {
-                    writeError = "Blank.ico verification failed after write";
+                    deleteValue("179");
+                    deleted.Add("179");
+                }
+                catch (Exception exception) when (IsRecoverable(exception))
+                {
+                    notes.Add("delete 179 failed: " + exception.Message);
                 }
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+
+        var changed = iconWritten || deleted.Count > 0 || migrated179;
+
+        var message = deleted.Count > 0 ? "removed values: " + string.Join(',', deleted) : "no values removed";
+        if (iconWritten)
         {
-            writeError = exception.Message;
+            message += "; wrote " + newTarget;
         }
 
-        if (written)
+        if (notes.Count > 0)
         {
-            return new ShellIconRepairResult(
-                true,
-                true,
-                false,
-                "repaired " + targetPath + " for Shell Icons values: "
-                + string.Join(',', referenced.Select(item => item.Name)));
+            message += "; " + string.Join("; ", notes);
         }
 
-        var removed = 0;
-        var deleteErrors = new List<string>();
-        foreach (var item in referenced)
+        return new ShellIconRepairResult(changed, iconWritten, deleted.Count > 0, message);
+    }
+
+    private static (bool Ready, bool Written, string? Error) TryWriteIcon(string targetPath, Func<byte[]> iconLoader)
+    {
+        var tempPath = targetPath + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var bytes = iconLoader();
+            if (!BlankIconAsset.IsValidIco(bytes) || !BlankIconAsset.IsExpectedContent(bytes))
+            {
+                return (false, false, "embedded blank.ico content mismatch");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            File.WriteAllBytes(tempPath, bytes);
+            File.Move(tempPath, targetPath, overwrite: true);
+            return (BlankIconAsset.IsValidIcoFile(targetPath), true, null);
+        }
+        catch (Exception exception) when (IsRecoverable(exception))
+        {
+            return (false, false, exception.Message);
+        }
+        finally
         {
             try
             {
-                deleteValue(item.Name);
-                removed++;
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception exception) when (IsRecoverable(exception))
             {
-                deleteErrors.Add(item.Name + ":" + exception.Message);
+                _ = exception;
             }
         }
-
-        // 图标缓存可能需要下次登录或资源管理器重启才刷新；此处不杀 Explorer，仅记录说明。
-        var message = "Blank.ico write failed (" + (writeError ?? "unknown") + "); removed dangling values="
-            + removed
-            + (deleteErrors.Count > 0 ? "; deleteErrors=" + string.Join('|', deleteErrors) : string.Empty);
-        return new ShellIconRepairResult(true, false, removed > 0, message);
     }
 
-    /// <summary>判断注册表值是否指向 windowsDirectory\Blank.ico（支持 %systemroot% 展开形式）。</summary>
+    private static bool IsRecoverable(Exception exception)
+        => exception is IOException or UnauthorizedAccessException or InvalidOperationException;
+
+    private static bool PathsEqual(string? left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || !Path.IsPathRooted(left))
+        {
+            return false;
+        }
+
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>判断注册表值是否引用新旧 DesktopOps 空白图标路径。</summary>
     public static bool IsBlankIconReference(string? value, string windowsDirectory)
+        => IsOverlayReference(value, windowsDirectory);
+
+    private static bool IsOverlayReference(string? value, string windowsDirectory)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             return false;
         }
 
-        var trimmed = value.Trim();
-        if (string.Equals(trimmed, BlankIconAsset.TargetPath, StringComparison.OrdinalIgnoreCase))
+        if (BlankIconAsset.IsTargetPath(value) || BlankIconAsset.IsLegacyTargetPath(value))
         {
             return true;
         }
 
-        var expanded = Environment.ExpandEnvironmentVariables(trimmed);
-        if (!Path.IsPathRooted(expanded))
-        {
-            return false;
-        }
-
-        var expected = Path.Combine(windowsDirectory, "Blank.ico");
-        try
-        {
-            return string.Equals(Path.GetFullPath(expanded), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return false;
-        }
+        var expanded = Environment.ExpandEnvironmentVariables(value.Trim());
+        return PathsEqual(expanded, Path.Combine(windowsDirectory, BlankIconAsset.TargetFileName))
+            || PathsEqual(expanded, Path.Combine(windowsDirectory, "Blank.ico"));
     }
 
     private static string? ReadShellIconValue(string name)
@@ -212,6 +268,16 @@ public sealed class ShellIconOverlayRepairService
         {
             return null;
         }
+    }
+
+    private static void SetShellIconValue(string name, string value)
+    {
+        using var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(
+            Microsoft.Win32.RegistryHive.LocalMachine,
+            Microsoft.Win32.RegistryView.Registry64);
+        using var key = baseKey.CreateSubKey(ShellIconsKeyPath, writable: true)
+            ?? throw new InvalidOperationException("无法打开 Shell Icons 注册表键。");
+        key.SetValue(name, value, Microsoft.Win32.RegistryValueKind.ExpandString);
     }
 
     private static void DeleteShellIconValue(string name)
@@ -238,24 +304,27 @@ public sealed class ShellIconOverlayRepairService
             _ = exception;
         }
 
-        try
+        var ie4uinitPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "ie4uinit.exe");
+        foreach (var argument in new[] { "-ClearIconCache", "-show" })
         {
-            var result = await _processRunner.RunAsync(
-                new ProcessRequest
-                {
-                    FileName = Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.System),
-                        "ie4uinit.exe"),
-                    Arguments = ["-show"],
-                    Timeout = TimeSpan.FromSeconds(15)
-                },
-                cancellationToken).ConfigureAwait(false);
-            _ = result;
-        }
-        catch (Exception exception) when (
-            exception is IOException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
-        {
-            _ = exception;
+            try
+            {
+                await _processRunner.RunAsync(
+                    new ProcessRequest
+                    {
+                        FileName = ie4uinitPath,
+                        Arguments = [argument],
+                        Timeout = TimeSpan.FromSeconds(15)
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is IOException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                _ = exception;
+            }
         }
     }
 

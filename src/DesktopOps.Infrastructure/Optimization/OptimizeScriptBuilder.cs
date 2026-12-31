@@ -175,21 +175,28 @@ function Protect-Log([string]$text) {
   return $t
 }
 function Ensure-OptBlankIcon {
-  try {
-    $target = Join-Path $env:SystemRoot 'Blank.ico'
-    if (Test-Path -LiteralPath $target) {
-      $existing = [IO.File]::ReadAllBytes($target)
-      if ($existing.Length -ge 6 -and $existing[0] -eq 0 -and $existing[1] -eq 0 -and $existing[2] -eq 1 -and $existing[3] -eq 0 -and (($existing[4] + $existing[5] * 256) -gt 0)) { return $true }
-    }
-    $bytes = [Convert]::FromBase64String('__BLANK_ICON_B64__')
-    if ($bytes.Length -lt 6 -or $bytes[0] -ne 0 -or $bytes[1] -ne 0 -or $bytes[2] -ne 1 -or $bytes[3] -ne 0) { return $false }
-    $tmp = Join-Path $env:SystemRoot ('blank.ico.tmp-' + [Guid]::NewGuid().ToString('N'))
-    [IO.File]::WriteAllBytes($tmp, $bytes)
-    if (Test-Path -LiteralPath $target) { [IO.File]::Delete($target) }
-    [IO.File]::Move($tmp, $target)
-    $check = [IO.File]::ReadAllBytes($target)
-    return ($check.Length -eq $bytes.Length -and $check[2] -eq 1)
-  } catch { Opt-Log ('Blank.ico write failed: ' + $_.Exception.Message); return $false }
+  $target = Join-Path $env:SystemRoot 'BlankOverlay.ico'
+  $b64 = '__BLANK_ICON_B64__'
+  for ($attempt = 0; $attempt -lt 2; $attempt++) {
+    try {
+      if (Test-Path -LiteralPath $target) {
+        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($target)) -eq $b64) { return $true }
+      }
+      $bytes = [Convert]::FromBase64String($b64)
+      $tmp = Join-Path $env:SystemRoot ('BlankOverlay.ico.tmp-' + [Guid]::NewGuid().ToString('N'))
+      try {
+        [IO.File]::WriteAllBytes($tmp, $bytes)
+        [IO.File]::Copy($tmp, $target, $true)
+      } finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+      }
+      return ([Convert]::ToBase64String([IO.File]::ReadAllBytes($target)) -eq $b64)
+    } catch [System.IO.IOException] {
+      if ($attempt -eq 0) { Start-Sleep -Milliseconds 300; continue }
+      Opt-Log ('BlankOverlay.ico write failed: ' + $_.Exception.Message); return $false
+    } catch { Opt-Log ('BlankOverlay.ico write failed: ' + $_.Exception.Message); return $false }
+  }
+  return $false
 }
 function Invoke-OptShellNotify {
   try {
@@ -198,6 +205,7 @@ function Invoke-OptShellNotify {
     }
     [OptShellNotify]::Refresh()
   } catch { Opt-Log ('shell notify failed: ' + $_.Exception.Message) }
+  try { & "$env:SystemRoot\System32\ie4uinit.exe" -ClearIconCache 2>$null | Out-Null } catch { }
   try { & "$env:SystemRoot\System32\ie4uinit.exe" -show 2>$null | Out-Null } catch { }
 }
 function Opt-OpenExisting([string]$h, [string]$k, [bool]$x86) {
@@ -744,7 +752,7 @@ Opt-Log 'all done'
                 var x86 = operation.X86View ? "$true" : "$false";
                 if (IsBlankIconShellReference(operation))
                 {
-                    yield return "if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }";
+                    yield return "if (-not (Ensure-OptBlankIcon)) { Opt-Log 'BlankOverlay.ico ensure deferred; startup repair will retry' }";
                 }
                 var already = "Test-OptReg " + Ps(operation.Hive!) + " " + Ps(operation.Key!) + " "
                     + Ps(operation.Name!) + " " + Ps(operation.Type!) + " " + Ps(operation.Data!) + " '' " + x86;
@@ -868,7 +876,7 @@ Opt-Log 'all done'
             }
 
             case "assetWrite":
-                yield return "if (-not (Ensure-OptBlankIcon)) { throw 'Blank.ico asset write failed' }";
+                yield return "if (-not (Ensure-OptBlankIcon)) { Opt-Log 'BlankOverlay.ico ensure deferred; startup repair will retry' }";
                 break;
 
             case "regBitSet":

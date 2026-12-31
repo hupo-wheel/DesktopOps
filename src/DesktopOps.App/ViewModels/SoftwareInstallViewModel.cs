@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
 using DesktopOps.Core.Software;
@@ -393,7 +394,12 @@ public sealed partial class SoftwarePhaseGroupViewModel : ObservableObject
 /// <param name="Manual">需手动处理或无法自动执行的数量。</param>
 /// <param name="RebootRequired">是否有安装器返回需要重启（不会自动重启）。</param>
 /// <param name="Message">面向用户的摘要文案。</param>
-public sealed record PostDeployInstallSummary(int Installed, int Skipped, int Failed, int Manual, bool RebootRequired, string Message);
+public sealed record PostDeployInstallSummary(int Installed, int Skipped, int Failed, int Manual, bool RebootRequired, string Message)
+{
+    public IReadOnlyList<string> Failures { get; init; } = Array.Empty<string>();
+
+    public bool ShouldKeepMarker => Failed > 0;
+}
 
 /// <summary>软件安装页状态模型。</summary>
 public sealed partial class SoftwareInstallViewModel : ObservableObject
@@ -928,6 +934,21 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                     item.ActionStatus = _strings.Get("Software.InstallCancelled");
                     throw;
                 }
+                catch (Exception exception) when (
+                    exception is FormatException
+                        or JsonException
+                        or IOException
+                        or InvalidOperationException
+                        or UnauthorizedAccessException)
+                {
+                    item.ActionState = SoftwareItemActionState.Failed;
+                    item.ActionStatus = exception.Message;
+                    failed++;
+                    log.Append(item.Name).Append('：').AppendLine(item.ActionStatus);
+                    item.IsItemBusy = false;
+                    ProgressPercent = (slot + 1) * 100d / selected.Count;
+                    continue;
+                }
                 finally
                 {
                     item.IsItemBusy = false;
@@ -1355,6 +1376,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
         var failed = 0;
         var manual = 0;
         var rebootRequired = false;
+        var failures = new List<string>();
         var log = new StringBuilder();
         var total = plan.Steps.Count;
         var completed = 0;
@@ -1425,6 +1447,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                         if (!download.Succeeded)
                         {
                             failed++;
+                            failures.Add($"{item.Name}：{download.Message}");
                             item.ActionState = SoftwareItemActionState.Failed;
                             item.ActionStatus = download.Message;
                             log.Append("✗ ").Append(item.Name).Append('：').AppendLine(download.Message);
@@ -1462,6 +1485,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                     if (!result.Succeeded)
                     {
                         failed++;
+                        failures.Add($"{item.Name}：{result.Message}");
                         item.ActionState = SoftwareItemActionState.Failed;
                         item.ActionStatus = result.Message;
                         log.Append("✗ ").Append(item.Name).Append('：').AppendLine(result.Message);
@@ -1497,6 +1521,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 catch (Exception exception)
                 {
                     failed++;
+                    failures.Add($"{item.Name}：{exception.Message}");
                     item.ActionState = SoftwareItemActionState.Failed;
                     item.ActionStatus = exception.Message;
                     log.Append("✗ ").Append(item.Name).Append('：').AppendLine(exception.Message);
@@ -1515,12 +1540,18 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
                 message += "部分安装器返回 3010，建议重启后生效（不会自动重启）。";
             }
 
+            if (failed > 0 && failures.Count > 0)
+            {
+                var brief = string.Join("；", failures.Take(2).Select(f => f.Length > 120 ? f[..120] + "…" : f));
+                message += $" 前两项失败：{brief}（完整原因见下方结果；可用 --route software --post-deploy 重试）";
+            }
+
             StatusText = message;
             ProgressText = message;
             ProgressPercent = 100;
             PlanText = log.ToString().TrimEnd();
             HasPlan = PlanText.Length > 0;
-            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, message);
+            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, message) { Failures = failures };
         }
         catch (OperationCanceledException)
         {
@@ -1528,7 +1559,7 @@ public sealed partial class SoftwareInstallViewModel : ObservableObject
             ProgressText = _strings.Get("Software.InstallCancelledNoRollback");
             PlanText = log.ToString().TrimEnd();
             HasPlan = PlanText.Length > 0;
-            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, "部署后软件安装已取消：" + StatusText);
+            return new PostDeployInstallSummary(installed, skipped, failed, manual, rebootRequired, "部署后软件安装已取消：" + StatusText) { Failures = failures };
         }
         finally
         {

@@ -1717,6 +1717,10 @@ public sealed partial class Step8SystemOptimizeViewModel : ObservableObject
 
         return operation.Kind switch
         {
+            "regWrite" when operation.Name == "EnableLUA" && operation.Data == "0" =>
+                "还原：reg add \"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\" /v EnableLUA /t REG_DWORD /d 1 /f（需重启恢复 UAC 开启）。",
+            "regDelete" when operation.Name == "IsShortcut" =>
+                "还原：reg add \"HKLM\\SOFTWARE\\Classes\\lnkfile\" /v IsShortcut /t REG_SZ /d \"\" /f（重启或刷新图标缓存后恢复默认小箭头）。",
             "regWrite" when IsPolicyKey(operation) =>
                 "位于策略分支：gpedit.msc 中改回“未配置”；模板中找不到时删除该值。",
             "regWrite" => "还原：" + RegDeleteCommand(operation) + "（删除后恢复系统默认）。",
