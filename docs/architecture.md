@@ -193,6 +193,8 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 
 所以 README 的表述是“本地重装工具，不是远程控制工具”，同时仓库结构里如实列出 `remote` 与 `WinRM`——两者指的是同一件事的两面：**远程能力存在，但只在显式指定目标时工作，不面向“帮别人装系统”的场景。**
 
+另外，软件清单 P3 `远程控制` 分组里的 TeamViewer / 向日葵 / 网易UU远程只是**用户可选装到本机的第三方软件**（默认不勾选、不互斥，TeamViewer 走 `/S` 静默、另两个走 `manualDownload` 向导），与 DesktopOps 自身的 WinRM 远程执行底座无关。
+
 ## 6. 现状与占位（别把它们当成已完成）
 
 | 组件 | 现状 |

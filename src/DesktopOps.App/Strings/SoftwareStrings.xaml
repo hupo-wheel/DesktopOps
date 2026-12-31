@@ -83,7 +83,7 @@
     <x:String x:Key="Software.PhaseHint.0">最先安装：VC++ 全版本、DirectX、.NET Desktop Runtime、Windows App Runtime 与 WebView2 Runtime，默认全选。</x:String>
     <x:String x:Key="Software.PhaseHint.1">音乐播放（二选一）、视频剪辑（必剪 / 剪映二选一）、录屏直播、播放解码与 B 站 / 抖音客户端。</x:String>
     <x:String x:Key="Software.PhaseHint.2">办公软件、AI 助手与 AI 编程（带 CN 仅国模、不带 CN 可用国际模型，数据与登录不互通）。</x:String>
-    <x:String x:Key="Software.PhaseHint.3">社交通讯（QQ / 微信）、输入法（微信 / 千问 / 豆包）、浏览器、手机互联与系统工具（压缩 / 安全 / 虚拟机）。</x:String>
+    <x:String x:Key="Software.PhaseHint.3">社交通讯（QQ / 微信）、输入法（微信 / 千问 / 豆包）、浏览器、手机互联、系统工具（压缩 / 安全 / 虚拟机）与远程控制（TeamViewer / 向日葵 / 网易UU远程，不互斥可共存）。</x:String>
     <x:String x:Key="Software.PhaseHint.4">游戏加速器（瓦特工具箱默认勾选）、Steam 游戏平台、二游软件启动器与工具、桌宠软件。</x:String>
     <x:String x:Key="Software.PhaseHint.5">eNSP 前置依赖（VirtualBox / Wireshark / WinPcap）与 eNSP 本体及补丁 / 镜像 / 回环网卡；安装包由用户提供。</x:String>
     <x:String x:Key="Software.PhaseHint.6">所有开发工具默认不勾选，整体排在最后安装（含安卓调试、远程连接与包管理器）。</x:String>

@@ -914,7 +914,7 @@ items:
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
     note: 自动下载并启动安装器，安装向导需用户手动点击完成；桌面端自包含运行时，仅命令行/网页方式需 Node.js（P6 可选 nodejs）。
-  # ---------- P3 日常桌面应用（社交通讯、输入法、浏览器、手机互联、系统工具） ----------
+  # ---------- P3 日常桌面应用（社交通讯、输入法、浏览器、手机互联、系统工具、远程控制） ----------
   - id: qq-nt
     name: QQ 全新版（QQNT）
     publisher: Tencent
@@ -1125,6 +1125,76 @@ items:
       kind: manual
       successExitCodes: [0, 3010]
       timeoutMinutes: 30
+  - id: teamviewer-official
+    name: TeamViewer
+    publisher: TeamViewer
+    version: latest
+    category: 日常桌面应用
+    group: 远程控制
+    description: 远程控制与远程协助（默认不勾选）；官方 NSIS 安装器 /S 静默系统级安装，安装后常驻远控后台服务并自启。与向日葵、网易UU远程不互斥，可按需共存。
+    phase: 3
+    order: 110
+    defaultSelected: false
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://download.teamviewer.com/download/TeamViewer_Setup_x64.exe'
+      fileName: TeamViewer_Setup_x64.exe
+    install:
+      kind: exe
+      args: '/S'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 官方直链 302 跳转到官方 CDN 最新 x64 安装包（实测支持 Range 206）；管理员权限下 /S 静默安装（NSIS），无需点击向导。
+    detect:
+      displayNamePatterns: ['TeamViewer']
+  - id: sunlogin-official
+    name: 向日葵远程控制
+    publisher: 贝锐（Oray）
+    version: latest
+    category: 日常桌面应用
+    group: 远程控制
+    description: 贝锐向日葵远程控制 64 位（默认不勾选）；安装涉及远控服务与虚拟驱动，安装后常驻后台并自启。安装器为贝锐自研引导器（非 NSIS/Inno），采用下载后手动向导安装；与 TeamViewer、网易UU远程不互斥。
+    phase: 3
+    order: 120
+    defaultSelected: false
+    requiresAdmin: true
+    download:
+      type: api
+      url: 'https://client-webapi.oray.com/softwares/SUNLOGIN_X_WINDOWS?x64=1&versiontype=stable'
+      extractRegex: '"downloadurl"\s*:\s*"(https[^"]+\.exe)"'
+      fileName: Sunlogin_Setup_x64.exe
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 30
+    note: 从向日葵官方 webapi 实时解析最新 64 位安装包（downloadurl 字段，版本升级自动跟随）并下载，随后手动完成安装向导（驱动/服务授权）。
+    detect:
+      displayNamePatterns: ['向日葵', 'Sunlogin', 'AweSun']
+  - id: uu-remote-official
+    name: 网易UU远程
+    publisher: 网易（NetEase）
+    version: latest
+    category: 日常桌面应用
+    group: 远程控制
+    description: 网易UU远程官方 Windows 客户端（默认不勾选）；仅走 163.com 官方接口与 CDN（不采信第三方同名下载站）。官方安装器默认为用户级作用域（非全局 Program Files），安装后常驻远控后台并自启；与 TeamViewer、向日葵不互斥。
+    phase: 3
+    order: 130
+    defaultSelected: false
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://api.nrd.nie.163.com/api/v1/release/dl/1?channel=gwqd'
+      fileName: UURemote_Setup.exe
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 官方跳转接口 302 实时生成带时效签名的 CDN 直链（支持 Range 206），下载器自动跟随跳转；签名 query 不写入日志。自动下载并启动安装器，安装向导需用户手动点击完成。
+    detect:
+      displayNamePatterns: ['网易UU远程', 'UU远程', 'UURemote']
   # ---------- P4 游戏与娱乐（游戏加速器、游戏平台、二游软件启动器、二游工具、桌宠软件） ----------
   - id: watt-toolkit
     name: 瓦特工具箱（Watt Toolkit）

@@ -22,7 +22,7 @@ public sealed class SoftwareCatalogTests
              "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv",
              "silverpalace-official", "stellasora-official", "bcut", "jianying-pro", "doubao", "workbuddy",
              "qoder", "qoder-cn", "trae", "trae-cn", "deepseek-harness", "webview2-runtime", "qianwen-ime", "doubao-ime",
-             "azurpromilia-official"]);
+             "azurpromilia-official", "teamviewer-official", "sunlogin-official", "uu-remote-official"]);
         document.Items.Select(item => item.Id).Should().NotContain(["grlpackage", "snowbreak-official", "snowbreak-switcher", "baijing-official"]);
 
         var defaults = document.Items.Where(item => item.DefaultSelected == true).Select(item => item.Id).ToList();
@@ -237,7 +237,7 @@ public sealed class SoftwareCatalogTests
         {
             "netease-uu", "qiyou-accelerator", "dolphin-accelerator", "gf2-official", "bcut",
             "doubao", "workbuddy", "trae", "trae-cn", "qianwen-ime", "doubao-ime",
-            "azurpromilia-official"
+            "azurpromilia-official", "sunlogin-official"
         };
         document.Items.Where(item => string.Equals(item.Download?.Type, "api", StringComparison.Ordinal))
             .Select(item => item.Id).Should().BeEquivalentTo(apiIds);
@@ -351,6 +351,31 @@ public sealed class SoftwareCatalogTests
         byId["azurpromilia-official"].Order.Should().Be(150);
         byId["ww-climanager"].Order.Should().Be(160);
         byId["wuwa-tappo"].Order.Should().Be(170);
+
+        foreach (var (id, order) in new[] { ("teamviewer-official", 110), ("sunlogin-official", 120), ("uu-remote-official", 130) })
+        {
+            var item = byId[id];
+            item.Phase.Should().Be(3, id);
+            item.Category.Should().Be("日常桌面应用", id);
+            item.Group.Should().Be("远程控制", id);
+            item.Order.Should().Be(order, id);
+            item.DefaultSelected.Should().BeFalse(id);
+            item.RequiresAdmin.Should().BeTrue(id);
+            item.SelectionGroup.Should().BeNull(id);
+        }
+        byId["teamviewer-official"].Download!.Type.Should().Be("direct");
+        byId["teamviewer-official"].Install!.Kind.Should().Be("exe");
+        byId["teamviewer-official"].Install!.Args.Should().Be("/S");
+        byId["sunlogin-official"].Download!.Type.Should().Be("api");
+        byId["sunlogin-official"].Install!.Kind.Should().Be("manualDownload");
+        const string sunJson = "{\"downloadurl\":\"https:\\/\\/dw.oray.com\\/sl\\/windows\\/AweSun_16.8.0.34767_x64.exe\"}";
+        var sunMatch = System.Text.RegularExpressions.Regex.Match(sunJson, byId["sunlogin-official"].Download!.ExtractRegex!);
+        sunMatch.Success.Should().BeTrue();
+        sunMatch.Groups[1].Value.Replace("\\/", "/", StringComparison.Ordinal)
+            .Should().Be("https://dw.oray.com/sl/windows/AweSun_16.8.0.34767_x64.exe");
+        byId["uu-remote-official"].Download!.Type.Should().Be("direct");
+        byId["uu-remote-official"].Download!.Url.Should().Contain("nie.163.com");
+        byId["uu-remote-official"].Install!.Kind.Should().Be("manualDownload");
     }
 
     [Fact]
@@ -367,13 +392,13 @@ public sealed class SoftwareCatalogTests
             [0] = ("运行库", ["系统运行库"]),
             [1] = ("影音与创作", ["音乐播放", "视频剪辑", "录屏与直播", "播放与解码", "视频平台客户端"]),
             [2] = ("办公与 AI", ["办公软件", "AI 助手", "AI 编程"]),
-            [3] = ("日常桌面应用", ["社交通讯", "输入法", "浏览器", "手机互联", "系统工具"]),
+            [3] = ("日常桌面应用", ["社交通讯", "输入法", "浏览器", "手机互联", "系统工具", "远程控制"]),
             [4] = ("游戏与娱乐", ["游戏加速器", "游戏平台", "二游软件启动器", "二游工具", "桌宠软件"]),
             [5] = ("网络实验（eNSP）", ["eNSP 前置依赖", "eNSP 本体"]),
             [6] = ("开发", ["开发工具", "安卓开发", "远程连接", "包管理器"])
         };
 
-        document.Items.Should().HaveCount(88);
+        document.Items.Should().HaveCount(91);
         document.Items.Should().OnlyContain(item => item.Phase.HasValue && item.Phase.Value >= 0 && item.Phase.Value <= 6);
         foreach (var item in document.Items)
         {
