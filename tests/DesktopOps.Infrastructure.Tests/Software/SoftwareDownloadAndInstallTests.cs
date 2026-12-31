@@ -745,14 +745,118 @@ public sealed class SoftwareDownloadAndInstallTests
         using var workspace = new TestWorkspace();
         var downloader = new FakeDownloader(workspace.Root);
         var runner = new FakeProcessRunner(_ => throw new Win32Exception(2, "系统找不到指定的文件。"));
+        var manifestPath = Path.Combine(workspace.Root, "catalog.yaml");
+        await File.WriteAllTextAsync(manifestPath, """
+            schemaVersion: 1
+            kind: desktopops.software-catalog
+            metadata:
+              id: winget-missing-test
+              requiresApproval: true
+            items:
+              - id: openal-runtime
+                name: OpenAL
+                publisher: Creative Technology
+                version: latest
+                category: 运行库
+                phase: 0
+                download:
+                  type: winget
+                  packageId: CreativeTechnology.OpenAL
+                install:
+                  kind: winget
+                  args: '--silent'
+                  successExitCodes: [0]
+            """);
         var service = new SoftwareInstallService(
-            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+            manifestPath, downloader, runner, Path.Combine(workspace.Root, "tools"));
 
         var result = await service.InstallPackageAsync("openal-runtime");
 
         result.Succeeded.Should().BeFalse();
         result.Message.Should().Contain("无法启动 winget.exe").And.Contain("App Installer").And.Contain("官方直链");
         downloader.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InstallPackage_Vcredist2005_PassesQuoteFreeInnerCommand()
+    {
+        using var workspace = new TestWorkspace();
+        var pkg = Path.Combine(workspace.Root, "vcredist_x86.exe");
+        await File.WriteAllBytesAsync(pkg, [0x4D, 0x5A, 0x01]);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), new FakeDownloader(workspace.Root), runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("vcredist-2005-x86", pkg);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        var call = runner.Requests.Last();
+        call.FileName.Should().Be(Path.GetFullPath(pkg));
+        call.Arguments.Should().Equal("/Q", "/C:msiexec /i vcredist.msi /quiet /norestart");
+        call.Arguments.Should().OnlyContain(argument => !argument.Contains('"'));
+    }
+
+    [Fact]
+    public async Task InstallPackage_DirectZipWithEntryFile_RunsInnerInstaller()
+    {
+        using var workspace = new TestWorkspace();
+        var zipPath = Path.Combine(workspace.Root, "oalinst.zip");
+        using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("oalinst.exe");
+            await using var stream = entry.Open();
+            await stream.WriteAsync(new byte[] { 0x4D, 0x5A, 0x00, 0x01 });
+        }
+
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), new FakeDownloader(workspace.Root), runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallPackageAsync("openal-runtime", zipPath);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        result.Message.Should().Contain("oalinst.exe");
+        var call = runner.Requests.Last();
+        call.FileName.Should().EndWith("oalinst.exe");
+        call.Arguments.Should().Equal("/s");
+        File.Exists(call.FileName).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Downloader_Direct_WithHeaders_Sends_Headers_On_ProbeCandidate_And_Download()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = new byte[1024];
+        new Random(7).NextBytes(payload);
+        var seenReferer = new List<string?>();
+        var handler = new StubHttpHandler(request =>
+        {
+            seenReferer.Add(request.Headers.TryGetValues("Referer", out var values) ? values.FirstOrDefault() : null);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "physx-test",
+            Name = "PhysX Test",
+            Download = new DownloadDefinition
+            {
+                Type = "direct",
+                Url = "https://us.download.nvidia.com/Windows/x/PhysX.exe",
+                Headers = new Dictionary<string, string> { ["Referer"] = "https://www.nvidia.com/" },
+                Sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payload))
+            },
+            Install = new InstallDefinition { Kind = "exe", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        File.Exists(outcome.FilePath).Should().BeTrue();
+        selector.Candidates.Should().ContainSingle();
+        selector.Candidates[0].Headers!["Referer"].Should().Be("https://www.nvidia.com/");
+        seenReferer.Should().ContainSingle().Which.Should().Be("https://www.nvidia.com/");
     }
 
     [Fact]

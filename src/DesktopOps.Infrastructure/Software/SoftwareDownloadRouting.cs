@@ -7,7 +7,11 @@ using DesktopOps.Core.Logging;
 namespace DesktopOps.Infrastructure.Software;
 
 /// <summary>下载线路候选（官方直连或镜像）。</summary>
-public sealed record DownloadCandidate(string Id, Uri Uri, bool IsMirror);
+public sealed record DownloadCandidate(
+    string Id,
+    Uri Uri,
+    bool IsMirror,
+    IReadOnlyDictionary<string, string>? Headers = null);
 
 /// <summary>单条线路的探测结果。</summary>
 public sealed record DownloadRouteProbeResult(
@@ -111,6 +115,13 @@ public sealed class HttpDownloadRouteProbe : IDownloadRouteProbe
             using var request = new HttpRequestMessage(HttpMethod.Get, candidate.Uri);
             request.Headers.Range = new RangeHeaderValue(0, probeBytes - 1);
             request.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+            if (candidate.Headers is not null)
+            {
+                foreach (var pair in candidate.Headers)
+                {
+                    request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
+                }
+            }
             using var response = await _httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,

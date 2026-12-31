@@ -754,7 +754,8 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         progress?.Report(new SoftwareInstallProgress(id, name, "安装", 0, $"开始安装：{outcome.FilePath}"));
         if (installKind == "zip")
         {
-            return ExtractZip(item, outcome.FilePath, progress);
+            return await ExtractZipAsync(item, outcome.FilePath, timeout, successCodes, progress, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         if (installKind == "userbinzip")
@@ -1822,10 +1823,13 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         return match.FullName;
     }
 
-    private SoftwareStepResult ExtractZip(
+    private async Task<SoftwareStepResult> ExtractZipAsync(
         SoftwareItemDefinition item,
         string archivePath,
-        IProgress<SoftwareInstallProgress>? progress)
+        TimeSpan timeout,
+        IReadOnlyList<int> successCodes,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
     {
         var target = Path.GetFullPath(Path.Combine(_toolsDirectory, item.Id!));
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解压", 0, $"解压到 {target}…"));
@@ -1866,8 +1870,6 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 throw;
             }
 
-            var message = $"已解压到 {target}；请将该目录加入 PATH 后使用。";
-            return new SoftwareStepResult(item.Id!, item.Name!, true, false, false, message);
         }
         finally
         {
@@ -1877,6 +1879,38 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 TryDeleteDirectory(backup);
             }
         }
+
+        if (string.IsNullOrWhiteSpace(item.Install?.EntryFile))
+        {
+            return new SoftwareStepResult(item.Id!, item.Name!, true, false, false, $"已解压到 {target}；请将该目录加入 PATH 后使用。");
+        }
+
+        var targetRoot = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+        var entryPath = Path.GetFullPath(Path.Combine(target, item.Install.EntryFile));
+        if (!entryPath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(entryPath))
+        {
+            return new SoftwareStepResult(item.Id!, item.Name!, false, false, false, "压缩包内缺少声明的安装程序：" + item.Install.EntryFile);
+        }
+
+        var entryArguments = new List<string>();
+        if (!string.IsNullOrWhiteSpace(item.Install.Args))
+        {
+            entryArguments.AddRange(SplitArguments(item.Install.Args));
+        }
+
+        entryArguments.AddRange(item.Install.Arguments);
+        progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "安装", 0, $"运行包内安装程序 {item.Install.EntryFile}…"));
+        var entryProcess = await _processRunner.RunAsync(
+            new ProcessRequest
+            {
+                FileName = entryPath,
+                Arguments = entryArguments,
+                WorkingDirectory = Path.GetDirectoryName(entryPath),
+                Timeout = timeout
+            },
+            cancellationToken).ConfigureAwait(false);
+        var entryResult = ToResult(item, entryProcess, successCodes);
+        return entryResult with { Message = $"已运行包内安装程序 {item.Install.EntryFile}：" + entryResult.Message };
     }
 
     private static SoftwareStepResult ToResult(

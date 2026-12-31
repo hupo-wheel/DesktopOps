@@ -122,33 +122,83 @@ public sealed class SoftwareCatalogTests
     }
 
     [Fact]
-    public void P0_Microsoft_Runtimes_Use_Verified_Official_Direct_Links()
+    public void P0_Runtimes_Use_Verified_Official_Direct_Links_Without_Winget()
     {
         var document = SoftwareCatalogManifestLoader.Load(FindCatalogPath());
 
-        var directIds = new[]
+        var p0 = document.Items.Where(item => item.Phase == 0).ToList();
+        p0.Should().HaveCount(20);
+        foreach (var item in p0)
         {
-            "vcredist-2005-x86", "vcredist-2005-x64", "vcredist-2008-x86", "vcredist-2008-x64",
-            "vcredist-2010-x86", "vcredist-2010-x64", "vcredist-2012-x86", "vcredist-2012-x64",
-            "vcredist-2013-x86", "vcredist-2013-x64", "vcredist-2015-x86", "vcredist-2015-x64",
-            "directx-runtime", "xna-framework", "dotnet-desktop-runtime-8", "dotnet-desktop-runtime-10",
-            "windows-app-runtime", "webview2-runtime"
-        };
-        foreach (var id in directIds)
-        {
-            var item = document.Items.Single(entry => entry.Id == id);
-            item.Download!.Type.Should().Be("direct", $"{id} 不应依赖系统 winget.exe");
+            item.Download!.Type.Should().Be("direct", $"{item.Id} 不应依赖系统 winget.exe");
             item.Download.Url.Should().StartWith("https://");
             item.Download.Sha256.Should().MatchRegex("^[0-9a-f]{64}$");
             item.Version.Should().NotBe("latest");
-            item.Install!.Kind.Should().BeOneOf("exe", "msi");
+            item.Install!.Kind.Should().BeOneOf("exe", "msi", "zip");
             item.Install.Args.Should().NotBeNullOrWhiteSpace();
         }
 
         document.Items.Single(item => item.Id == "windows-app-runtime").Download!.Url
             .Should().StartWith("https://aka.ms/windowsappsdk/");
-        document.Items.Where(item => item.Phase == 0 && item.Download!.Type == "winget")
-            .Select(item => item.Id).Should().BeEquivalentTo(["openal-runtime", "physx-runtime"]);
+        document.Items.Single(item => item.Id == "openal-runtime").Install!.EntryFile.Should().Be("oalinst.exe");
+        document.Items.Single(item => item.Id == "physx-runtime").Download!.Headers["Referer"]
+            .Should().Be("https://www.nvidia.com/");
+    }
+
+    [Theory]
+    [InlineData("zip", "entryFile: '../evil.exe'")]
+    [InlineData("zip", "entryFile: '/abs/oalinst.exe'")]
+    [InlineData("exe", "entryFile: 'oalinst.exe'")]
+    public void Loader_Rejects_Invalid_Zip_EntryFile(string kind, string entryLine)
+    {
+        using var workspace = new TestWorkspace();
+        var yaml = MinimalCatalog($"""
+              - id: sample
+                name: Sample
+                publisher: Test
+                version: '1.0.0'
+                category: 运行库
+                phase: 0
+                download:
+                  type: direct
+                  url: 'https://example.com/pkg.zip'
+                install:
+                  kind: {kind}
+                  {entryLine}
+                  successExitCodes: [0]
+            """);
+        var path = workspace.CreateFile("entry.yaml", yaml);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*entryFile*");
+    }
+
+    [Fact]
+    public void Loader_Rejects_Direct_Headers_With_Host()
+    {
+        using var workspace = new TestWorkspace();
+        var yaml = MinimalCatalog("""
+              - id: sample
+                name: Sample
+                publisher: Test
+                version: '1.0.0'
+                category: 运行库
+                phase: 0
+                download:
+                  type: direct
+                  url: 'https://example.com/a.exe'
+                  headers:
+                    Host: evil.example
+                install:
+                  kind: exe
+                  successExitCodes: [0]
+            """);
+        var path = workspace.CreateFile("headers.yaml", yaml);
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*direct.headers*");
     }
 
     [Fact]

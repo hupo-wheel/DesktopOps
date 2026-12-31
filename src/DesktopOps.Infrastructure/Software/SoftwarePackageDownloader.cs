@@ -246,7 +246,12 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         {
             var uri = new Uri(urls[index], UriKind.Absolute);
             var host = uri.Host;
-            candidates.Add(new DownloadCandidate(NextCandidateId(usedIds, "official-" + host), uri, IsMirror: false));
+            var extraHeaders = download.Headers.Count > 0 ? download.Headers : null;
+            candidates.Add(new DownloadCandidate(
+                NextCandidateId(usedIds, "official-" + host),
+                uri,
+                IsMirror: false,
+                Headers: extraHeaders));
             foreach (var mirror in mirrors)
             {
                 if (string.IsNullOrWhiteSpace(mirror.Id) || string.IsNullOrWhiteSpace(mirror.Prefix))
@@ -266,7 +271,8 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                     candidates.Add(new DownloadCandidate(
                         NextCandidateId(usedIds, "mirror-" + mirror.Id + "-" + host),
                         mirrorUri,
-                        IsMirror: true));
+                        IsMirror: true,
+                        Headers: extraHeaders));
                 }
             }
         }
@@ -778,6 +784,7 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
 
         using var firstRequest = new HttpRequestMessage(HttpMethod.Get, uri);
         firstRequest.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+        ApplyDownloadHeaders(firstRequest, item.Download?.Headers);
         HttpResponseMessage? firstResponse = null;
         try
         {
@@ -806,13 +813,15 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
                         etag,
                         lastModified,
                         imageProgress,
-                        cancellationToken).ConfigureAwait(false))
+                        cancellationToken,
+                        item.Download?.Headers).ConfigureAwait(false))
                 {
                     return;
                 }
 
                 using var retryRequest = new HttpRequestMessage(HttpMethod.Get, uri);
                 retryRequest.Headers.TryAddWithoutValidation("Accept-Encoding", "identity");
+                ApplyDownloadHeaders(retryRequest, item.Download?.Headers);
                 firstResponse = await _httpClient.SendAsync(
                     retryRequest,
                     HttpCompletionOption.ResponseHeadersRead,
@@ -838,6 +847,19 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         finally
         {
             firstResponse?.Dispose();
+        }
+    }
+
+    private static void ApplyDownloadHeaders(HttpRequestMessage request, IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is null)
+        {
+            return;
+        }
+
+        foreach (var pair in headers)
+        {
+            request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
         }
     }
 

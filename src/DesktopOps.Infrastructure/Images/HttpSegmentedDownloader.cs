@@ -46,7 +46,8 @@ internal sealed class HttpSegmentedDownloader
         string? etag,
         string? lastModified,
         IProgress<ImageTransferProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         var parallelism = DownloadConcurrency.DetectParallelism();
         if (parallelism < 2 || totalBytes < DownloadConcurrency.HttpSegmentThresholdBytes)
@@ -124,6 +125,7 @@ internal sealed class HttpSegmentedDownloader
                         lastModified,
                         bytes => Interlocked.Exchange(ref segmentBytes[index], bytes),
                         () => Report(false),
+                        headers,
                         linked.Token).ConfigureAwait(false);
                 }
                 catch (SegmentUnsupportedException)
@@ -189,6 +191,7 @@ internal sealed class HttpSegmentedDownloader
         string? lastModified,
         Action<long> reportBytes,
         Action report,
+        IReadOnlyDictionary<string, string>? headers,
         CancellationToken cancellationToken)
     {
         var expectedLength = end - start + 1;
@@ -203,6 +206,14 @@ internal sealed class HttpSegmentedDownloader
                 if (!string.IsNullOrWhiteSpace(etag ?? lastModified))
                 {
                     request.Headers.TryAddWithoutValidation("If-Range", etag ?? lastModified);
+                }
+
+                if (headers is not null)
+                {
+                    foreach (var pair in headers)
+                    {
+                        request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
+                    }
                 }
 
                 using var response = await _httpClient.SendAsync(

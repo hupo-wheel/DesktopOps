@@ -248,7 +248,7 @@ public sealed class DownloadDefinition
     /// <summary>api：POST 请求体原文（JSON）。</summary>
     public string? Body { get; set; }
 
-    /// <summary>api：附加请求头（如 Origin / Referer / Content-Type）。</summary>
+    /// <summary>api / direct：附加请求头（如 Origin / Referer / Content-Type）。</summary>
     public Dictionary<string, string> Headers { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>api：从入口响应文本提取下载地址的正则（第 1 个捕获组为直链）。</summary>
@@ -291,6 +291,9 @@ public sealed class InstallDefinition
 
     /// <summary>scoop：依次为 [本体源, main bucket 源] 引用的镜像组，安装时实测选优。</summary>
     public List<string> SourceMirrorGroups { get; set; } = [];
+
+    /// <summary>install.kind: zip 可选：解压完成后运行的包内相对 .exe 路径（如官方压缩包内安装器）。</summary>
+    public string? EntryFile { get; set; }
 }
 
 /// <summary>包管理器卸载定义：包名作为独立参数传给进程执行器，不拼 shell 命令行。</summary>
@@ -620,6 +623,15 @@ public static class SoftwareCatalogManifestLoader
                         "direct 来源 url 必须为不含用户名密码的 HTTPS：" + item.Id);
                 }
 
+                Require(download.Headers.Count <= 10, "direct.headers 最多 10 项：" + item.Id);
+                foreach (var pair in download.Headers)
+                {
+                    Require(ApiHeaderNameRegex.IsMatch(pair.Key), "direct.headers 名称非法：" + item.Id);
+                    Require(!ForbiddenApiHeaders.Contains(pair.Key), "direct.headers 禁止设置 Host / Content-Length：" + item.Id);
+                    Require(pair.Value is not null && !pair.Value.Contains('\r') && !pair.Value.Contains('\n') && !pair.Value.Contains('{'),
+                        "direct.headers 值不能包含换行或模板占位符：" + item.Id + " -> " + pair.Key);
+                }
+
                 break;
             case "api":
                 ValidateApiDownload(item, download);
@@ -682,6 +694,17 @@ public static class SoftwareCatalogManifestLoader
                     && script.File.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase),
                     "powershellBundle.scripts.file 必须为包内相对 .ps1 路径：" + item.Id);
             }
+        }
+
+        if (install!.EntryFile is not null)
+        {
+            Require(string.Equals(install.Kind, "zip", StringComparison.OrdinalIgnoreCase),
+                "install.entryFile 仅支持 install.kind: zip：" + item.Id);
+            Require(!string.IsNullOrWhiteSpace(install.EntryFile)
+                && !Path.IsPathRooted(install.EntryFile)
+                && !install.EntryFile.Split('/', '\\').Contains("..")
+                && install.EntryFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase),
+                "install.entryFile 必须为包内相对 .exe 路径且不能包含 ..：" + item.Id);
         }
 
         if (string.Equals(install.Kind, "scoop", StringComparison.OrdinalIgnoreCase))

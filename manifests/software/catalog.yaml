@@ -107,7 +107,7 @@ phases:
   - phase: 6
     name: 'P6 开发工具'
 items:
-  # ---------- P0 运行库（18 项走微软官方直链+固定 SHA256 免 winget；OpenAL/PhysX 走 winget；默认全选） ----------
+  # ---------- P0 运行库（20 项全部走官方直链+固定 SHA256，完全不依赖 winget；默认全选） ----------
   - id: vcredist-2005-x86
     name: Visual C++ 2005 Redistributable (x86)
     publisher: Microsoft
@@ -127,7 +127,7 @@ items:
       sha256: '8648c5fc29c44b9112fe52f9a33f80e7fc42d10f3b5b42b2121542a13e44adfd'
     install:
       kind: exe
-      args: '/Q /C:"msiexec /i ""vcredist.msi"" /quiet /norestart"'
+      args: '/Q "/C:msiexec /i vcredist.msi /quiet /norestart"'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2005-x64
@@ -149,7 +149,7 @@ items:
       sha256: '4487570bd86e2e1aac29db2a1d0a91eb63361fcaac570808eb327cd4e0e2240d'
     install:
       kind: exe
-      args: '/Q /C:"msiexec /i ""vcredist.msi"" /quiet /norestart"'
+      args: '/Q "/C:msiexec /i vcredist.msi /quiet /norestart"'
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
   - id: vcredist-2008-x86
@@ -419,10 +419,10 @@ items:
   - id: openal-runtime
     name: OpenAL
     publisher: Creative Technology
-    version: latest
+    version: '1.1'
     category: 运行库
     group: 系统运行库
-    description: OpenAL 音频运行库。
+    description: OpenAL 音频运行库（官方压缩包内安装器静默安装）。
     phase: 0
     order: 240
     defaultSelected: true
@@ -430,20 +430,22 @@ items:
     detect:
       displayNamePatterns: ['^OpenAL$']
     download:
-      type: winget
-      packageId: CreativeTechnology.OpenAL
+      type: direct
+      url: 'https://openal.org/downloads/oalinst.zip'
+      sha256: 'd165bcb7628fd950d14847585468cc11943b2a1da92a59a839d397c68f9d4b06'
     install:
-      kind: winget
-      args: '--silent'
+      kind: zip
+      entryFile: 'oalinst.exe'
+      args: '/s'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: physx-runtime
     name: NVIDIA PhysX System Software
     publisher: NVIDIA
-    version: latest
+    version: '9.26.0703'
     category: 运行库
     group: 系统运行库
-    description: NVIDIA PhysX 物理引擎运行库。
+    description: NVIDIA PhysX 物理引擎运行库（官方直链带防盗链 Referer 下载，静默安装）。
     phase: 0
     order: 250
     defaultSelected: true
@@ -451,11 +453,14 @@ items:
     detect:
       displayNamePatterns: ['^NVIDIA PhysX\b']
     download:
-      type: winget
-      packageId: Nvidia.PhysX
+      type: direct
+      url: 'https://us.download.nvidia.com/Windows/9.26.0703/PhysX_9.26.0703_SystemSoftware.exe'
+      headers:
+        Referer: 'https://www.nvidia.com/'
+      sha256: '84b606d047b350b050b55e10993039c9fb0d3f8a2d01d3519872e80c1da109f8'
     install:
-      kind: winget
-      args: '--silent'
+      kind: exe
+      args: '/s'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: dotnet-desktop-runtime-8
