@@ -260,7 +260,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
         var downloadKind = item.Download?.Type?.ToLowerInvariant() ?? "manual";
         try
         {
-            if (downloadKind is "githubrelease" or "direct")
+            if (downloadKind is "githubrelease" or "direct" or "api")
             {
                 var outcome = await _downloader.DownloadAsync(item, index.Document.RoutePolicy, progress, cancellationToken)
                     .ConfigureAwait(false);
@@ -843,7 +843,7 @@ public sealed class SoftwareInstallService : ISoftwareInstallService
                 false,
                 false,
                 false,
-                "未找到 uv 可执行文件（请先安装 P5 开发大类的 uv 条目，或确认 uv 在 PATH / %USERPROFILE%\\.local\\bin）：" + exception.Message);
+                "未找到 uv 可执行文件（请先安装 P6 开发工具的 uv 条目，或确认 uv 在 PATH / %USERPROFILE%\\.local\\bin）：" + exception.Message);
         }
 
         var step = ToResult(item, result, successCodes);

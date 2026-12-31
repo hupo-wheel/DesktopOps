@@ -99,6 +99,8 @@ dotnet publish src\DesktopOps.App\DesktopOps.App.csproj -c Release
 | `tests/DesktopOps.Cli.Tests` | CLI 参数解析、`Program.RunAsync` 退出码（含 `deploy bcd-authorize` 缺参/缺文件/probe 计划）、帮助输出；Console 集合串行 | 直接跑 |
 | `tests/DesktopOps.Integration.Tests` | 远程 VM 集成 tester：L1 只读、L2 可逆写入、L3 仅计划 Skip | **默认全部 Skip**；只有同时启用 VM 设置且显式设置 `DESKTOPOPS_RUN_VM_TESTS=1` 才会连 VM |
 
+改了软件清单、`download.type: api` 解析或安装计划排序时，至少跑 `dotnet test tests\DesktopOps.Infrastructure.Tests\DesktopOps.Infrastructure.Tests.csproj --filter "FullyQualifiedName~Software"` 与 `dotnet test tests\DesktopOps.App.Tests\DesktopOps.App.Tests.csproj --filter "FullyQualifiedName~SoftwareInstall"`；涉及新增/变更 `api` 条目时，再用官方入口做一次真实解析/下载核对（临时脚本放 `%TEMP%`，验证后删除，不入库）。
+
 ### 4.1 启用 VM 集成测试（默认不连 VM）
 
 > 安全前提：只对**一次性、已打好快照**的测试 VM 启用；出问题就还原快照。开发宿主机或日常使用的电脑不要作为目标。
@@ -222,6 +224,7 @@ Release 附件只放自己构建的便携包与安装包，**不要**附带 FirP
 - BCD 覆盖授权只接受 CNG 签名的 `BCDSIG-v1` 信封；不要重新引入固定口令、公开默认私钥/公钥或绕过验签的分支；auto 模式使用独立自动机器密钥 `DesktopOps-BcdApproval-Auto-v1`（`MachineKey`、`Signing`、`ExportPolicy=None`、`UIPolicy=null`）与 `bcd-trust-auto-v1.pub`，manual 模式保留 `DesktopOps-BcdApproval-v1` + `ForceHighProtection` 与 `bcd-trust-v1.pub`，两套隔离；建钥参数改动要同步单测断言与 [security.md](security.md)。
 - 改了界面资源/主题，跑一遍 `Ui/ThemeGuardTests` 等守卫测试；设计约束见 [design-system.md](design-system.md)。
 - 改了 HTTP/优化清单，跑 `optimize check` 与 `optimize audit`。
+- 软件清单约定：分类只按用途（`category` 与阶段名去掉 `P<n> ` 前缀后一致、`group` 为二级分类、同阶段 `order` 不重复），`phase` 只能 0–6 且开发工具 `phase == 6`、默认不勾选；互斥候选项用 `selectionGroup`（`music-player` / `video-editor` / `input-method`），跨分类依赖交给计划器做依赖先行拓扑排序并输出“依赖延后”告警，不要在清单加载阶段禁止；`download.type: api` 只写官方 HTTPS 入口、`headers` 模板与 `extractRegex`，站点逻辑不进代码、不把完整签名 URL 写进日志/测试/文档；改清单同步更新 `SoftwareCatalogTests` 的分类不变量与总览断言、[manifests-schema.md](manifests-schema.md) 与 [support-matrix.md](support-matrix.md)。
 - 每阶段至少保证 `dotnet build` 零错误、核心逻辑有单元测试。
 
 ## 7. 提 Issue / PR 时附上什么

@@ -89,31 +89,31 @@ routePolicy:
         - id: bfsu
           url: 'https://mirrors.bfsu.edu.cn/pypi/web/simple'
           probeUrl: 'https://mirrors.bfsu.edu.cn/pypi/web/simple/uv/'
+# 分类标准：唯一维度 = 按用途/使用场景（一级分类 = 阶段 P0-P6，二级分类 = group）；
+# 不再按开源/商业、可选/必选、前置/本体等属性分桶；依赖跨分类时由计划器按“依赖先行拓扑排序”自动提前。
 phases:
   - phase: 0
     name: 'P0 运行库'
   - phase: 1
-    name: 'P1 eNSP 前置依赖'
+    name: 'P1 影音与创作'
   - phase: 2
-    name: 'P2 开源软件与音视频替代'
+    name: 'P2 办公与 AI'
   - phase: 3
-    name: 'P3 商业/厂商客户端'
+    name: 'P3 日常桌面应用'
   - phase: 4
-    name: 'P3.5 可选项'
+    name: 'P4 游戏与娱乐'
   - phase: 5
-    name: 'P4 eNSP 本体'
+    name: 'P5 网络实验（eNSP）'
   - phase: 6
-    name: 'P5 开发大类'
-  - phase: 7
-    name: 'P6 依赖收尾'
+    name: 'P6 开发工具'
 items:
-  # ---------- P0 运行库（winget 获取，自动安装；不再使用 GRLPackage） ----------
+  # ---------- P0 运行库（winget 获取，自动安装；默认全选） ----------
   - id: vcredist-2005-x86
     name: Visual C++ 2005 Redistributable (x86)
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2005 运行库（x86），老游戏依赖。
     phase: 0
     order: 100
@@ -134,7 +134,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2005 运行库（x64），老游戏依赖。
     phase: 0
     order: 110
@@ -155,7 +155,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2008 运行库（x86）。
     phase: 0
     order: 120
@@ -176,7 +176,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2008 运行库（x64）。
     phase: 0
     order: 130
@@ -197,7 +197,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2010 运行库（x86）。
     phase: 0
     order: 140
@@ -218,7 +218,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2010 运行库（x64）。
     phase: 0
     order: 150
@@ -239,7 +239,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2012 运行库（x86）。
     phase: 0
     order: 160
@@ -260,7 +260,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2012 运行库（x64）。
     phase: 0
     order: 170
@@ -281,7 +281,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2013 运行库（x86）。
     phase: 0
     order: 180
@@ -302,7 +302,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ 2013 运行库（x64）。
     phase: 0
     order: 190
@@ -323,7 +323,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ v14 运行库（x86）。
     phase: 0
     order: 200
@@ -344,7 +344,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft Visual C++ v14 运行库（x64）。
     phase: 0
     order: 210
@@ -365,7 +365,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: DirectX 9.0c 运行库（June 2010 版）。
     phase: 0
     order: 220
@@ -386,7 +386,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: Microsoft XNA Framework 4.0 Refresh 运行库。
     phase: 0
     order: 230
@@ -407,7 +407,7 @@ items:
     publisher: Creative Technology
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: OpenAL 音频运行库。
     phase: 0
     order: 240
@@ -428,7 +428,7 @@ items:
     publisher: NVIDIA
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: NVIDIA PhysX 物理引擎运行库。
     phase: 0
     order: 250
@@ -449,7 +449,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: .NET 8 Windows Desktop Runtime。
     phase: 0
     order: 260
@@ -470,7 +470,7 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: .NET 10 Windows Desktop Runtime。
     phase: 0
     order: 270
@@ -491,10 +491,10 @@ items:
     publisher: Microsoft
     version: latest
     category: 运行库
-    group: runtime
+    group: 系统运行库
     description: 独立 WinUI 运行组件。
     phase: 0
-    order: 20
+    order: 280
     defaultSelected: true
     requiresAdmin: true
     detect:
@@ -508,130 +508,37 @@ items:
       args: '--quiet'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
-  # ---------- P1 eNSP 前置依赖 ----------
-  - id: virtualbox
-    name: VirtualBox 7.2.x
-    publisher: Oracle
-    version: '7.2.x'
-    category: eNSP 前置依赖
-    group: ensp-prerequisite
-    description: eNSP 运行依赖；勾选 eNSP 时自动随带，且必须早于微信输入法等商业客户端安装。
-    phase: 1
-    order: 10
-    autoSelectWith: [ensp]
-    requiresAdmin: true
-    download:
-      type: winget
-      packageId: Oracle.VirtualBox
-    install:
-      kind: winget
-      args: '--silent'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 30
-  - id: wireshark
-    name: Wireshark 最新版
-    publisher: Wireshark Foundation
-    version: 'latest (>=4.6.9)'
-    category: eNSP 前置依赖
-    group: ensp-prerequisite
-    description: 必须新版（最低基线 4.6.9+），旧版 4.4.9 不使用；不装 Wireshark 不允许安装 eNSP。
-    phase: 1
-    order: 20
-    autoSelectWith: [ensp]
-    requiresAdmin: true
-    download:
-      type: winget
-      packageId: WiresharkFoundation.Wireshark
-    install:
-      kind: winget
-      args: '--silent'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 30
-  - id: winpcap
-    name: WinPcap 4.1.3
-    publisher: Riverbed
-    version: '4.1.3'
-    category: eNSP 前置依赖
-    group: ensp-prerequisite
-    description: eNSP 依赖的抓包驱动组件。
-    phase: 1
-    order: 30
-    autoSelectWith: [ensp]
-    requiresAdmin: true
-    download:
-      type: direct
-      url: 'https://www.winpcap.org/install/bin/WinPcap_4_1_3.exe'
-      fileName: WinPcap_4_1_3.exe
-    install:
-      kind: exe
-      args: '/S'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
-  # ---------- P2 开源软件与音视频替代 ----------
-  - id: 7zip
-    name: 7-Zip
-    publisher: Igor Pavlov
+  - id: webview2-runtime
+    name: Microsoft Edge WebView2 Runtime
+    publisher: Microsoft
     version: latest
-    category: 开源软件
-    group: open-source
-    description: 唯一保留的解压软件。
-    phase: 2
-    order: 10
+    category: 运行库
+    group: 系统运行库
+    description: 现代 Windows 桌面应用常用的 WebView2 运行环境（Win11 通常已内置，winget 检测后自动跳过）。
+    phase: 0
+    order: 290
+    defaultSelected: true
     requiresAdmin: true
+    detect:
+      displayNamePatterns: ['Microsoft Edge WebView2 Runtime']
     download:
       type: winget
-      packageId: 7zip.7zip
+      packageId: Microsoft.EdgeWebView2Runtime
     install:
       kind: winget
       args: '--silent'
-      successExitCodes: [0, 3010]
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
-  - id: obs-studio
-    name: OBS Studio
-    publisher: OBS Project
-    version: latest
-    category: 开源软件
-    group: open-source
-    description: 开源录屏与直播软件。
-    phase: 2
-    order: 20
-    requiresAdmin: true
-    download:
-      type: winget
-      packageId: OBSProject.OBSStudio
-    install:
-      kind: winget
-      args: '--silent'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 30
-  - id: lavfilters
-    name: LAVFilters
-    publisher: Nevcairiel
-    version: latest
-    category: 开源软件
-    group: open-source
-    description: 开源解码器；若 P1 已装 Wireshark/VirtualBox 不重复安装，未选 eNSP 也可单独选装。
-    phase: 2
-    order: 30
-    requiresAdmin: true
-    download:
-      type: githubRelease
-      repo: Nevcairiel/LAVFilters
-      assetRegex: 'LAVFilters-.*-Installer\.exe$'
-    install:
-      kind: exe
-      args: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
+  # ---------- P1 影音与创作（音乐播放、视频剪辑、录屏与直播、播放与解码、视频平台客户端） ----------
   - id: vutron-music
     name: Vutron Music
     publisher: stark81
     version: latest
-    category: 开源软件
-    group: 听歌软件
+    category: 影音与创作
+    group: 音乐播放
     description: 开源高颜值第三方音乐播放器；适配网易云并支持酷我等在线平台；支持本地音乐、流媒体、逐字歌词与桌面歌词。
-    phase: 2
-    order: 40
+    phase: 1
+    order: 10
     selectionGroup: music-player
     note: 与 SPlayer-Next 二选一；只装播放器本体，不预置第三方音源或插件。
     download:
@@ -647,11 +554,11 @@ items:
     name: SPlayer-Next
     publisher: imsyy
     version: latest
-    category: 开源软件
-    group: 听歌软件
+    category: 影音与创作
+    group: 音乐播放
     description: 开源跨平台桌面播放器（FFmpeg + Rust），内置沙箱化插件系统，兼容 lx-music user_api 脚本；支持本地/流媒体/HiFi 歌词。
-    phase: 2
-    order: 50
+    phase: 1
+    order: 20
     selectionGroup: music-player
     note: 与 Vutron Music 二选一；只装播放器本体，不预置第三方音源或插件。
     download:
@@ -663,15 +570,118 @@ items:
       args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+  - id: bcut
+    name: 必剪（B 站官方剪辑）
+    publisher: 哔哩哔哩（Bilibili）
+    version: latest
+    category: 影音与创作
+    group: 视频剪辑
+    description: B 站官方免费视频剪辑软件（Windows 10/11 64 位）；自动解析官方升级接口最新安装包后下载并启动安装器。
+    phase: 1
+    order: 30
+    selectionGroup: video-editor
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^必剪', 'Bcut']
+    download:
+      type: api
+      url: 'https://member.bilibili.com/x/bcut/pc/upgrade/web?version=0&client_type=0'
+      extractRegex: '"package_download_url"\s*:\s*"(https://[^"]+)"'
+      fileName: 'Bcut-Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；与剪映专业版二选一。
+  - id: jianying-pro
+    name: 剪映专业版
+    publisher: 字节跳动（剪映）
+    version: latest
+    category: 影音与创作
+    group: 视频剪辑
+    description: 抖音旗下剪映专业版（官网 FAQ：Windows 7 64 位起，8GB 内存推荐）；官方在线安装器，运行后自动下载最新主程序。
+    phase: 1
+    order: 40
+    selectionGroup: video-editor
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^剪映', 'Jianying', 'CapCut']
+    download:
+      type: direct
+      url: 'https://lf3-package.vlabstatic.com/obj/faceu-packages/installer/jianying_jianyingpro_0_1.2.64_installer.exe'
+      fileName: 'JianyingPro_Installer.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动官方在线安装器，安装向导需用户手动点击完成；与必剪二选一。
+  - id: obs-studio
+    name: OBS Studio
+    publisher: OBS Project
+    version: latest
+    category: 影音与创作
+    group: 录屏与直播
+    description: 开源录屏与直播软件。
+    phase: 1
+    order: 50
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: OBSProject.OBSStudio
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 30
+  - id: potplayer
+    name: PotPlayer
+    publisher: Kakao / Daum
+    version: latest
+    category: 影音与创作
+    group: 播放与解码
+    description: 视频播放器。
+    phase: 1
+    order: 60
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://t1.daumcdn.net/potplayer/PotPlayer/Version/Latest/PotPlayerSetup64.exe'
+      fileName: PotPlayerSetup64.exe
+    install:
+      kind: exe
+      args: '/S'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: lavfilters
+    name: LAVFilters
+    publisher: Nevcairiel
+    version: latest
+    category: 影音与创作
+    group: 播放与解码
+    description: 开源解码器；未选 eNSP 也可单独选装。
+    phase: 1
+    order: 70
+    requiresAdmin: true
+    download:
+      type: githubRelease
+      repo: Nevcairiel/LAVFilters
+      assetRegex: 'LAVFilters-.*-Installer\.exe$'
+    install:
+      kind: exe
+      args: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
   - id: piliplus
     name: PiliPlus
     publisher: bggRGjQaUbCoE
     version: latest
-    category: 视频平台开源替代
-    group: B 站客户端
+    category: 影音与创作
+    group: 视频平台客户端
     description: 开源第三方 B 站客户端，Flutter 跨平台，支持 Windows/Android/iOS/Pad，可直接观看视频、番剧、直播。
-    phase: 2
-    order: 60
+    phase: 1
+    order: 80
     requiresAdmin: true
     note: 仅安装客户端本体，不提供会员绕过；部分内容仍受平台权限限制。
     download:
@@ -687,11 +697,11 @@ items:
     name: MyDouyin
     publisher: margbug01
     version: latest
-    category: 视频平台开源替代
-    group: 抖音客户端
+    category: 影音与创作
+    group: 视频平台客户端
     description: 开源原生桌面客户端（Go + MyGo），免模拟器观看抖音短视频、直播、红果短剧，并聚合 B 站等模式。
-    phase: 2
-    order: 70
+    phase: 1
+    order: 90
     requiresAdmin: true
     note: 非官方项目，仅使用个人账号并遵守平台条款，不内置付费/破解模块。
     download:
@@ -703,94 +713,217 @@ items:
       args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
-  # ---------- P3 商业/厂商客户端 ----------
-  - id: potplayer
-    name: PotPlayer
-    publisher: Kakao / Daum
+  # ---------- P2 办公与 AI（办公软件、AI 助手、AI 编程） ----------
+  - id: microsoft-office
+    name: Microsoft Office（Office Tool Plus 入口）
+    publisher: Microsoft / Office Tool Plus
     version: latest
-    category: 商业客户端
-    group: 商业客户端
-    description: 视频播放器。
-    phase: 3
+    category: 办公与 AI
+    group: 办公软件
+    description: 不跳网站，直接运行 pwsh 官方命令 irm https://officetool.plus | iex 下载到桌面并启动 Office Tool Plus；pwsh 缺失回退 powershell.exe。
+    phase: 2
     order: 10
-    requiresAdmin: true
+    note: 不内置 Office；WPS 不入仓。
     download:
-      type: direct
-      url: 'https://t1.daumcdn.net/potplayer/PotPlayer/Version/Latest/PotPlayerSetup64.exe'
-      fileName: PotPlayerSetup64.exe
+      type: command
+      command: pwsh
+      fallbackCommand: powershell.exe
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://officetool.plus | iex']
+      fallbackArgs: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://officetool.plus | iex']
     install:
-      kind: exe
-      args: '/S'
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
-  - id: vmware-workstation
-    name: VMware Workstation
-    publisher: Broadcom
-    version: latest
-    category: 商业客户端
-    group: 商业客户端
-    description: 虚拟机软件，仅提供官方入口与用户自行授权。
-    phase: 3
-    order: 20
-    requiresAdmin: true
-    download:
-      type: manual
-      url: 'https://www.vmware.com/'
-    install:
-      kind: manual
+      kind: command
       successExitCodes: [0, 3010]
       timeoutMinutes: 30
-  - id: wechat-input
-    name: 微信输入法
-    publisher: Tencent
+  - id: tongyi-qianwen
+    name: 通义千问
+    publisher: Alibaba
     version: latest
-    category: 商业客户端
-    group: 商业客户端
-    description: 输入法；必须排在 VirtualBox 之后安装。
-    phase: 3
-    order: 30
+    category: 办公与 AI
+    group: AI 助手
+    description: 阿里通义千问桌面 AI 客户端；自动从官方 CDN 下载后启动安装器。
+    phase: 2
+    order: 20
     requiresAdmin: true
     detect:
-      displayNamePatterns: ['微信输入法', 'WeType']
+      displayNamePatterns: ['通义千问', 'Qwen']
     download:
       type: direct
-      url: 'https://download.z.weixin.qq.com/app/win/WeTypeSetup_3.0.4.27_26.exe'
-      fileName: WeTypeSetup.exe
-    install:
-      kind: manualDownload
-      args: ''
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
-    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
-  - id: huorong
-    name: 火绒安全软件
-    publisher: 火绒
-    version: latest
-    category: 商业客户端
-    group: 商业客户端
-    description: 安全软件；自动从官方下载后启动安装器。
-    phase: 3
-    order: 40
-    requiresAdmin: true
-    download:
-      type: direct
-      url: 'https://www.huorong.cn/product/downloadHr60.php?pro=hr60&plat=x64UrlAll'
-      fileName: HuorongSetup.exe
+      url: 'https://qianwen-portal-cdn.tongyi.com/native/app/2.3.1/win32/x64/qwenclient_setup_2.3.1.2602272243.exe'
+      fileName: qwenclient_setup.exe
     install:
       kind: manualDownload
       args: ''
       successExitCodes: [0, 3010, 1641]
-      timeoutMinutes: 30
-    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；版本升级时更新直链。
+  - id: doubao
+    name: 豆包 AI 助手
+    publisher: 字节跳动
+    version: latest
+    category: 办公与 AI
+    group: AI 助手
+    description: 字节跳动豆包电脑版（Windows 10/11 64 位，Electron 自带运行时）；自动解析官方配置接口最新在线安装器后下载并启动。
+    phase: 2
+    order: 30
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^豆包(?!输入法)', '^Doubao(?!\s*IME)']
+    download:
+      type: api
+      url: 'https://www.doubao.com/service/settings/v3/?device_platform=web&brand=doubao&aid=582478'
+      extractRegex: '"win_x64_url"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'Doubao_online_installer.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载官方在线安装器并启动，安装向导需用户手动点击完成；无需额外运行库（P0 已覆盖）。
+  - id: workbuddy
+    name: 腾讯 WorkBuddy
+    publisher: 腾讯云 CodeBuddy
+    version: latest
+    category: 办公与 AI
+    group: AI 助手
+    description: 腾讯云桌面 AI 办公智能体 WorkBuddy（Windows 10 1809+ / 11 64 位，4GB 内存起步、8GB 推荐，500MB 磁盘）；自动解析官方更新接口最新安装包后下载并启动。
+    phase: 2
+    order: 40
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['WorkBuddy']
+    download:
+      type: api
+      url: 'https://www.workbuddy.cn/v2/update?platform=workbuddy-win32-x64-user'
+      extractRegex: '"url"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'WorkBuddy-Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；无需额外运行库（P0 已覆盖）。
+  - id: qoder
+    name: Qoder（国际版）
+    publisher: Alibaba / Qoder
+    version: latest
+    category: 办公与 AI
+    group: AI 编程
+    description: 阿里 Qoder 国际版 AI 编程 IDE（Windows 10+）：可使用国际模型（Claude / GPT / Gemini 等），邮箱 / Google / GitHub 登录；与 Qoder CN 账号、数据、额度完全不互通。
+    phase: 2
+    order: 50
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Qoder(?!\s*CN)']
+    download:
+      type: direct
+      url: 'https://download.qoder.com/qoder-app/releases/latest/Qoder-win-x64-system.exe'
+      fileName: 'Qoder-System-Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载官方 X64 (System) 系统级安装器并启动（安装到 Program Files，所有 Windows 账户可用；DesktopOps 以管理员权限运行，向导默认系统路径即可）；安装包自带运行时，无需额外依赖。
+  - id: qoder-cn
+    name: Qoder CN（国内版）
+    publisher: Alibaba / Qoder CN
+    version: latest
+    category: 办公与 AI
+    group: AI 编程
+    description: 阿里 Qoder 国内版（原通义灵码，Windows 10+）：仅可使用国内模型（Qwen / GLM / DeepSeek / Kimi / MiniMax 等），需用阿里云账号或 qoder.com.cn 账号登录；与 Qoder 国际版账号、数据、额度完全不互通。
+    phase: 2
+    order: 60
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Qoder[\s-]?CN\b']
+    download:
+      type: direct
+      url: 'https://static.qoder.com.cn/qoder-app/releases/latest/Qoder-CN-win-x64-system.exe'
+      fileName: 'Qoder-CN-System-Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载官方 X64 (System) 系统级安装器并启动（国内 CDN 直链；安装到 Program Files，所有 Windows 账户可用；DesktopOps 以管理员权限运行，向导默认系统路径即可）；安装包自带运行时，无需额外依赖。
+  - id: trae
+    name: Trae（国际版）
+    publisher: 字节跳动 / TRAE
+    version: latest
+    category: 办公与 AI
+    group: AI 编程
+    description: 字节 TRAE 国际版 AI 编程 IDE（Windows 10/11 x64）：可使用国际模型（Claude / GPT / Gemini 等），邮箱 / Google / GitHub 登录；与 Trae CN 账号、数据、额度完全不互通。
+    phase: 2
+    order: 70
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Trae(?!\s*CN\b)']
+    download:
+      type: api
+      url: 'https://api.trae.ai/icube/api/v1/native/version/trae/latest'
+      extractRegex: '"region"\s*:\s*"cn"\s*,\s*"x64"\s*:\s*"(https://[^"]+/win32/TRAE-Setup-x64\.exe)"'
+      fileName: 'TRAE-Setup-x64.exe'
+    install:
+      kind: exe
+      args: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=!runcode /DIR="expand:{commonpf}\Trae"'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动从官方版本接口解析 CN 镜像直链并静默安装到 64 位 Program Files（所有 Windows 账户可运行）；官方仅提供 User 版安装器且不允许 /ALLUSERS，卸载登记/快捷方式/用户配置仍按当前用户写入，官方自动更新可能回落到用户目录，如遇异常请重新安装；安装包自带运行时，无需额外依赖。
+  - id: trae-cn
+    name: Trae CN（国内版）
+    publisher: 字节跳动 / TRAE CN
+    version: latest
+    category: 办公与 AI
+    group: AI 编程
+    description: 字节 TRAE 国内版 AI 编程 IDE（Windows 10/11 x64）：仅可使用国内模型（豆包 / DeepSeek / GLM / Kimi / Qwen 等），需用手机号 / 抖音 / 飞书账号登录；与 Trae 国际版账号、数据、额度完全不互通。
+    phase: 2
+    order: 80
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['^Trae[\s-]?CN\b']
+    download:
+      type: api
+      url: 'https://api.trae.cn/icube/api/v1/native/version/trae/cn/latest'
+      extractRegex: '"region"\s*:\s*"cn"\s*,\s*"x64"\s*:\s*"(https://[^"]+/win32/TRAE_CN-Setup-x64\.exe)"'
+      fileName: 'TRAE_CN-Setup-x64.exe'
+    install:
+      kind: exe
+      args: '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=!runcode /DIR="expand:{commonpf}\Trae CN"'
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动从官方版本接口解析国内 CDN 直链并静默安装到 64 位 Program Files（所有 Windows 账户可运行）；官方仅提供 User 版安装器且不允许 /ALLUSERS，卸载登记/快捷方式/用户配置仍按当前用户写入，官方自动更新可能回落到用户目录，如遇异常请重新安装；安装包自带运行时，无需额外依赖。
+  - id: deepseek-harness
+    name: DeepSeek Harness 官方版
+    publisher: DeepSeek
+    version: latest
+    category: 办公与 AI
+    group: AI 编程
+    description: DeepSeek 官方开源桌面 AI Agent / 编程助手（Windows 10+ x64，桌面端自包含）；官方直链自动下载并启动安装器。
+    phase: 2
+    order: 90
+    requiresAdmin: false
+    detect:
+      displayNamePatterns: ['DeepSeek Harness', 'deepseek-harness']
+    download:
+      type: direct
+      url: 'https://download.deepseek.com/desktop/dsh-latest-windows-x64.exe'
+      fileName: 'DeepSeek-Harness-Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；桌面端自包含运行时，仅命令行/网页方式需 Node.js（P6 可选 nodejs）。
+  # ---------- P3 日常桌面应用（社交通讯、输入法、浏览器、手机互联、系统工具） ----------
   - id: qq-nt
     name: QQ 全新版（QQNT）
     publisher: Tencent
     version: latest
-    category: 商业客户端
-    group: 商业客户端
+    category: 日常桌面应用
+    group: 社交通讯
     description: QQ 新版；不收录经典版。
     phase: 3
-    order: 50
+    order: 10
     requiresAdmin: true
     detect:
       displayNamePatterns: ['^QQ$', 'QQNT', 'QQ 全新版']
@@ -805,11 +938,11 @@ items:
     name: 微信电脑版
     publisher: Tencent
     version: latest
-    category: 商业客户端
-    group: 商业客户端
+    category: 日常桌面应用
+    group: 社交通讯
     description: 微信 Windows 官方客户端。
     phase: 3
-    order: 60
+    order: 20
     requiresAdmin: true
     detect:
       displayNamePatterns: ['^微信$', '^WeChat$', '^微信电脑版$']
@@ -822,15 +955,86 @@ items:
       args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
+  - id: wechat-input
+    name: 微信输入法
+    publisher: Tencent
+    version: latest
+    category: 日常桌面应用
+    group: 输入法
+    description: 输入法（与千问输入法、豆包输入法三选一互斥）；必须排在 VirtualBox 之后安装。
+    phase: 3
+    order: 30
+    selectionGroup: input-method
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['微信输入法', 'WeType']
+    download:
+      type: direct
+      url: 'https://download.z.weixin.qq.com/app/win/WeTypeSetup_3.0.4.27_26.exe'
+      fileName: WeTypeSetup.exe
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
+  - id: qianwen-ime
+    name: 千问输入法
+    publisher: 阿里巴巴（通义千问）
+    version: latest
+    category: 日常桌面应用
+    group: 输入法
+    description: 阿里千问 AI 输入法（Windows 10/11 64 位）：语音输入最高 300 字/分钟，AI 自动润色排版成稿，支持轻声/方言/中英混输、划词改写与实时翻译、智能联想与纠错；核心功能免登录、零广告。
+    phase: 3
+    order: 40
+    selectionGroup: input-method
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['千问输入法', 'Qianwen\s*IME']
+    download:
+      type: api
+      url: 'https://ime.qianwen.com/api/download-config'
+      extractRegex: '"windows"\s*:\s*\{[^{}]*?"url"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'QianwenIMEInstaller.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动解析官网下载配置接口并下载最新官方安装器（入口 302 到官方 CDN，支持 Range），安装向导需用户手动点击完成；与微信输入法、豆包输入法三选一互斥（勾选其一自动取消另两项）；安装包自带运行时，无需额外依赖。
+  - id: doubao-ime
+    name: 豆包输入法
+    publisher: 字节跳动（豆包）
+    version: latest
+    category: 日常桌面应用
+    group: 输入法
+    description: 字节豆包输入法 Windows 版（Windows 10/11 64 位）：豆包同款语音大模型（方言/轻声/中英混输/离线语音），长按右 Alt 唤起语音输入与 AI 智能整理；大模型智能联想、长句补全、随打随纠，支持拼音/双拼/五笔、账号云同步与超级互传。
+    phase: 3
+    order: 50
+    selectionGroup: input-method
+    requiresAdmin: true
+    detect:
+      displayNamePatterns: ['豆包输入法', 'Doubao\s*IME']
+    download:
+      type: api
+      url: 'https://shurufa.doubao.com/api/v1/app/download_url?platform=windows'
+      extractRegex: '"url"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'DoubaoIME_Installer.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动从官方版本接口解析最新安装包并下载，安装向导需用户手动点击完成；安装包约 310MB（含离线语音模型），无需额外运行库（P0 已覆盖）；与微信输入法、千问输入法三选一互斥（勾选其一自动取消另两项）。
   - id: helium-browser
     name: Helium 浏览器
     publisher: imputnet
     version: latest
-    category: 商业客户端
-    group: 商业客户端
+    category: 日常桌面应用
+    group: 浏览器
     description: 可选浏览器（默认不勾选）；开源项目，从 GitHub Releases 自动下载安装器。
     phase: 3
-    order: 70
+    order: 60
     requiresAdmin: true
     detect:
       displayNamePatterns: ['Helium']
@@ -844,37 +1048,15 @@ items:
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
     note: 自动下载并启动安装器，安装向导需用户手动点击完成。
-  - id: tongyi-qianwen
-    name: 通义千问
-    publisher: Alibaba
-    version: latest
-    category: 商业客户端
-    group: 商业客户端
-    description: 可选 AI 客户端（默认不勾选）；自动从官方 CDN 下载后启动安装器。
-    phase: 3
-    order: 80
-    requiresAdmin: true
-    detect:
-      displayNamePatterns: ['通义千问', 'Qwen']
-    download:
-      type: direct
-      url: 'https://qianwen-portal-cdn.tongyi.com/native/app/2.3.1/win32/x64/qwenclient_setup_2.3.1.2602272243.exe'
-      fileName: qwenclient_setup.exe
-    install:
-      kind: manualDownload
-      args: ''
-      successExitCodes: [0, 3010, 1641]
-      timeoutMinutes: 20
-    note: 自动下载并启动安装器，安装向导需用户手动点击完成；版本升级时更新直链。
   - id: xiaomi-interconnect
     name: 小米互联
     publisher: Xiaomi
     version: latest
-    category: 商业客户端
-    group: 商业客户端
+    category: 日常桌面应用
+    group: 手机互联
     description: 可选多端互联客户端（默认不勾选）；自动从官方 CDN 下载后启动安装器。
     phase: 3
-    order: 90
+    order: 70
     requiresAdmin: true
     download:
       type: direct
@@ -888,32 +1070,67 @@ items:
     note: 自动下载并启动安装器，安装向导需用户手动点击完成；仅支持非小米品牌 Windows 11 及以上电脑。
     detect:
       displayNamePatterns: ['小米互联']
-  - id: microsoft-office
-    name: Microsoft Office（Office Tool Plus 入口）
-    publisher: Microsoft / Office Tool Plus
+  - id: 7zip
+    name: 7-Zip
+    publisher: Igor Pavlov
     version: latest
-    category: 商业客户端
-    group: 办公软件
-    description: 不跳网站，直接运行 pwsh 官方命令 irm https://officetool.plus | iex 下载到桌面并启动 Office Tool Plus；pwsh 缺失回退 powershell.exe。
+    category: 日常桌面应用
+    group: 系统工具
+    description: 唯一保留的解压软件。
+    phase: 3
+    order: 80
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: 7zip.7zip
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
+  - id: huorong
+    name: 火绒安全软件
+    publisher: 火绒
+    version: latest
+    category: 日常桌面应用
+    group: 系统工具
+    description: 安全软件；自动从官方下载后启动安装器。
+    phase: 3
+    order: 90
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://www.huorong.cn/product/downloadHr60.php?pro=hr60&plat=x64UrlAll'
+      fileName: HuorongSetup.exe
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 30
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
+  - id: vmware-workstation
+    name: VMware Workstation
+    publisher: Broadcom
+    version: latest
+    category: 日常桌面应用
+    group: 系统工具
+    description: 虚拟机软件，仅提供官方入口与用户自行授权。
     phase: 3
     order: 100
-    note: 不内置 Office；WPS 不入仓。
+    requiresAdmin: true
     download:
-      type: command
-      command: pwsh
-      fallbackCommand: powershell.exe
-      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://officetool.plus | iex']
-      fallbackArgs: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'irm https://officetool.plus | iex']
+      type: manual
+      url: 'https://www.vmware.com/'
     install:
-      kind: command
+      kind: manual
       successExitCodes: [0, 3010]
       timeoutMinutes: 30
-  # ---------- P3.5 可选项 ----------
+  # ---------- P4 游戏与娱乐（游戏加速器、游戏平台、二游软件启动器、二游工具、桌宠软件） ----------
   - id: watt-toolkit
     name: 瓦特工具箱（Watt Toolkit）
     publisher: BeyondDimension
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
     description: 开源游戏加速工具箱（原名 Steam++）；默认勾选。
     phase: 4
@@ -938,23 +1155,28 @@ items:
     name: 网易 UU 加速器
     publisher: NetEase
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
-    description: 可选游戏加速器（默认不勾选）。
+    description: 可选游戏加速器；自动解析官方下载入口最新安装包后启动安装器。
     phase: 4
     order: 20
     requiresAdmin: true
     download:
-      type: manual
+      type: api
+      url: 'https://adl.netease.com/d/g/uu/c/gw?type=pc'
+      extractRegex: '(https://uu\.gdl\.netease\.com/[^"''\s<>]+\.exe[^"''\s<>]*)'
+      fileName: 'UU-setup.exe'
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成（官方 CDN 直链带约 12 小时时效签名，点击下载时实时解析）。
   - id: leigod-accelerator
     name: 雷神加速器
     publisher: Leigod
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
     description: 可选游戏加速器（默认不勾选）；自动从官方更新直链下载后启动安装器。
     phase: 4
@@ -974,7 +1196,7 @@ items:
     name: 迅游加速器
     publisher: Xunyou
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
     description: 可选游戏加速器（默认不勾选）；自动从官方下载入口下载后启动安装器。
     phase: 4
@@ -994,43 +1216,77 @@ items:
     name: 奇游加速器
     publisher: Qiyou
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
-    description: 可选游戏加速器（默认不勾选）。
+    description: 可选游戏加速器；自动从官网客户端接口解析最新安装包后启动安装器。
     phase: 4
     order: 50
     requiresAdmin: true
     download:
-      type: manual
+      type: api
+      url: 'https://www.qiyou.cn/api/front/get_last_client'
+      method: POST
+      body: '{"channel_id":"1"}'
+      headers:
+        Origin: 'https://www.qiyou.cn'
+        Referer: 'https://www.qiyou.cn/'
+      extractRegex: '"client_url"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'QiYouInstaller.exe'
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
   - id: dolphin-accelerator
     name: 海豚加速器
     publisher: Dolphin
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 游戏加速器
-    description: 可选游戏加速器（默认不勾选）。
+    description: 可选游戏加速器；自动从官网下载页解析最新安装包后启动安装器。
     phase: 4
     order: 60
     requiresAdmin: true
     download:
-      type: manual
+      type: api
+      url: 'https://www.htjsq.com/'
+      extractRegex: '(https://staticx\.htjsq\.com/[^"''\s<>]+\.exe)'
+      fileName: 'DolphinInstaller.exe'
     install:
-      kind: manual
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成。
+  - id: steam
+    name: Steam 官方客户端
+    publisher: Valve
+    version: latest
+    category: 游戏与娱乐
+    group: 游戏平台
+    description: 商业游戏平台客户端；独立于二游软件启动器。
+    phase: 4
+    order: 70
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe'
+      fileName: SteamSetup.exe
+    install:
+      kind: exe
+      args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
   - id: starward
     name: Starward（米哈游系启动器）
     publisher: Scighost
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
     description: 开源启动器，支持原神、崩坏：星穹铁道、绝区零，国服/B服/国际服共用。
     phase: 4
-    order: 100
+    order: 80
     requiresAdmin: false
     note: 选择任一厂商游戏只装一次对应启动器，不装官方/B服独立客户端。
     download:
@@ -1049,11 +1305,11 @@ items:
     name: Haiyu 海语（库洛系启动器）
     publisher: HaiyuGame
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
     description: 开源启动器，支持鸣潮、战双帕弥什，国服/国际服/B服/台服。
     phase: 4
-    order: 110
+    order: 90
     requiresAdmin: false
     detect:
       displayNamePatterns: ['Haiyu', '海语']
@@ -1071,11 +1327,11 @@ items:
     name: Xel Launcher（鹰角系启动器）
     publisher: lTinchl
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
     description: 开源启动器，支持明日方舟、明日方舟：终末地，多服/多账号/下载更新/森空岛签到。
     phase: 4
-    order: 120
+    order: 100
     requiresAdmin: false
     download:
       type: githubRelease
@@ -1086,62 +1342,37 @@ items:
       args: '/S'
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
-  - id: snowbreak-official
-    name: 尘白禁区官方启动器
-    publisher: 西山居
-    version: latest
-    category: 可选项
-    group: 二游软件启动器
-    description: 尘白禁区官方西山居启动器；官方入口获取。
-    phase: 4
-    order: 130
-    download:
-      type: manual
-    install:
-      kind: manual
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
-  - id: snowbreak-switcher
-    name: Snowbreak_ServerSwitcher
-    publisher: LiuJiewenTT
-    version: latest
-    category: 可选项
-    group: 二游软件启动器
-    description: 尘白禁区可选开源辅助（MIT，切服/资源共享，仅作辅助）。
-    phase: 4
-    order: 140
-    download:
-      type: githubRelease
-      repo: LiuJiewenTT/Snowbreak_ServerSwitcher
-      assetRegex: '.*\.zip$'
-    install:
-      kind: zip
-      successExitCodes: [0]
-      timeoutMinutes: 10
   - id: gf2-official
     name: 少女前线2：追放官方启动器
     publisher: 散爆网络
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
-    description: 官方启动器，区服默认官服。
+    description: 官方启动器，区服默认官服；自动解析官网最新 PC 启动器直链后启动安装器。
     phase: 4
-    order: 150
+    order: 110
+    detect:
+      displayNamePatterns: ['少女前线2', '少女前线：追放']
     download:
-      type: manual
+      type: api
+      url: 'https://gf2-web-preregister-api.sunborngame.com/website/url_manage?channel=gw&timestamp={timestamp}&nonce={nonce}&sign={md5(nonce={nonce}&timestamp={timestamp})}'
+      extractRegex: '"type"\s*:\s*5\b[^{}]*?"Url"\s*:\s*"(https://[^"]+)"'
+      fileName: 'GF2_Launcher.exe'
     install:
-      kind: manual
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成（官网接口返回约 60 秒时效的签名直链，点击下载时实时解析）。
   - id: nte-official
     name: 異環官方启动器
     publisher: 完美世界
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
     description: 官方启动器，区服默认官服。
     phase: 4
-    order: 160
+    order: 120
     detect:
       displayNamePatterns: ['異環', '异环']
     download:
@@ -1157,52 +1388,121 @@ items:
       desktopShortcutRenames:
         - from: '异环'
           to: '異環'
-  - id: baijing-official
-    name: 白荆回廊官方启动器
-    publisher: 腾讯
+  - id: silverpalace-official
+    name: 白银之城官方启动器
+    publisher: 乐元素
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 二游软件启动器
-    description: 官方启动器，区服默认官服。
+    description: 白银之城官方启动器，区服默认官服；官网下载入口自动 302 到最新安装包后启动安装器。
     phase: 4
-    order: 170
-    download:
-      type: manual
-    install:
-      kind: manual
-      successExitCodes: [0, 3010]
-      timeoutMinutes: 20
-  - id: steam
-    name: Steam 官方客户端
-    publisher: Valve
-    version: latest
-    category: 可选项
-    group: 游戏平台
-    description: 商业游戏平台客户端；独立于二游软件启动器。
-    phase: 4
-    order: 200
-    requiresAdmin: true
+    order: 130
+    detect:
+      displayNamePatterns: ['白银之城', 'SilverPalace', 'Silver Palace']
     download:
       type: direct
-      url: 'https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe'
-      fileName: SteamSetup.exe
+      url: 'https://hestore.happyelements.cn/api/he/download?appId=sdk_launchcn_prod&source=KHNpZ21vYnx8KQ&platform=cn_prod'
+      fileName: 'SilverPalace_Setup.exe'
     install:
-      kind: exe
-      args: '/S'
-      successExitCodes: [0, 3010]
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
+    note: 自动下载并启动安装器（官网入口 302 到最新安装包，已实测支持 Range），安装向导需用户手动点击完成。
+  - id: stellasora-official
+    name: 星塔旅人官方启动器
+    publisher: 悠星网络
+    version: latest
+    category: 游戏与娱乐
+    group: 二游软件启动器
+    description: 星塔旅人（Stella Sora）官方启动器；官方 CDN 直链自动下载后启动安装器。
+    phase: 4
+    order: 140
+    detect:
+      displayNamePatterns: ['星塔旅人', 'StellaSora', 'Stella Sora']
+    download:
+      type: direct
+      url: 'https://game-launcher-ss-cn.yostar.net/pubplat/game-launcher-cn/install_pkg/launcher/StellaSora_CN/StellaSora_CN_Gamelauncher-1.3.0-setup.exe'
+      fileName: 'StellaSora_Gamelauncher-setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成；官方 CDN 直链对应的启动器安装后可自行更新。
+  - id: azurpromilia-official
+    name: 蓝色星原：旅谣官方启动器
+    publisher: 蛮啾网络
+    version: latest
+    category: 游戏与娱乐
+    group: 二游软件启动器
+    description: 蓝色星原：旅谣（Azur Promilia）官方启动器，区服默认官服；从官方下载配置接口实时解析最新 PC 启动器直链后启动安装器。
+    phase: 4
+    order: 150
+    detect:
+      displayNamePatterns: ['蓝色星原', 'Azur\s*Promilia']
+    download:
+      type: api
+      # 来源：官网下载配置接口（api-grp.manjuu.com/activity/web/download/info?gameId=35，需 manjuu 下载签名请求头），返回 data.nativeLauncherDownloadUrl。
+      url: 'https://api-grp.manjuu.com/activity/web/download/info?gameId=35'
+      headers:
+        grp-app-id: '350010'
+        grp-channel-code: 'C000'
+        grp-sub-channel-code: 'SC000'
+        device-id: '3f2a9c1e-7b4d-4f8e-9a21-5c6d7e8f9a0b'
+        timestamp: '{timestamp_ms}'
+        sign: '{md5({timestamp_ms}gameId=35)}'
+      extractRegex: '"nativeLauncherDownloadUrl"\s*:\s*"(https://[^"]+\.exe)"'
+      fileName: 'AzurPromilia_Launcher_Setup.exe'
+    install:
+      kind: manualDownload
+      args: ''
+      successExitCodes: [0, 3010, 1641]
+      timeoutMinutes: 20
+    note: 自动下载并启动安装器，安装向导需用户手动点击完成（官方接口按毫秒时间戳 + MD5 签名实时返回最新启动器直链，点击下载时实时解析；安装包约 190MB，已实测支持 Range）。
+  - id: ww-climanager
+    name: ww-climanager 命令行版鸣潮管理器
+    publisher: timetetng
+    version: latest
+    category: 游戏与娱乐
+    group: 二游工具
+    description: 开源命令行鸣潮管理器（PyPI ww-manager，MIT），依赖 Python 3.9+ 与 uv；随鸣潮启动器 Haiyu 默认勾选，可取消；依赖 P6 开发工具的 Python 与 uv，计划器会自动把它排到依赖之后安装。
+    phase: 4
+    order: 160
+    dependsOn: [python, uv, haiyu]
+    autoSelectWith: [haiyu]
+    requiresAdmin: false
+    note: 依赖 P6 开发工具的 Python 与 uv（uv 经 pip 装入 Python 环境，计划器按依赖先行自动延后安装）；随后执行 uv tool install ww-manager（按 pip-index 测速选优传 --default-index），用 uv tool list 验证并把 %USERPROFILE%\.local\bin 写入用户 PATH。卡片「卸载」执行 uv tool uninstall ww-manager（卸载包名为 ww-manager，不是命令名 ww）；卸载后 ww.exe 会被移除，但 %USERPROFILE%\.local\bin 目录与 HKCU PATH 中的目录项可能保留为空壳，可按需清理。经文件检测已安装但版本未知，不参与一键更新。
+    detect:
+      filePaths: ['%USERPROFILE%\.local\bin\ww.exe']
+    download:
+      type: command
+      command: uv
+      args: ['tool', 'install', 'ww-manager']
+    install:
+      kind: uvTool
+      sourceMirrorGroups: [pip-index]
+      successExitCodes: [0]
+      timeoutMinutes: 30
+    uninstall:
+      kind: uvTool
+      packageName: ww-manager
+    postInstall:
+      pwshCompletion:
+        tools: [ww]
   - id: wuwa-tappo
     name: Wuwa Tappo
     publisher: 库洛 / Irox Games
     version: latest
-    category: 可选项
+    category: 游戏与娱乐
     group: 桌宠软件
     description: 鸣潮官方桌宠；官方直链自动下载并启动安装器（实测 /S 无法静默，需用户点击安装向导）。
     phase: 4
-    order: 300
+    order: 170
     download:
       type: direct
-      url: 'https://mc-wuwatappo.kurogames-global.com/app/5d0e6cf8-5e1f-4d91-b03c-6ebc3c14506d/WuwaTappo-cn_1.0.6_x64-setup.exe'
+      # 来源：官方 app/json-host/latest_host.json → app/version-json/latest.json（1.0.7，2026-12-30）；大版本会更换 GUID 目录，升级时按最新 JSON 更新此直链。
+      url: 'https://mc-wuwatappo.kurogames-global.com/app/1d026f88-ce21-4f51-8591-2ba9eb9c7a54/WuwaTappo-cn_1.0.7_x64-setup.exe'
       fileName: WuwaTappo-setup.exe
     install:
       kind: manualDownload
@@ -1210,16 +1510,74 @@ items:
       successExitCodes: [0, 3010, 1641]
       timeoutMinutes: 20
     note: 自动下载并启动安装器，安装向导需用户手动点击完成。
-  # ---------- P4 eNSP 本体 ----------
+  # ---------- P5 网络实验（eNSP）：eNSP 前置依赖 + eNSP 本体 ----------
+  - id: virtualbox
+    name: VirtualBox 7.2.x
+    publisher: Oracle
+    version: '7.2.x'
+    category: 网络实验（eNSP）
+    group: eNSP 前置依赖
+    description: eNSP 运行依赖；勾选 eNSP 时自动随带，必须先于 eNSP 本体安装。
+    phase: 5
+    order: 10
+    autoSelectWith: [ensp]
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: Oracle.VirtualBox
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 30
+  - id: wireshark
+    name: Wireshark 最新版
+    publisher: Wireshark Foundation
+    version: 'latest (>=4.6.9)'
+    category: 网络实验（eNSP）
+    group: eNSP 前置依赖
+    description: 必须新版（最低基线 4.6.9+），旧版 4.4.9 不使用；不装 Wireshark 不允许安装 eNSP。
+    phase: 5
+    order: 20
+    autoSelectWith: [ensp]
+    requiresAdmin: true
+    download:
+      type: winget
+      packageId: WiresharkFoundation.Wireshark
+    install:
+      kind: winget
+      args: '--silent'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 30
+  - id: winpcap
+    name: WinPcap 4.1.3
+    publisher: Riverbed
+    version: '4.1.3'
+    category: 网络实验（eNSP）
+    group: eNSP 前置依赖
+    description: eNSP 依赖的抓包驱动组件。
+    phase: 5
+    order: 30
+    autoSelectWith: [ensp]
+    requiresAdmin: true
+    download:
+      type: direct
+      url: 'https://www.winpcap.org/install/bin/WinPcap_4_1_3.exe'
+      fileName: WinPcap_4_1_3.exe
+    install:
+      kind: exe
+      args: '/S'
+      successExitCodes: [0, 3010]
+      timeoutMinutes: 20
   - id: ensp
     name: eNSP V100R003C00SPC100
     publisher: Huawei
     version: 'V100R003C00SPC100'
-    category: eNSP
-    group: eNSP 选装包
-    description: eNSP 本体；最后阶段安装，仅勾选 eNSP 时执行；前置依赖自动带入。
+    category: 网络实验（eNSP）
+    group: eNSP 本体
+    description: eNSP 本体；仅勾选 eNSP 时执行，前置依赖自动带入。
     phase: 5
-    order: 10
+    order: 100
     requiresAdmin: true
     dependsOn: [virtualbox, wireshark, winpcap]
     note: 安装包由用户提供：勾选 eNSP 时选择/输入本地安装包路径，或放入 %ProgramData%\DesktopOps\inbox；不内置、不自动下载第三方镜像。选定后自动启动安装器，安装向导需手动点击完成。
@@ -1235,11 +1593,11 @@ items:
     name: ensp-vbox-shim v0.2.1-beta
     publisher: LBXaaa
     version: 'v0.2.1-beta'
-    category: eNSP
-    group: eNSP 选装包
+    category: 网络实验（eNSP）
+    group: eNSP 本体
     description: 开源补丁；按仓库说明依次执行 install.ps1、register_vms.ps1、diag.ps1 -Fix all -Yes，无人值守部署。
     phase: 5
-    order: 20
+    order: 110
     requiresAdmin: true
     dependsOn: [ensp, virtualbox]
     autoSelectWith: [ensp]
@@ -1261,11 +1619,11 @@ items:
     name: eNSP CE.img 设备镜像
     publisher: Huawei / eNSP
     version: latest
-    category: eNSP
-    group: eNSP 选装包
+    category: 网络实验（eNSP）
+    group: eNSP 本体
     description: CE6800/CE12800 镜像（CE.img，约 1.36GB），从 GitHub 镜像自动下载后手工导入 eNSP，可选。
     phase: 5
-    order: 30
+    order: 120
     requiresAdmin: false
     dependsOn: [ensp]
     note: 下载完成后点击“手工导入”查看文件路径，在 eNSP「导入设备包」中选择 CE.img；不内置镜像。
@@ -1281,11 +1639,11 @@ items:
     name: eNSP USG6000V 防火墙镜像
     publisher: Huawei / eNSP
     version: latest
-    category: eNSP
-    group: eNSP 选装包
+    category: 网络实验（eNSP）
+    group: eNSP 本体
     description: USG6000V.zip 内 vfw_usg.vdi（约 940MB），经 eNSP「导入设备包」手工导入，不可改名。
     phase: 5
-    order: 40
+    order: 130
     requiresAdmin: false
     dependsOn: [ensp]
     note: GitHub 未找到公开镜像；请从官方渠道获取 USG6000V.zip，解压出 vfw_usg.vdi（或直接选择 zip）后选择本地文件手工导入；不内置镜像。
@@ -1300,11 +1658,11 @@ items:
     name: eNSP 回环网卡
     publisher: Microsoft / eNSP
     version: latest
-    category: eNSP
-    group: eNSP 选装包
+    category: 网络实验（eNSP）
+    group: eNSP 本体
     description: 添加 Microsoft KM-TEST Loopback Adapter，供 eNSP 云桥接本地网卡使用；已存在则跳过，失败时提示手动在设备管理器添加。
     phase: 5
-    order: 50
+    order: 140
     requiresAdmin: true
     dependsOn: [ensp]
     autoSelectWith: [ensp]
@@ -1317,7 +1675,7 @@ items:
       kind: command
       successExitCodes: [0, 259, 3010]
       timeoutMinutes: 10
-  # ---------- P5 开发大类（全部默认不勾选，排在最后） ----------
+  # ---------- P6 开发工具（全部默认不勾选，排在最后） ----------
   - id: python
     name: Python
     publisher: Python Software Foundation
@@ -1599,7 +1957,6 @@ items:
       kind: manual
       successExitCodes: [0, 3010]
       timeoutMinutes: 20
-  # ---------- P5 包管理器（镜像测速选优国内源） ----------
   - id: scoop
     name: Scoop（Windows 命令行包管理器）
     publisher: ScoopInstaller
@@ -1662,34 +2019,3 @@ items:
     postInstall:
       pwshCompletion:
         tools: [uv]
-  # ---------- P6 依赖收尾（开发大包装完后再装） ----------
-  - id: ww-climanager
-    name: ww-climanager 命令行版鸣潮管理器
-    publisher: timetetng
-    version: latest
-    category: 依赖收尾
-    group: 二游工具
-    description: 开源命令行鸣潮管理器（PyPI ww-manager，MIT），依赖 Python 3.9+ 与 uv；随鸣潮启动器 Haiyu 默认勾选，可取消；等待开发大包装完后再安装。
-    phase: 7
-    order: 10
-    dependsOn: [python, uv, haiyu]
-    autoSelectWith: [haiyu]
-    requiresAdmin: false
-    note: 依赖 P5 开发大类的 Python 与 uv（uv 经 pip 装入 Python 环境）；随后在 P6 执行 uv tool install ww-manager（按 pip-index 测速选优传 --default-index），用 uv tool list 验证并把 %USERPROFILE%\.local\bin 写入用户 PATH。卡片「卸载」执行 uv tool uninstall ww-manager（卸载包名为 ww-manager，不是命令名 ww）；卸载后 ww.exe 会被移除，但 %USERPROFILE%\.local\bin 目录与 HKCU PATH 中的目录项可能保留为空壳，可按需清理。经文件检测已安装但版本未知，不参与一键更新。
-    detect:
-      filePaths: ['%USERPROFILE%\.local\bin\ww.exe']
-    download:
-      type: command
-      command: uv
-      args: ['tool', 'install', 'ww-manager']
-    install:
-      kind: uvTool
-      sourceMirrorGroups: [pip-index]
-      successExitCodes: [0]
-      timeoutMinutes: 30
-    uninstall:
-      kind: uvTool
-      packageName: ww-manager
-    postInstall:
-      pwshCompletion:
-        tools: [ww]

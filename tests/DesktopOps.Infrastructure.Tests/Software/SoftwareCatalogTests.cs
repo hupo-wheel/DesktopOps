@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DesktopOps.Core.Software;
 using DesktopOps.Infrastructure.Software;
 using FluentAssertions;
@@ -18,8 +19,11 @@ public sealed class SoftwareCatalogTests
              "physx-runtime", "dotnet-desktop-runtime-8", "windows-app-runtime", "virtualbox", "wireshark",
              "winpcap", "7zip", "vutron-music", "splayer-next", "piliplus", "mydouyin", "watt-toolkit",
              "starward", "haiyu", "ww-climanager", "steam", "ensp", "ensp-vbox-shim", "python", "vscode",
-             "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv"]);
-        document.Items.Select(item => item.Id).Should().NotContain("grlpackage");
+             "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv",
+             "silverpalace-official", "stellasora-official", "bcut", "jianying-pro", "doubao", "workbuddy",
+             "qoder", "qoder-cn", "trae", "trae-cn", "deepseek-harness", "webview2-runtime", "qianwen-ime", "doubao-ime",
+             "azurpromilia-official"]);
+        document.Items.Select(item => item.Id).Should().NotContain(["grlpackage", "snowbreak-official", "snowbreak-switcher", "baijing-official"]);
 
         var defaults = document.Items.Where(item => item.DefaultSelected == true).Select(item => item.Id).ToList();
         defaults.Should().BeEquivalentTo(
@@ -27,7 +31,7 @@ public sealed class SoftwareCatalogTests
              "vcredist-2010-x86", "vcredist-2010-x64", "vcredist-2012-x86", "vcredist-2012-x64",
              "vcredist-2013-x86", "vcredist-2013-x64", "vcredist-2015-x86", "vcredist-2015-x64",
              "directx-runtime", "xna-framework", "openal-runtime", "physx-runtime",
-             "dotnet-desktop-runtime-8", "dotnet-desktop-runtime-10", "windows-app-runtime", "watt-toolkit"]);
+             "dotnet-desktop-runtime-8", "dotnet-desktop-runtime-10", "windows-app-runtime", "webview2-runtime", "watt-toolkit"]);
 
         var devTools = document.Items.Where(item => item.IsDeveloperTool == true).ToList();
         devTools.Should().NotBeEmpty();
@@ -35,9 +39,14 @@ public sealed class SoftwareCatalogTests
         devTools.Select(item => item.Id).Should().Contain(["python", "vscode", "visual-studio-2026-community", "jetbrains", "nodejs", "coreutils", "powershell-7", "clink", "adb-platform-tools", "nyaterm", "mobaXterm".ToLowerInvariant(), "xshell", "securecrt", "scoop", "uv"]);
 
         var ww = document.Items.Single(item => item.Id == "ww-climanager");
-        ww.Phase.Should().Be(7);
+        ww.Phase.Should().Be(4);
+        ww.Category.Should().Be("游戏与娱乐");
+        ww.Group.Should().Be("二游工具");
         ww.DependsOn.Should().Contain(["python", "uv", "haiyu"]);
         ww.AutoSelectWith.Should().Contain("haiyu");
+
+        document.Items.Where(item => item.Id is "virtualbox" or "wireshark" or "winpcap")
+            .Should().OnlyContain(item => item.Phase == 5);
 
         var uv = document.Items.Single(item => item.Id == "uv");
         uv.Phase.Should().Be(6);
@@ -129,6 +138,15 @@ public sealed class SoftwareCatalogTests
         result.Items.Single(item => item.Id == "steam").DownloadKind.Should().Be("direct");
         result.Items.Single(item => item.Id == "vmware-workstation").ManualDownload.Should().BeTrue();
         result.Items.Single(item => item.Id == "vmware-workstation").ManualUrl.Should().Contain("vmware.com");
+        result.Items.Single(item => item.Id == "bcut").Category.Should().Be("影音与创作");
+        result.Items.Single(item => item.Id == "bcut").Group.Should().Be("视频剪辑");
+        result.Items.Single(item => item.Id == "qoder-cn").Group.Should().Be("AI 编程");
+        result.Items.Single(item => item.Id == "doubao").Group.Should().Be("AI 助手");
+        result.Items.Single(item => item.Id == "potplayer").Group.Should().Be("播放与解码");
+        result.Items.Single(item => item.Id == "7zip").Group.Should().Be("系统工具");
+        var ime = result.Items.Where(item => item.Id is "wechat-input" or "qianwen-ime" or "doubao-ime").ToList();
+        ime.Should().OnlyContain(item => item.Category == "日常桌面应用" && item.Group == "输入法" && item.Phase == 3);
+        ime.Select(item => item.Id).Should().Equal(["wechat-input", "qianwen-ime", "doubao-ime"]);
     }
 
     [Fact]
@@ -141,8 +159,8 @@ public sealed class SoftwareCatalogTests
         plan.Steps.Select(step => step.PackageId).Should().Contain(
             ["virtualbox", "wireshark", "winpcap", "ensp", "ensp-vbox-shim", "ensp-loopback"]);
         plan.Steps.Select(step => step.Phase).Should().BeInAscendingOrder();
-        plan.Steps.Where(step => step.Phase == 1).Select(step => step.PackageId)
-            .Should().Equal(["virtualbox", "wireshark", "winpcap"]);
+        plan.Steps.Where(step => step.Phase == 5).Select(step => step.PackageId)
+            .Should().Equal(["virtualbox", "wireshark", "winpcap", "ensp", "ensp-vbox-shim", "ensp-loopback"]);
     }
 
     [Fact]
@@ -155,12 +173,13 @@ public sealed class SoftwareCatalogTests
         var ids = plan.Steps.Select(step => step.PackageId).ToList();
         ids.Should().Contain(["haiyu", "python", "uv", "ww-climanager"]);
         ids.IndexOf("haiyu").Should().BeLessThan(ids.IndexOf("python"));
-        ids.IndexOf("python").Should().BeLessThan(ids.IndexOf("ww-climanager"));
+        ids.IndexOf("python").Should().BeLessThan(ids.IndexOf("uv"));
         ids.IndexOf("uv").Should().BeLessThan(ids.IndexOf("ww-climanager"));
         plan.Steps.Single(step => step.PackageId == "python").Phase.Should().Be(6);
         plan.Steps.Single(step => step.PackageId == "uv").Phase.Should().Be(6);
-        plan.Steps.Single(step => step.PackageId == "ww-climanager").Phase.Should().Be(7);
-        plan.Warnings.Should().Contain(warning => warning.Contains("P6 依赖收尾"));
+        plan.Steps.Single(step => step.PackageId == "ww-climanager").Phase.Should().Be(4);
+        plan.Warnings.Should().Contain(warning => warning.Contains("依赖延后") && warning.Contains("ww-climanager"));
+        plan.Warnings.Should().NotContain(warning => warning.Contains("依赖收尾"));
     }
 
     [Fact]
@@ -203,6 +222,403 @@ public sealed class SoftwareCatalogTests
 
         plan.Valid.Should().BeFalse();
         plan.Message.Should().Contain("未知");
+    }
+
+    [Fact]
+    public void Loads_Repository_Catalog_With_Expanded_Items_And_Api_Downloads()
+    {
+        var document = SoftwareCatalogManifestLoader.Load(FindCatalogPath());
+        var byId = document.Items.ToDictionary(item => item.Id!);
+
+        byId["wuwa-tappo"].Download!.Url.Should()
+            .EndWith("1d026f88-ce21-4f51-8591-2ba9eb9c7a54/WuwaTappo-cn_1.0.7_x64-setup.exe");
+
+        var apiIds = new[]
+        {
+            "netease-uu", "qiyou-accelerator", "dolphin-accelerator", "gf2-official", "bcut",
+            "doubao", "workbuddy", "trae", "trae-cn", "qianwen-ime", "doubao-ime",
+            "azurpromilia-official"
+        };
+        document.Items.Where(item => string.Equals(item.Download?.Type, "api", StringComparison.Ordinal))
+            .Select(item => item.Id).Should().BeEquivalentTo(apiIds);
+        foreach (var id in apiIds)
+        {
+            var item = byId[id];
+            item.Download!.ExtractRegex.Should().NotBeNullOrWhiteSpace(id);
+            if (id is "trae" or "trae-cn")
+            {
+                item.Install!.Kind.Should().Be("exe", $"{id} 以管理员静默方式系统级安装");
+            }
+            else
+            {
+                item.Install!.Kind.Should().Be("manualDownload", id);
+            }
+        }
+
+        var qiyou = byId["qiyou-accelerator"].Download!;
+        qiyou.Method.Should().Be("POST");
+        qiyou.Body.Should().Be("{\"channel_id\":\"1\"}");
+        qiyou.Headers.Should().Contain("Origin", "https://www.qiyou.cn").And.Contain("Referer", "https://www.qiyou.cn/");
+        byId["gf2-official"].Download!.Url.Should().Contain("{md5(nonce={nonce}&timestamp={timestamp})}");
+        byId["qianwen-ime"].Download!.Url.Should().Be("https://ime.qianwen.com/api/download-config");
+        byId["doubao-ime"].Download!.Url.Should().Be("https://shurufa.doubao.com/api/v1/app/download_url?platform=windows");
+
+        foreach (var id in new[] { "wechat-input", "qianwen-ime", "doubao-ime" })
+        {
+            var item = byId[id];
+            item.Phase.Should().Be(3, id);
+            item.Category.Should().Be("日常桌面应用", id);
+            item.Group.Should().Be("输入法", id);
+            item.SelectionGroup.Should().Be("input-method", id);
+            item.RequiresAdmin.Should().BeTrue(id);
+        }
+
+        Matches(byId["doubao"], "豆包输入法").Should().BeFalse();
+        Matches(byId["doubao"], "豆包").Should().BeTrue();
+        Matches(byId["doubao-ime"], "豆包输入法").Should().BeTrue();
+        Matches(byId["doubao-ime"], "Doubao IME").Should().BeTrue();
+        Matches(byId["tongyi-qianwen"], "千问输入法").Should().BeFalse();
+        Matches(byId["qianwen-ime"], "千问输入法").Should().BeTrue();
+        Matches(byId["qianwen-ime"], "QianwenIME").Should().BeTrue();
+
+        var qoder = byId["qoder"];
+        qoder.Download!.Url.Should().EndWith("Qoder-win-x64-system.exe");
+        qoder.Install!.Kind.Should().Be("manualDownload");
+        qoder.RequiresAdmin.Should().BeTrue();
+        var qoderCn = byId["qoder-cn"];
+        qoderCn.Download!.Url.Should().EndWith("Qoder-CN-win-x64-system.exe");
+        qoderCn.Install!.Kind.Should().Be("manualDownload");
+        qoderCn.RequiresAdmin.Should().BeTrue();
+        foreach (var (id, dir) in new[]
+                 {
+                     ("trae", "/DIR=\"expand:{commonpf}\\Trae\""),
+                     ("trae-cn", "/DIR=\"expand:{commonpf}\\Trae CN\"")
+                 })
+        {
+            var item = byId[id];
+            item.RequiresAdmin.Should().BeTrue(id);
+            item.Install!.Kind.Should().Be("exe", id);
+            item.Install.Args.Should().Contain("/VERYSILENT", id).And.Contain("/SUPPRESSMSGBOXES", id)
+                .And.Contain("/NORESTART", id).And.Contain("/SP-", id).And.Contain("/MERGETASKS=!runcode", id)
+                .And.Contain(dir, id);
+        }
+
+        foreach (var id in new[] { "qoder", "qoder-cn", "trae", "trae-cn" })
+        {
+            byId[id].Download!.Url.Should().NotContain("-user", id);
+            byId[id].Install!.Args.Should().NotContain("-user", id);
+            byId[id].Description.Should().Contain("不互通", id);
+        }
+
+        byId["qoder"].Description.Should().Contain("国际模型");
+        byId["trae"].Description.Should().Contain("国际模型");
+        byId["qoder-cn"].Description.Should().Contain("仅可使用国内模型");
+        byId["trae-cn"].Description.Should().Contain("仅可使用国内模型");
+
+        byId["bcut"].SelectionGroup.Should().Be("video-editor");
+        byId["jianying-pro"].SelectionGroup.Should().Be("video-editor");
+        byId["bcut"].Group.Should().Be("视频剪辑");
+        byId["jianying-pro"].Group.Should().Be("视频剪辑");
+
+        var webview2 = byId["webview2-runtime"];
+        webview2.Phase.Should().Be(0);
+        webview2.DefaultSelected.Should().BeTrue();
+        webview2.Download!.Type.Should().Be("winget");
+        webview2.Download.PackageId.Should().Be("Microsoft.EdgeWebView2Runtime");
+
+        foreach (var id in new[] { "silverpalace-official", "stellasora-official" })
+        {
+            var item = byId[id];
+            item.Phase.Should().Be(4, id);
+            item.Group.Should().Be("二游软件启动器", id);
+            item.Download!.Type.Should().Be("direct", id);
+            item.Install!.Kind.Should().Be("manualDownload", id);
+        }
+
+        var azur = byId["azurpromilia-official"];
+        azur.Phase.Should().Be(4);
+        azur.Category.Should().Be("游戏与娱乐");
+        azur.Group.Should().Be("二游软件启动器");
+        azur.Download!.Url.Should().Be("https://api-grp.manjuu.com/activity/web/download/info?gameId=35");
+        azur.Download.Headers.Should().Contain("timestamp", "{timestamp_ms}")
+            .And.Contain("sign", "{md5({timestamp_ms}gameId=35)}")
+            .And.Contain("grp-app-id", "350010");
+        azur.Download.ExtractRegex.Should().Contain("nativeLauncherDownloadUrl");
+        azur.Install!.Kind.Should().Be("manualDownload");
+        Matches(azur, "蓝色星原：旅谣").Should().BeTrue();
+        Matches(azur, "Azur Promilia").Should().BeTrue();
+        Matches(azur, "AzurPromilia Launcher").Should().BeTrue();
+        byId["azurpromilia-official"].Order.Should().Be(150);
+        byId["ww-climanager"].Order.Should().Be(160);
+        byId["wuwa-tappo"].Order.Should().Be(170);
+    }
+
+    [Fact]
+    public void Repository_Catalog_Follows_Purpose_Classification_Invariants()
+    {
+        var document = SoftwareCatalogManifestLoader.Load(FindCatalogPath());
+
+        document.Phases.Select(phase => (phase.Phase!.Value, phase.Name)).Should().Equal(
+            (0, "P0 运行库"), (1, "P1 影音与创作"), (2, "P2 办公与 AI"), (3, "P3 日常桌面应用"),
+            (4, "P4 游戏与娱乐"), (5, "P5 网络实验（eNSP）"), (6, "P6 开发工具"));
+
+        var expected = new Dictionary<int, (string Category, string[] Groups)>
+        {
+            [0] = ("运行库", ["系统运行库"]),
+            [1] = ("影音与创作", ["音乐播放", "视频剪辑", "录屏与直播", "播放与解码", "视频平台客户端"]),
+            [2] = ("办公与 AI", ["办公软件", "AI 助手", "AI 编程"]),
+            [3] = ("日常桌面应用", ["社交通讯", "输入法", "浏览器", "手机互联", "系统工具"]),
+            [4] = ("游戏与娱乐", ["游戏加速器", "游戏平台", "二游软件启动器", "二游工具", "桌宠软件"]),
+            [5] = ("网络实验（eNSP）", ["eNSP 前置依赖", "eNSP 本体"]),
+            [6] = ("开发", ["开发工具", "安卓开发", "远程连接", "包管理器"])
+        };
+
+        document.Items.Should().HaveCount(88);
+        document.Items.Should().OnlyContain(item => item.Phase.HasValue && item.Phase.Value >= 0 && item.Phase.Value <= 6);
+        foreach (var item in document.Items)
+        {
+            var rule = expected[item.Phase!.Value];
+            item.Category.Should().Be(rule.Category, item.Id);
+            rule.Groups.Should().Contain(item.Group!, item.Id);
+        }
+
+        foreach (var phaseGroup in document.Items.GroupBy(item => item.Phase!.Value))
+        {
+            phaseGroup.Select(item => item.Order).Should().OnlyHaveUniqueItems($"阶段 {phaseGroup.Key} 内 order 不能重复");
+        }
+    }
+
+    [Fact]
+    public async Task Planner_Rejects_Both_Video_Editors()
+    {
+        var plan = await new SoftwarePlanner(FindCatalogPath())
+            .PlanAsync(new SoftwareSelectionRequest(["bcut", "jianying-pro"]));
+
+        plan.Valid.Should().BeFalse();
+        plan.Message.Should().Contain("互斥");
+    }
+
+    [Theory]
+    [InlineData("wechat-input", "qianwen-ime")]
+    [InlineData("qianwen-ime", "doubao-ime")]
+    [InlineData("wechat-input", "doubao-ime")]
+    public async Task Planner_Rejects_Conflicting_Input_Methods(string first, string second)
+    {
+        var plan = await new SoftwarePlanner(FindCatalogPath())
+            .PlanAsync(new SoftwareSelectionRequest([first, second]));
+
+        plan.Valid.Should().BeFalse();
+        plan.Message.Should().Contain("互斥");
+    }
+
+    [Theory]
+    [InlineData("wechat-input")]
+    [InlineData("qianwen-ime")]
+    [InlineData("doubao-ime")]
+    public async Task Planner_Accepts_Single_Input_Method(string id)
+    {
+        var plan = await new SoftwarePlanner(FindCatalogPath())
+            .PlanAsync(new SoftwareSelectionRequest([id]));
+
+        plan.Valid.Should().BeTrue(plan.Message);
+        plan.Steps.Select(step => step.PackageId).Should().Contain(id);
+    }
+
+    [Fact]
+    public void Loader_Accepts_Api_Get_And_Post_Downloads()
+    {
+        using var workspace = new TestWorkspace();
+        var getItem = ApiDemoItem(
+            """
+            type: api
+            url: 'https://example.com/api/download?ts={timestamp}&n={nonce}&sign={md5(nonce={nonce}&ts={timestamp})}'
+            extractRegex: '"url"\s*:\s*"(https://[^"]+\.exe)"'
+            fileName: 'Demo.exe'
+            """);
+        SoftwareCatalogManifestLoader.Load(workspace.CreateFile("get.yaml", MinimalCatalog(getItem)))
+            .Items.Single().Download!.Type.Should().Be("api");
+
+        var postItem = ApiDemoItem(
+            """
+            type: api
+            url: 'https://example.com/api/last'
+            method: POST
+            body: '{"channel_id":"1"}'
+            headers:
+              Origin: 'https://example.com'
+              Referer: 'https://example.com/'
+              X-Timestamp: '{timestamp_ms}'
+              X-Sign: '{md5({timestamp_ms}gameId=35)}'
+            extractRegex: '"client_url"\s*:\s*"(https://[^"]+\.exe)"'
+            fileName: 'Demo.exe'
+            """);
+        var loaded = SoftwareCatalogManifestLoader.Load(workspace.CreateFile("post.yaml", MinimalCatalog(postItem)))
+            .Items.Single();
+        loaded.Download!.Method.Should().Be("POST");
+        loaded.Download.Body.Should().Be("{\"channel_id\":\"1\"}");
+        loaded.Download.Headers.Should().Contain("Origin", "https://example.com")
+            .And.Contain("Referer", "https://example.com/")
+            .And.Contain("X-Timestamp", "{timestamp_ms}")
+            .And.Contain("X-Sign", "{md5({timestamp_ms}gameId=35)}");
+    }
+
+    public static TheoryData<string, string> InvalidApiDownloadCases => new()
+    {
+        {
+            "缺少 url",
+            """
+            type: api
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "非 HTTPS",
+            """
+            type: api
+            url: 'http://example.com/api'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "含 userinfo",
+            """
+            type: api
+            url: 'https://user:pass@example.com/api'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "未知占位符",
+            """
+            type: api
+            url: 'https://example.com/api?x={foo}'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "md5 未闭合",
+            """
+            type: api
+            url: 'https://example.com/api?sign={md5(nonce={nonce}}'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "extractRegex 无捕获组",
+            """
+            type: api
+            url: 'https://example.com/api'
+            extractRegex: 'https://[^"]+\.exe'
+            """
+        },
+        {
+            "extractRegex 非法",
+            """
+            type: api
+            url: 'https://example.com/api'
+            extractRegex: '(https://[^"]+'
+            """
+        },
+        {
+            "method 不支持 PUT",
+            """
+            type: api
+            url: 'https://example.com/api'
+            method: PUT
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "GET 带 body",
+            """
+            type: api
+            url: 'https://example.com/api'
+            method: GET
+            body: '{"a":1}'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "headers 含换行",
+            """
+            type: api
+            url: 'https://example.com/api'
+            headers:
+              X-Test: "a\nb"
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "headers 含 Host",
+            """
+            type: api
+            url: 'https://example.com/api'
+            headers:
+              Host: 'evil.example.com'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "headers 模板非法",
+            """
+            type: api
+            url: 'https://example.com/api'
+            headers:
+              X-Sign: '{foo}'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        },
+        {
+            "headers md5 未闭合",
+            """
+            type: api
+            url: 'https://example.com/api'
+            headers:
+              X-Sign: '{md5({timestamp_ms}'
+            extractRegex: '"u"\s*:\s*"(https://[^"]+)"'
+            """
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidApiDownloadCases))]
+    public void Loader_Rejects_Invalid_Api_Downloads(string caseName, string downloadBlock)
+    {
+        using var workspace = new TestWorkspace();
+        var path = workspace.CreateFile(
+            $"api-{Guid.NewGuid():N}.yaml",
+            MinimalCatalog(ApiDemoItem(downloadBlock)));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>(caseName);
+    }
+
+    [Theory]
+    [InlineData("7")]
+    [InlineData("-1")]
+    public void Loader_Rejects_Phase_Outside_0_To_6(string phase)
+    {
+        using var workspace = new TestWorkspace();
+        var item = string.Join("\n",
+        [
+            "  - id: phasedemo",
+            "    name: Phase Demo",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 其它",
+            $"    phase: {phase}",
+            "    download:",
+            "      type: manual",
+            "    install:",
+            "      kind: manual",
+            "      successExitCodes: [0]"
+        ]);
+        var path = workspace.CreateFile("phase.yaml", MinimalCatalog(item));
+
+        var act = () => SoftwareCatalogManifestLoader.Load(path);
+
+        act.Should().Throw<SoftwareCatalogException>().WithMessage("*items.phase 必须在 0-6*");
     }
 
     [Fact]
@@ -891,8 +1307,8 @@ public sealed class SoftwareCatalogTests
             "    name: ww-climanager",
             "    publisher: Test",
             "    version: latest",
-            "    category: 依赖收尾",
-            "    phase: 7",
+            "    category: 开发工具",
+            "    phase: 6",
             "    download:",
             "      type: command",
             "      command: uv",
@@ -934,8 +1350,8 @@ public sealed class SoftwareCatalogTests
             "    name: ww-climanager",
             "    publisher: Test",
             "    version: latest",
-            "    category: 依赖收尾",
-            "    phase: 7",
+            "    category: 开发工具",
+            "    phase: 6",
             "    download:",
             "      type: command",
             "      command: python",
@@ -1150,6 +1566,32 @@ public sealed class SoftwareCatalogTests
             "items:",
             itemYaml
         ]);
+
+    private static bool Matches(SoftwareItemDefinition item, string displayName)
+        => item.Detect!.DisplayNamePatterns.Any(pattern =>
+            Regex.IsMatch(displayName, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+
+    private static string ApiDemoItem(string downloadBlock)
+    {
+        var normalized = downloadBlock.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var indented = string.Join("\n", normalized.Split('\n').Select(line => "      " + line));
+        return string.Join("\n",
+        [
+            "  - id: apidemo",
+            "    name: Api Demo",
+            "    publisher: Test",
+            "    version: latest",
+            "    category: 办公与 AI",
+            "    phase: 2",
+            "    download:",
+            indented,
+            "    install:",
+            "      kind: manualDownload",
+            "      args: ''",
+            "      successExitCodes: [0, 3010, 1641]",
+            "      timeoutMinutes: 20"
+        ]);
+    }
 
     private static string MinimalCatalog(string items)
         => $$"""

@@ -233,7 +233,8 @@ Windows 应答文件规范要求账户密码以节点形式写进 `unattend.xml`
 - 证据：`EvidenceRemoteExecutor` 与集成测试的 `RecordingRemoteExecutor` 对 `Message`/`StandardOutput`/`StandardError`/`Json` 统一走同一“先脱敏后截断”逻辑，并用 `SemaphoreSlim` 串行化 `calls\*.json` 与 `commands.jsonl` 写入，`ScriptSha256` 保持原样；
 - PE 钩子日志：`PeGuidedOrchestrator.AppendHookLog` 写前对整行 `LogRedactor.RedactText` 并清理换行；
 - 生成的首登 PowerShell 脚本：`DebloatScriptBuilder`（`Protect-Log`）、`OptimizeScriptBuilder`（`Opt-Log`）、`OemScriptBuilder`（`Oem-Log`）、`ImmunityScriptBuilder`（`Imm-Log`）在写日志前做同样的 URL userinfo / 键值 / 裸参数脱敏，并显式用 UTF-8 无 BOM 追加；日志写失败不再静默：向标准错误输出 `log-write-failed: ...`，结果写失败会进入结果对象 `errors`（`result-write-failed: ...`），优化 `summary.json` 写失败记 `summary-write-failed` 警告；
-- 源码治理：单元测试 `LogWriteSourceGovernanceTests` 扫描 `src/**/*.cs` 的 `File.AppendAllText*` / 日志 `WriteAllText*`，只允许白名单（`JsonLineFileLogSink`、已脱敏的 `EvidenceRemoteExecutor`、已脱敏的 hook log 等）；App 组合根测试断言生产日志器为 `StructuredLogger`。
+- 源码治理：单元测试 `LogWriteSourceGovernanceTests` 扫描 `src/**/*.cs` 的 `File.AppendAllText*` / 日志 `WriteAllText*`，只允许白名单（`JsonLineFileLogSink`、已脱敏的 `EvidenceRemoteExecutor`、已脱敏的 hook log 等）；App 组合根测试断言生产日志器为 `StructuredLogger`；
+- 动态下载入口：`download.type: api` 的解析日志 `software.download.apiResolved` 只记录 `packageId`、入口 host 与解析出的 host，**不记录带 `auth_key` / `sign` 的完整签名 URL 与查询串**；URL 与请求头里的签名模板（`{timestamp}` / `{timestamp_ms}` / `{nonce}` / `{md5(...)}`）只在内存中展开，不落盘。
 
 日志文件位置：`C:\ProgramData\DesktopOps\logs\desktopops-yyyyMMdd.jsonl`；界面「日志」页实时同步，最多保留 2000 条。报告与证据：`--evidence <dir>` 下的 `report.json`/`report.html`，以及 `docs\testing\artifacts\<时间戳>\` 里的逐次调用记录，均先脱敏再写入/截断。远程调用记录包含：目标主机、脚本名、脚本哈希、开始/结束时间、退出码、耗时、重试次数；失败信息也脱敏。
 
@@ -243,7 +244,7 @@ Windows 应答文件规范要求账户密码以节点形式写进 `unattend.xml`
 |---|---|---|
 | 镜像获取（HTTP/HTTPS） | 会 | 用户主动填地址；匿名下载，URL 里不允许带用户名密码 |
 | 镜像获取（ED2K/BT） | 会 | 走用户粘贴的链接与 `manifests/ed2k/servers.yaml` 里的服务器；Aria2 Next 仅监听本机回环随机端口，RPC 密钥写入临时配置且不进入日志；ED2K 默认通过 UPnP 在路由器上映射随机端口以争取 High ID，退出时关闭 |
-| 软件安装下载、源探测与状态检测 | 会 | 按 `manifests/software/catalog.yaml` 的官方/开源来源或 GitHub 镜像下载，执行下载完整性校验（`download.sha256`、GitHub Release API digest；二者都有须一致，HTML 回退与 Scoop 引导脚本必须有固定 sha256；`scoop` 脚本 URL 固定 commit），并对 Scoop 本体源、main bucket、pip 索引镜像组做健康/测速探测（CN 优先、全部镜像失败回退官方源；空响应与非索引 HTML 错误页判为不健康）；进程日志对 URL 凭据与 token/password 等键值脱敏；装后写 pip 源时若环境变量 `PIP_INDEX_URL` 非空，pip 优先用该环境变量并给出提示（与 pip 官方优先级一致：命令行 > 环境变量 > 配置文件）；`Profile.ps1` 原子替换并保留 `.desktopops.bak` 备份，畸形受管标记拒绝改写。状态检测查询 GitHub Release / winget 最新版本（只读查询，20 分钟内存缓存仅作用于这两类版本查询；下载与源选路缓存由 `routePolicy.cacheMinutes` 控制） |
+| 软件安装下载、源探测与状态检测 | 会 | 按 `manifests/software/catalog.yaml` 的官方/开源来源或 GitHub 镜像下载，执行下载完整性校验（`download.sha256`、GitHub Release API digest；二者都有须一致，HTML 回退与 Scoop 引导脚本必须有固定 sha256；`scoop` 脚本 URL 固定 commit），并对 Scoop 本体源、main bucket、pip 索引镜像组做健康/测速探测（CN 优先、全部镜像失败回退官方源；空响应与非索引 HTML 错误页判为不健康）；`download.type: api` 仅允许不含 userinfo 的 HTTPS 官方入口（URL 与请求头值支持 `{timestamp}` / `{timestamp_ms}` / `{nonce}` / `{md5(...)}` 模板展开，禁止 `Host` / `Content-Length` 头，请求头最多 10 项），入口请求 20 秒超时、响应体上限 4MB、不主动附带 Cookie，解析结果仅接受 HTTPS 直链，短时效签名首轮失败自动重解析一次，解析日志只记录 host 不记录完整签名 URL/query；进程日志对 URL 凭据与 token/password 等键值脱敏；装后写 pip 源时若环境变量 `PIP_INDEX_URL` 非空，pip 优先用该环境变量并给出提示（与 pip 官方优先级一致：命令行 > 环境变量 > 配置文件）；`Profile.ps1` 原子替换并保留 `.desktopops.bak` 备份，畸形受管标记拒绝改写。状态检测查询 GitHub Release / winget 最新版本（只读查询，20 分钟内存缓存仅作用于这两类版本查询；下载与源选路缓存由 `routePolicy.cacheMinutes` 控制） |
 | 驱动更新比对/抓取 | 会 | 按 `manifests/drivers/vendor-sources.yaml` 允许的官方更新源（当前为 Microsoft Update Catalog）与 Windows Update 查询、下载驱动包；真实下载需显式放行并校验 SHA-256 |
 | 小工具官方下载 | 会 | 仅对清单内的 `download-install` 条目按官方地址与 SHA256 下载（UltraUXThemePatcher 4.6.1、MacType 官方安装包） |
 | `bootstrap.ps1` 在线模式 | 会 | winget 或 `https://dot.net/v1/dotnet-install.ps1` |

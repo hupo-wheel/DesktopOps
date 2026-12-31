@@ -145,6 +145,7 @@ public sealed partial class SoftwareItemViewModel : ObservableObject
     public bool NeedsDownload => Model.DownloadKind is not null
         && (string.Equals(Model.DownloadKind, "direct", StringComparison.OrdinalIgnoreCase)
             || string.Equals(Model.DownloadKind, "githubRelease", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Model.DownloadKind, "api", StringComparison.OrdinalIgnoreCase)
             || string.Equals(Model.DownloadKind, "local", StringComparison.OrdinalIgnoreCase));
 
     public bool RequiresLocalFile => string.Equals(Model.DownloadKind, "local", StringComparison.OrdinalIgnoreCase);

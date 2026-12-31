@@ -1,28 +1,29 @@
 namespace DesktopOps.Core.Software;
 
-/// <summary>软件安装阶段；数值越小安装越早。</summary>
+/// <summary>
+/// 软件安装阶段（按用途/使用场景的一级分类）；数值越小安装越早。
+/// 分类只看用途，依赖跨分类时由计划器按“依赖先行拓扑排序”把被依赖项自动提前。
+/// </summary>
 public static class SoftwarePhases
 {
     public const int Runtime = 0;
-    public const int EnspPrerequisite = 1;
-    public const int OpenSource = 2;
-    public const int Vendor = 3;
-    public const int Optional = 4;
+    public const int MediaCreation = 1;
+    public const int OfficeAi = 2;
+    public const int DesktopApps = 3;
+    public const int Gaming = 4;
     public const int Ensp = 5;
     public const int Development = 6;
-    public const int DependencyTail = 7;
 
     /// <summary>获取阶段默认显示名（清单可覆盖）。</summary>
     public static string GetDefaultName(int phase) => phase switch
     {
         Runtime => "P0 运行库",
-        EnspPrerequisite => "P1 eNSP 前置依赖",
-        OpenSource => "P2 开源软件与音视频替代",
-        Vendor => "P3 商业/厂商客户端",
-        Optional => "P3.5 可选项",
-        Ensp => "P4 eNSP 本体",
-        Development => "P5 开发大类",
-        DependencyTail => "P6 依赖收尾",
+        MediaCreation => "P1 影音与创作",
+        OfficeAi => "P2 办公与 AI",
+        DesktopApps => "P3 日常桌面应用",
+        Gaming => "P4 游戏与娱乐",
+        Ensp => "P5 网络实验（eNSP）",
+        Development => "P6 开发工具",
         _ => "P" + phase.ToString(System.Globalization.CultureInfo.InvariantCulture)
     };
 }

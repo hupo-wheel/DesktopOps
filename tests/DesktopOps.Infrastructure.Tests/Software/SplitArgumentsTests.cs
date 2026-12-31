@@ -16,6 +16,8 @@ public sealed class SplitArgumentsTests
     [InlineData("\"路径 中文\\工具.exe\" \"参数 值\"", new[] { @"路径 中文\工具.exe", "参数 值" })]
     [InlineData("a\\\\b", new[] { @"a\\b" })]
     [InlineData("\"\"", new[] { "" })]
+    [InlineData("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /MERGETASKS=!runcode /DIR=\"expand:{commonpf}\\Trae CN\"",
+        new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/MERGETASKS=!runcode", "/DIR=expand:{commonpf}\\Trae CN" })]
     public void Splits_Windows_Command_Line_Lexemes(string input, string[] expected)
     {
         SoftwareInstallService.SplitArguments(input).Should().Equal(expected);

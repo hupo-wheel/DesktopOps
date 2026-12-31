@@ -46,7 +46,7 @@ DesktopOps 就像一个分工明确的小队：
 | `Debloat/` | 去臃肿三阶段脚本构建 |
 | `Drivers/` | 驱动探测、备份、准备、WU 过滤 |
 | `Optimization/` | 优化清单导入/校验/审计 |
-| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录/安装/本机状态探测（注册表 Uninstall + Appx/MSIX、版本比较、更新与卸载）/下载选路、清理清单加载/路径守卫/文件与注册表引擎/清理服务（含 `pythonScript` 经内置 Python 执行）、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行，同时服务小工具与系统清理）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移（常用文件夹在线迁移、配置文件离线迁移与注册表备份恢复） |
+| `Immunity/`、`Oem/`、`Software/`、`Cleanup/`、`Tools/` | 免疫占位、OEM 信息、软件目录/安装/本机状态探测（注册表 Uninstall + Appx/MSIX、版本比较、更新与卸载）/下载选路与官方入口动态解析（`download.type: api`：`SoftwareApiDownloadTemplate` 展开 URL/请求头模板、`extractRegex` 提取 HTTPS 直链、首轮候选全失败重解析一次）/依赖先行计划排序、清理清单加载/路径守卫/文件与注册表引擎/清理服务（含 `pythonScript` 经内置 Python 执行）、小工具清单加载/处理器分派/状态探测/内置 Python 运行时（embeddable 解压 + IProcessRunner 子进程执行，同时服务小工具与系统清理）/安装包下载（复用 `DownloadRouteSelector`）/字体修改（移植自 noMeiryoUI）/家目录迁移（常用文件夹在线迁移、配置文件离线迁移与注册表备份恢复） |
 | `Remote/` | `WinRmRemoteExecutor` 与结果解析 |
 | `SelfCheck/` | 系统事实采集（`WindowsSelfCheckProbe`） |
 | `Paths/` | 统一的目录布局 `DesktopOpsPaths` |
@@ -119,9 +119,9 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 证据与报告（deploy-result.json / report.json / report.html / JSONL 日志）
 ```
 
-## 4.1 人话版：三条关键安全/可靠性流程
+## 4.1 人话版：四条关键安全/可靠性流程
 
-这一节用大白话说三件“看不见但很重要”的事：**日志别漏密码、关窗别卡死、BCD 授权别被脚本糊弄**。每条都先说防什么/怎么走，再给模块和步骤号。
+这一节用大白话说四件“看不见但很重要”的事：**日志别漏密码、关窗别卡死、BCD 授权别被脚本糊弄、软件清单别把站点和签名写死/写进日志**。每条都先说防什么/怎么走，再给模块和步骤号。
 
 ### 4.1.1 日志先脱敏、再落盘
 
@@ -166,6 +166,21 @@ Infrastructure 执行（IProcessRunner → DISM / reg / secedit / bcdboot …）
 **出错了会怎样**：验签失败/过期/篡改/旧口令/信任公钥缺失或被换成重解析点 → 在 G03 或编排器直接 Guard（退出码 2），不进入部署链；账本写失败或重放 → D09d 阻断，不碰 BCD；全部 fail-closed，不降级为静态口令。
 
 **怎么自己检查**：`deploy-result.json` 看 G03/D06 消息（“主确认串与 BCD 签名授权信封均校验通过（keyId=...，有效期至 ...）”）和 `D09d.bcd-approval-consume` 消息；主机端看暂存 `security\bcd-trust-auto-v1.pub`（auto）或 `security\bcd-trust-v1.pub`（manual，72 字节）与 `deploy-plan.json` 的 `bcdApproval.token`（v2）或 `bcdToken`（v1 auto）；单测见 `BcdApprovalEnvelopeTests`、`BcdApprovalSecurityTests`、`DeployStageExecutorTests`、`PeGuidedTests`。
+
+### 4.1.4 软件清单怎么分类、怎么排、怎么取直链
+
+**防什么**：把分类、排序和站点差异写死在代码里会越改越乱；官方直链带时效签名（`auth_key` 约 60 秒过期）直接用静态 URL 会 403，把带签名的完整地址写进日志又会泄露下载凭据。
+
+**正常怎么走**：
+1. **清单分类只看用途**：`manifests/software/catalog.yaml` 的 `phases[]` 为 P0 运行库 / P1 影音与创作 / P2 办公与 AI / P3 日常桌面应用 / P4 游戏与娱乐 / P5 网络实验（eNSP）/ P6 开发工具（`phase` 取值 0–6；开发工具 `isDeveloperTool: true` 必须 `phase == 6` 且默认不勾选）；每个条目的 `category` 与阶段名一致，`group` 为二级分类，同阶段内 `order` 不重复。互斥候选用 `selectionGroup` 表达（`music-player` 听歌二选一、`video-editor` 必剪 / 剪映专业版二选一、`input-method` 微信 / 千问 / 豆包输入法三选一）：界面勾选其一自动取消同组其它已选项，计划器对同组同时勾选多项直接判无效。
+2. **计划按依赖先行拓扑排序**：`SoftwarePlanner` 先展开 `autoSelectWith` 与 `dependsOn`（含随带项），再以 `OrderedItems()`（阶段 + order）下标为优先级做稳定 Kahn 排序——入度为 0 的先入优先队列，被依赖项必然排到依赖者之前（例如选 `haiyu` 得到 `haiyu → python → uv → ww-climanager`）；存在“依赖项 phase 大于自身 phase”的跨分类依赖时输出 `依赖延后：…` 告警。无跨分类依赖时顺序与清单序完全一致，清单加载不再禁止依赖位于更晚分类（`RequireRelationsPhaseOrder` 已删除）。
+3. **下载解析分派**：`SoftwarePackageDownloader` 只处理 `githubRelease` / `direct` / `api` 三类。`api` 走 `ResolveApiAsync`：用同一组 `DateTimeOffset.UtcNow` + 新 nonce 展开 `download.url` 与 `download.headers` 值中的模板（`{timestamp}` 秒 / `{timestamp_ms}` 毫秒 / `{nonce}` 16 位小写 hex / `{md5(inner)}` 递归展开后 UTF-8 小写 hex MD5，深度上限 8），按 `method`（GET/POST）与 `body`/`headers` 请求官方入口（20 秒超时、响应体上限 4MB、不主动附带 Cookie），用 `extractRegex` 第 1 个捕获组做 HTML 解码后仅接受 HTTPS 绝对地址（无 userinfo）并按 URI 去重为 `official-<host>` 候选，再交给现有 `IDownloadRouteSelector`、缓存复用与分段下载；`software.download.apiResolved` 日志只记录 `packageId` / 入口 host / 解析出的 host，不记录完整签名 URL/query。
+4. **短时效签名重试一次**：外层最多 2 次尝试，仅 `api` 且首轮全部候选失败（`SoftwareDownloadException` / `HttpRequestException` / `IOException` / `UnauthorizedAccessException`）时重新解析并重试一次，仍失败才抛出；`direct` / `githubRelease` 行为不变。
+5. **接线**：`SoftwareInstallService.DownloadPackageAsync` 对 `githubrelease` / `direct` / `api` 三类调用下载器；`SoftwareItemViewModel.NeedsDownload` 包含 `api`（卡片显示“下载”按钮）；`IsAutoInstallable` 仍按 `install.kind` 判断（`trae` / `trae-cn` 的 `api` + `exe` 可参与自动安装，`manualDownload` 条目只由用户点击安装）。
+
+**出错了会怎样**：模板非法在加载清单时 fail-closed（未知占位符、未闭合 `{md5(`、`headers` 含 CR/LF 或 `Host` / `Content-Length` 等，整份清单拒绝加载）；入口非 2xx、超时、无匹配或只给出非 HTTPS 地址均抛 `SoftwareDownloadException` 并带入口 host；候选全部失败时不会留下半截文件。
+
+**怎么自己检查**：`tests/DesktopOps.Infrastructure.Tests/Software/SoftwareCatalogTests.cs`（分类不变量、api 校验正反例）、`SoftwareApiDownloadTemplateTests.cs`（模板展开与毫秒时间戳）、`SoftwareDownloadAndInstallTests.cs`（API GET/POST/模板签名/请求头模板/超时/重解析重试/安装服务接线）。
 
 ## 5. 远程能力（remote / WinRM）到底算不算“远程控制工具”
 

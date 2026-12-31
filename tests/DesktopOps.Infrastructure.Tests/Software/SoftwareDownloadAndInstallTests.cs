@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using DesktopOps.Core.Software;
 using DesktopOps.Infrastructure.Processes;
@@ -927,7 +929,7 @@ public sealed class SoftwareDownloadAndInstallTests
         var uvInstallIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("tool") && request.Arguments.Contains("install"));
         var uvListIndex = calls.FindIndex(request => IsUvRequest(request) && request.Arguments.Contains("list"));
         haiyuIndex.Should().BeGreaterThanOrEqualTo(0);
-        pipConfigSetIndex.Should().BeGreaterThan(haiyuIndex, "uv 的 pip 源配置在 P5 执行，晚于 P3.5 的 haiyu");
+        pipConfigSetIndex.Should().BeGreaterThan(haiyuIndex, "uv 的 pip 源配置在 P6 执行，晚于 P4 的 haiyu");
         pipInstallIndex.Should().BeGreaterThan(pipConfigSetIndex, "先写入测速选优的 pip 源，再执行 pip install");
         uvInstallIndex.Should().BeGreaterThan(pipInstallIndex);
         uvListIndex.Should().BeGreaterThan(uvInstallIndex);
@@ -1472,6 +1474,440 @@ public sealed class SoftwareDownloadAndInstallTests
         SoftwareInstallService.UvToolListContains("other-tool v1.0.0\r\n", "ww-manager")
             .Should().BeFalse();
     }
+
+    [Fact]
+    public async Task Downloader_Api_Get_Decodes_Html_And_Downloads_Resolved_Candidate()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("api-installer-bytes");
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == "https://entry.example.test/api/download")
+            {
+                request.Method.Should().Be(HttpMethod.Get);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "<a href=\"https://cdn.example.test/ApiDemo%20Setup.exe?x=1&amp;y=2\">download</a>",
+                        Encoding.UTF8,
+                        "text/html")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be("https://cdn.example.test/ApiDemo%20Setup.exe?x=1&y=2");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-api",
+            Name = "Demo Api",
+            Download = new DownloadDefinition
+            {
+                Type = "api",
+                Url = "https://entry.example.test/api/download",
+                ExtractRegex = "(https://cdn\\.example\\.test/[^\"'\\s<>]+\\.exe[^\"'\\s<>]*)",
+                FileName = "ApiDemo-Setup.exe"
+            },
+            Install = new InstallDefinition { Kind = "manualDownload", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        outcome.FromCache.Should().BeFalse();
+        outcome.FilePath.Should().EndWith("ApiDemo-Setup.exe");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        selector.Candidates.Should().ContainSingle(candidate =>
+            candidate.Id == "official-cdn.example.test" && !candidate.IsMirror);
+    }
+
+    [Fact]
+    public async Task Downloader_Api_Post_Sends_Json_Body_And_Headers()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("qiyou-installer");
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == "https://www.qiyou.example/api/front/get_last_client")
+            {
+                request.Method.Should().Be(HttpMethod.Post);
+                request.Content.Should().NotBeNull();
+                request.Content!.Headers.ContentType!.MediaType.Should().Be("application/json");
+                request.Headers.GetValues("Origin").Should().Equal("https://www.qiyou.example");
+                request.Headers.GetValues("Referer").Should().Equal("https://www.qiyou.example/");
+                request.Content.ReadAsStringAsync().GetAwaiter().GetResult().Should().Be("{\"channel_id\":\"1\"}");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"client_url":"https://static.qiyou.example/QiYouInstaller.exe"}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be("https://static.qiyou.example/QiYouInstaller.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-post",
+            Name = "Demo Post",
+            Download = new DownloadDefinition
+            {
+                Type = "api",
+                Url = "https://www.qiyou.example/api/front/get_last_client",
+                Method = "POST",
+                Body = "{\"channel_id\":\"1\"}",
+                Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["Origin"] = "https://www.qiyou.example",
+                    ["Referer"] = "https://www.qiyou.example/"
+                },
+                ExtractRegex = "\"client_url\"\\s*:\\s*\"(https://[^\"]+\\.exe)\"",
+                FileName = "QiYouInstaller.exe"
+            },
+            Install = new InstallDefinition { Kind = "manualDownload", SuccessExitCodes = [0] }
+        };
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        outcome.FilePath.Should().EndWith("QiYouInstaller.exe");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        selector.Candidates.Should().ContainSingle(candidate => candidate.Id == "official-static.qiyou.example");
+    }
+
+    [Fact]
+    public async Task Downloader_Api_Expands_Signed_Template_For_Entry_Request()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("gf2-launcher");
+        Uri? captured = null;
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "entry.example.test")
+            {
+                captured = request.RequestUri;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"data":[{"type":5,"Url":"https://mica.example.test/GF2_Launcher.exe"}]}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be("https://mica.example.test/GF2_Launcher.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-signed",
+            Name = "Demo Signed",
+            Download = new DownloadDefinition
+            {
+                Type = "api",
+                Url = "https://entry.example.test/url_manage?channel=gw&timestamp={timestamp}&nonce={nonce}&sign={md5(nonce={nonce}&timestamp={timestamp})}",
+                ExtractRegex = "\"type\"\\s*:\\s*5\\b[^{}]*?\"Url\"\\s*:\\s*\"(https://[^\"]+)\"",
+                FileName = "GF2_Launcher.exe"
+            },
+            Install = new InstallDefinition { Kind = "manualDownload", SuccessExitCodes = [0] }
+        };
+
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var outcome = await downloader.DownloadAsync(item, null, null);
+        var after = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        outcome.FilePath.Should().EndWith("GF2_Launcher.exe");
+        captured.Should().NotBeNull();
+        var query = captured!.Query.TrimStart('?').Split('&')
+            .Select(pair => pair.Split('=', 2))
+            .ToDictionary(pair => pair[0], pair => Uri.UnescapeDataString(pair[1]));
+        query["channel"].Should().Be("gw");
+        var timestamp = long.Parse(query["timestamp"], CultureInfo.InvariantCulture);
+        timestamp.Should().BeInRange(before, after);
+        var nonce = query["nonce"];
+        nonce.Should().MatchRegex("^[0-9a-f]{16}$");
+#pragma warning disable CA5351 // 官方签名算法即 MD5（非加密用途）
+        var expectedSign = Convert.ToHexStringLower(
+            MD5.HashData(Encoding.UTF8.GetBytes($"nonce={nonce}&timestamp={query["timestamp"]}")));
+#pragma warning restore CA5351
+        query["sign"].Should().Be(expectedSign);
+    }
+
+    [Fact]
+    public async Task Downloader_Api_Expands_Header_Templates_With_Millisecond_Timestamp()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("manjuu-launcher");
+        long capturedTimestamp = 0;
+        string? capturedSign = null;
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.Host == "api.entry.example.test")
+            {
+                request.RequestUri.Query.Should().Be("?gameId=35");
+                request.Headers.GetValues("grp-app-id").Should().Equal("350010");
+                var timestampText = request.Headers.GetValues("timestamp").Single();
+                timestampText.Should().MatchRegex("^[0-9]{13}$");
+                capturedTimestamp = long.Parse(timestampText, CultureInfo.InvariantCulture);
+                capturedSign = request.Headers.GetValues("sign").Single();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"code":0,"data":{"nativeLauncherDownloadUrl":"https://cdn.entry.example.test/AzurPromilia_Launcher.exe"}}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be("https://cdn.entry.example.test/AzurPromilia_Launcher.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = new SoftwareItemDefinition
+        {
+            Id = "demo-manjuu",
+            Name = "Demo Manjuu",
+            Download = new DownloadDefinition
+            {
+                Type = "api",
+                Url = "https://api.entry.example.test/activity/web/download/info?gameId=35",
+                Headers = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["grp-app-id"] = "350010",
+                    ["timestamp"] = "{timestamp_ms}",
+                    ["sign"] = "{md5({timestamp_ms}gameId=35)}"
+                },
+                ExtractRegex = "\"nativeLauncherDownloadUrl\"\\s*:\\s*\"(https://[^\"]+\\.exe)\"",
+                FileName = "AzurPromilia_Launcher.exe"
+            },
+            Install = new InstallDefinition { Kind = "manualDownload", SuccessExitCodes = [0] }
+        };
+
+        var before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var outcome = await downloader.DownloadAsync(item, null, null);
+        var after = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        outcome.FilePath.Should().EndWith("AzurPromilia_Launcher.exe");
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        selector.Candidates.Should().ContainSingle(candidate => candidate.Id == "official-cdn.entry.example.test");
+        capturedTimestamp.Should().BeInRange(before, after);
+#pragma warning disable CA5351 // 官方签名算法即 MD5（非加密用途）
+        var expectedSign = Convert.ToHexStringLower(
+            MD5.HashData(Encoding.UTF8.GetBytes($"{capturedTimestamp}gameId=35")));
+#pragma warning restore CA5351
+        capturedSign.Should().Be(expectedSign);
+    }
+
+    [Theory]
+    [InlineData("""{"other":"value"}""")]
+    [InlineData("""{"url":"http://insecure.example.test/Setup.exe"}""")]
+    public async Task Downloader_Api_Throws_When_Entry_Has_No_Valid_Https_Link(string body)
+    {
+        using var workspace = new TestWorkspace();
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = CreateApiItem("demo-nomatch");
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>()
+            .WithMessage("*未能从官方下载入口解析到有效地址*");
+        selector.Candidates.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Downloader_Api_Throws_When_Entry_Request_Times_Out()
+    {
+        using var workspace = new TestWorkspace();
+        var handler = new StubHttpHandler(_ => throw new TaskCanceledException("simulated timeout"));
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), workspace.Root);
+        var item = CreateApiItem("demo-timeout");
+
+        var act = () => downloader.DownloadAsync(item, null, null);
+
+        await act.Should().ThrowAsync<SoftwareDownloadException>()
+            .WithMessage("*官方下载入口请求超时*20 秒*");
+    }
+
+    [Fact]
+    public async Task Downloader_Api_ReResolves_And_Retries_When_First_Attempt_Fails()
+    {
+        using var workspace = new TestWorkspace();
+        var payload = Encoding.UTF8.GetBytes("second-attempt-payload");
+        var resolveCount = 0;
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == "https://entry.example.test/entry")
+            {
+                resolveCount++;
+                var url = resolveCount == 1
+                    ? "https://stale.example.test/Setup.exe?auth_key=expired"
+                    : "https://fresh.example.test/Setup.exe?auth_key=valid";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($$"""{"url":"{{url}}"}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (request.RequestUri.Host == "stale.example.test")
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            request.RequestUri.Host.Should().Be("fresh.example.test");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var selector = new FixedSelector();
+        var downloader = new SoftwarePackageDownloader(client, selector, workspace.Root);
+        var item = CreateApiItem("demo-retry");
+
+        var outcome = await downloader.DownloadAsync(item, null, null);
+
+        resolveCount.Should().Be(2, "首轮候选全部失败后应重新解析一次");
+        outcome.FromCache.Should().BeFalse();
+        File.ReadAllBytes(outcome.FilePath).Should().Equal(payload);
+        selector.Candidates.Should().ContainSingle(candidate =>
+            candidate.Id == "official-fresh.example.test" && candidate.Uri.Host == "fresh.example.test");
+    }
+
+    [Fact]
+    public async Task InstallService_Api_ManualDownload_Downloads_And_Launches_Installer()
+    {
+        using var workspace = new TestWorkspace();
+        var manifest = workspace.CreateFile("catalog.yaml", ApiManualDownloadCatalogYaml);
+        var payload = Encoding.UTF8.GetBytes("api-manual-installer");
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == "https://entry.example.test/official")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """{"url":"https://cdndl.example.test/ApiDemo-Setup.exe"}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            request.RequestUri.AbsoluteUri.Should().Be("https://cdndl.example.test/ApiDemo-Setup.exe");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        });
+        using var client = new HttpClient(handler);
+        var downloader = new SoftwarePackageDownloader(client, new FixedSelector(), Path.Combine(workspace.Root, "cache"));
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, string.Empty, string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(manifest, downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var download = await service.DownloadPackageAsync("apidemo");
+
+        download.Succeeded.Should().BeTrue(download.Message);
+        download.FilePath.Should().NotBeNullOrWhiteSpace();
+        File.ReadAllBytes(download.FilePath!).Should().Equal(payload);
+
+        var install = await service.InstallPackageAsync("apidemo", download.FilePath);
+
+        install.Succeeded.Should().BeTrue(install.Message);
+        install.Message.Should().Contain("等待手动完成安装");
+        runner.Requests.Should().ContainSingle(request =>
+            request.FileName.EndsWith("ApiDemo-Setup.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task InstallService_Api_Exe_Silent_Installs_TraeCn_Into_Global_ProgramFiles()
+    {
+        using var workspace = new TestWorkspace();
+        var downloader = new FakeDownloader(workspace.Root);
+        var runner = new FakeProcessRunner(_ => new ProcessResult(0, "ok", string.Empty, TimeSpan.FromSeconds(1)));
+        var service = new SoftwareInstallService(
+            SoftwareCatalogTests.FindCatalogPath(), downloader, runner, Path.Combine(workspace.Root, "tools"));
+
+        var result = await service.InstallSelectionAsync(new SoftwareSelectionRequest(["trae-cn"], DryRun: false));
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        downloader.Requests.Should().ContainSingle(request => request.Id == "trae-cn");
+        var call = runner.Requests.Should().ContainSingle().Subject;
+        call.FileName.Should().EndWith("trae-cn.exe");
+        call.Arguments.Should().ContainInOrder(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/SP-",
+            "/MERGETASKS=!runcode",
+            "/DIR=expand:{commonpf}\\Trae CN");
+    }
+
+    private static SoftwareItemDefinition CreateApiItem(string id) => new()
+    {
+        Id = id,
+        Name = "Demo " + id,
+        Download = new DownloadDefinition
+        {
+            Type = "api",
+            Url = "https://entry.example.test/entry",
+            ExtractRegex = "\"url\"\\s*:\\s*\"(https://[^\"]+\\.exe[^\"]*)\"",
+            FileName = "Setup.exe"
+        },
+        Install = new InstallDefinition { Kind = "manualDownload", SuccessExitCodes = [0] }
+    };
+
+    private const string ApiManualDownloadCatalogYaml = """
+        schemaVersion: 1
+        kind: desktopops.software-catalog
+        metadata:
+          id: test
+          requiresApproval: true
+        items:
+          - id: apidemo
+            name: Api Demo
+            publisher: Test
+            version: latest
+            category: 办公与 AI
+            phase: 2
+            download:
+              type: api
+              url: 'https://entry.example.test/official'
+              extractRegex: '"url"\s*:\s*"(https://[^"]+\.exe)"'
+              fileName: 'ApiDemo-Setup.exe'
+            install:
+              kind: manualDownload
+              args: ''
+              successExitCodes: [0, 3010, 1641]
+              timeoutMinutes: 20
+        """;
 
     private sealed class FakeProbe : IDownloadRouteProbe
     {

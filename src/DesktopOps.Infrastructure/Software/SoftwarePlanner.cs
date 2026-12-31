@@ -120,14 +120,17 @@ public sealed class SoftwarePlanner : ISoftwarePlanner
             return Invalid($"以下软件为互斥单选，只能勾选一个：{string.Join("、", first.Select(item => item.Name))}");
         }
 
-        var steps = new List<SoftwarePlanStep>();
-        foreach (var item in index.OrderedItems())
+        var ordered = index.OrderedItems().ToList();
+        var selectedItems = ordered.Where(item => selected.Contains(item.Id!)).ToList();
+        var sortedItems = SortByDependencies(selectedItems, index);
+        if (sortedItems is null)
         {
-            if (!selected.Contains(item.Id!))
-            {
-                continue;
-            }
+            return Invalid("软件依赖关系存在循环，无法生成安装计划。");
+        }
 
+        var steps = new List<SoftwarePlanStep>();
+        foreach (var item in sortedItems)
+        {
             var phase = item.Phase ?? 0;
             var downloadKind = item.Download?.Type ?? string.Empty;
             var installKind = item.Install?.Kind ?? string.Empty;
@@ -167,25 +170,90 @@ public sealed class SoftwarePlanner : ISoftwarePlanner
             warnings.Add($"其中 {manualCount} 项需从官方入口手动下载（不内置安装包）。");
         }
 
-        var dependencyTail = steps.Where(step => step.Phase == SoftwarePhases.DependencyTail).ToList();
-        if (dependencyTail.Count > 0)
+        foreach (var item in sortedItems)
         {
-            warnings.Add($"P6 依赖收尾包含 {dependencyTail.Count} 项（{string.Join("、", dependencyTail.Select(step => step.Name))}），将在 P5 开发大类安装完成后执行。");
+            var itemPhase = item.Phase ?? 0;
+            var laterDependencies = item.DependsOn
+                .Select(id => index.ById.TryGetValue(id, out var dependency) ? dependency : null)
+                .Where(dependency => dependency is not null && (dependency.Phase ?? 0) > itemPhase)
+                .Select(dependency => $"{dependency!.Name}（{index.GetPhaseName(dependency.Phase ?? 0)}）")
+                .ToList();
+            if (laterDependencies.Count > 0)
+            {
+                warnings.Add($"依赖延后：{item.Name}（{index.GetPhaseName(itemPhase)}）依赖更晚分类的 {string.Join("、", laterDependencies)}，计划中已自动排到其后安装。");
+            }
         }
 
         var devCount = steps.Count(step => step.IsDeveloperTool);
         if (devCount > 0)
         {
-            warnings.Add($"开发大类包含 {devCount} 项，默认不勾选并排在最后（P5），其中依赖项延后到 P6。");
+            warnings.Add($"开发工具包含 {devCount} 项，默认不勾选并排在最后（{index.GetPhaseName(SoftwarePhases.Development)}）。");
         }
 
         var message = steps.Count == 0
             ? "未勾选任何软件。"
-            : $"计划共 {steps.Count} 步，按 P0-P6 阶段排序；可先自动下载所选安装包，再由你点击“安装”按钮逐项执行（不会自动重启）。";
+            : $"计划共 {steps.Count} 步，按分类阶段排序并保证依赖先行；可先自动下载所选安装包，再由你点击“安装”按钮逐项执行（不会自动重启）。";
         return new SoftwareInstallPlan(true, message, selected.ToArray(), steps, warnings);
 
         SoftwareInstallPlan Invalid(string message)
             => new(false, message, Array.Empty<string>(), Array.Empty<SoftwarePlanStep>(), warnings);
+    }
+
+    /// <summary>依赖先行的稳定 Kahn 拓扑排序：以 OrderedItems 顺序为优先级，被依赖项必然先于依赖者。</summary>
+    private static List<SoftwareItemDefinition>? SortByDependencies(
+        List<SoftwareItemDefinition> selectedItems,
+        SoftwareCatalogIndex index)
+    {
+        var count = selectedItems.Count;
+        var localIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var position = 0; position < count; position++)
+        {
+            localIndex[selectedItems[position].Id!] = position;
+        }
+
+        var dependents = new List<int>[count];
+        for (var position = 0; position < count; position++)
+        {
+            dependents[position] = [];
+        }
+
+        var indegree = new int[count];
+        for (var position = 0; position < count; position++)
+        {
+            foreach (var dependency in selectedItems[position].DependsOn)
+            {
+                if (localIndex.TryGetValue(dependency, out var dependencyPosition))
+                {
+                    dependents[dependencyPosition].Add(position);
+                    indegree[position]++;
+                }
+            }
+        }
+
+        var ready = new PriorityQueue<int, int>();
+        for (var position = 0; position < count; position++)
+        {
+            if (indegree[position] == 0)
+            {
+                ready.Enqueue(position, position);
+            }
+        }
+
+        var ordered = new List<SoftwareItemDefinition>(count);
+        while (ready.TryDequeue(out var position, out _))
+        {
+            ordered.Add(selectedItems[position]);
+            foreach (var dependent in dependents[position])
+            {
+                indegree[dependent]--;
+                if (indegree[dependent] == 0)
+                {
+                    ready.Enqueue(dependent, dependent);
+                }
+            }
+        }
+
+        return ordered.Count == count ? ordered : null;
     }
 
     private static string ResolveAction(string downloadKind, string installKind)

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DesktopOps.Core.Images;
@@ -80,15 +81,59 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         ArgumentNullException.ThrowIfNull(item);
         var download = item.Download ?? throw new SoftwareDownloadException($"“{item.Name}”未配置下载来源。");
         var type = download.Type?.ToLowerInvariant();
-        if (type is not ("githubrelease" or "direct"))
+        if (type is not ("githubrelease" or "direct" or "api"))
         {
             throw new SoftwareDownloadException($"“{item.Name}”的下载类型 {download.Type} 不需要文件下载器处理。");
         }
 
+        var maxAttempts = type == "api" ? 2 : 1;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            if (attempt > 1)
+            {
+                progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解析下载线路", null, "官方直链已失效，正在重新解析…"));
+                await LogAsync(LogLevel.Warning, "software.download.apiRetry", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["attempt"] = attempt
+                }).ConfigureAwait(false);
+            }
+
+            try
+            {
+                return await DownloadOnceAsync(item, download, type!, policy, progress, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (type == "api"
+                && attempt < maxAttempts
+                && exception is SoftwareDownloadException or HttpRequestException or IOException or UnauthorizedAccessException)
+            {
+                await LogAsync(LogLevel.Warning, "software.download.apiAttemptFailed", new Dictionary<string, object?>
+                {
+                    ["packageId"] = item.Id,
+                    ["attempt"] = attempt,
+                    ["error"] = exception.Message
+                }).ConfigureAwait(false);
+            }
+        }
+
+        throw new SoftwareDownloadException($"“{item.Name}”下载失败。");
+    }
+
+    private async Task<SoftwareDownloadOutcome> DownloadOnceAsync(
+        SoftwareItemDefinition item,
+        DownloadDefinition download,
+        string type,
+        RoutePolicySection? policy,
+        IProgress<SoftwareInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
         progress?.Report(new SoftwareInstallProgress(item.Id!, item.Name!, "解析下载线路", null, "正在解析官方/镜像下载地址…"));
-        var resolved = type == "githubrelease"
-            ? await ResolveGitHubReleaseAsync(item, download, policy, cancellationToken).ConfigureAwait(false)
-            : ResolveDirect(item, download, policy);
+        var resolved = type switch
+        {
+            "githubrelease" => await ResolveGitHubReleaseAsync(item, download, policy, cancellationToken).ConfigureAwait(false),
+            "api" => await ResolveApiAsync(item, download, cancellationToken).ConfigureAwait(false),
+            _ => ResolveDirect(item, download, policy)
+        };
         var candidates = resolved.Candidates;
         var choice = await _routeSelector.SelectAsync(candidates, policy, cancellationToken).ConfigureAwait(false);
         await LogAsync(LogLevel.Information, "software.download.route", new Dictionary<string, object?>
@@ -227,6 +272,168 @@ public sealed class SoftwarePackageDownloader : ISoftwarePackageDownloader
         }
 
         return new ResolvedDownload(candidates, download.FileName, NormalizeSha256(download.Sha256));
+    }
+
+    private async Task<ResolvedDownload> ResolveApiAsync(
+        SoftwareItemDefinition item,
+        DownloadDefinition download,
+        CancellationToken cancellationToken)
+    {
+        var entryUri = new Uri(download.Url!, UriKind.Absolute);
+        var now = DateTimeOffset.UtcNow;
+        var nonce = SoftwareApiDownloadTemplate.CreateNonce();
+        string expandedUrl;
+        try
+        {
+            expandedUrl = SoftwareApiDownloadTemplate.Expand(download.Url!, now, nonce);
+        }
+        catch (FormatException exception)
+        {
+            throw new SoftwareDownloadException($"“{item.Name}”的官方下载入口模板非法：{exception.Message}", exception);
+        }
+
+        var requestUri = new Uri(expandedUrl, UriKind.Absolute);
+        var isPost = string.Equals(download.Method?.Trim(), "POST", StringComparison.OrdinalIgnoreCase);
+        using var request = new HttpRequestMessage(isPost ? HttpMethod.Post : HttpMethod.Get, requestUri);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json, text/html;q=0.9, */*;q=0.5");
+        string? explicitContentType = null;
+        foreach (var pair in download.Headers)
+        {
+            string expandedValue;
+            try
+            {
+                expandedValue = SoftwareApiDownloadTemplate.Expand(pair.Value ?? string.Empty, now, nonce);
+            }
+            catch (FormatException exception)
+            {
+                throw new SoftwareDownloadException(
+                    $"“{item.Name}”的官方下载入口请求头模板非法（{pair.Key}）：{exception.Message}",
+                    exception);
+            }
+
+            if (string.Equals(pair.Key, "Content-Type", StringComparison.OrdinalIgnoreCase))
+            {
+                explicitContentType = expandedValue;
+                continue;
+            }
+
+            request.Headers.TryAddWithoutValidation(pair.Key, expandedValue);
+        }
+
+        if (isPost)
+        {
+            var bodyBytes = Encoding.UTF8.GetBytes(download.Body ?? string.Empty);
+            if (explicitContentType is not null)
+            {
+                var byteContent = new ByteArrayContent(bodyBytes);
+                byteContent.Headers.TryAddWithoutValidation("Content-Type", explicitContentType);
+                request.Content = byteContent;
+            }
+            else
+            {
+                request.Content = new StringContent(download.Body ?? string.Empty, Encoding.UTF8, "application/json");
+            }
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(20));
+        string text;
+        try
+        {
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new SoftwareDownloadException($"官方下载入口返回 HTTP {(int)response.StatusCode}（{requestUri.Host}）。");
+            }
+
+            text = await ReadLimitedBodyAsync(response.Content, 4 * 1024 * 1024, timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SoftwareDownloadException($"官方下载入口请求超时（{requestUri.Host}，20 秒）。");
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new SoftwareDownloadException($"官方下载入口请求失败（{requestUri.Host}）：{exception.Message}", exception);
+        }
+
+        var regex = new Regex(download.ExtractRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var candidates = new List<DownloadCandidate>();
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenUris = new HashSet<string>(StringComparer.Ordinal);
+        var resolvedHosts = new List<string>();
+        foreach (Match match in regex.Matches(text))
+        {
+            if (match.Groups.Count < 2)
+            {
+                continue;
+            }
+
+            var raw = match.Groups[1].Value;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var decoded = WebUtility.HtmlDecode(raw).Trim().Replace("\\/", "/", StringComparison.Ordinal);
+            if (!Uri.TryCreate(decoded, UriKind.Absolute, out var resolvedUri)
+                || resolvedUri.Scheme != Uri.UriSchemeHttps
+                || !string.IsNullOrEmpty(resolvedUri.UserInfo))
+            {
+                continue;
+            }
+
+            if (!seenUris.Add(resolvedUri.AbsoluteUri))
+            {
+                continue;
+            }
+
+            candidates.Add(new DownloadCandidate(
+                NextCandidateId(usedIds, "official-" + resolvedUri.Host),
+                resolvedUri,
+                IsMirror: false));
+            resolvedHosts.Add(resolvedUri.Host);
+        }
+
+        if (candidates.Count == 0)
+        {
+            throw new SoftwareDownloadException($"未能从官方下载入口解析到有效地址（{requestUri.Host}）。");
+        }
+
+        await LogAsync(LogLevel.Information, "software.download.apiResolved", new Dictionary<string, object?>
+        {
+            ["packageId"] = item.Id,
+            ["entryHost"] = entryUri.Host,
+            ["resolvedHosts"] = string.Join(",", resolvedHosts)
+        }).ConfigureAwait(false);
+        return new ResolvedDownload(candidates, download.FileName, NormalizeSha256(download.Sha256));
+    }
+
+    private static async Task<string> ReadLimitedBodyAsync(
+        HttpContent content,
+        int maxBytes,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new byte[16 * 1024];
+        using var memory = new MemoryStream();
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (memory.Length + read > maxBytes)
+            {
+                throw new SoftwareDownloadException($"官方下载入口响应体超过 {maxBytes / 1024 / 1024}MB 上限。");
+            }
+
+            memory.Write(buffer, 0, read);
+        }
+
+        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
     }
 
     private async Task<ResolvedDownload> ResolveGitHubReleaseAsync(

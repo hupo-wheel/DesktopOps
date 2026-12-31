@@ -135,6 +135,7 @@ internal sealed class SoftwareCatalogIndex
         return download.Type?.ToLowerInvariant() switch
         {
             "githubrelease" => $"GitHub Release：{download.Repo}（自动选路）",
+            "api" => "官方动态直链（自动解析并选路）",
             "direct" => IsGitHubUrl(download.Url)
                 ? "GitHub 镜像（自动选路）"
                 : "官方直链（自动选路）",

@@ -228,9 +228,10 @@ public sealed class DesktopShortcutRenameDefinition
 /// <summary>下载来源定义。</summary>
 public sealed class DownloadDefinition
 {
-    /// <summary>githubRelease / direct / winget / command / manual。</summary>
+    /// <summary>githubRelease / direct / api / winget / command / manual / local。</summary>
     public string? Type { get; set; }
 
+    /// <summary>direct 下载地址；api 为官方入口请求地址（支持 {timestamp}/{nonce}/{md5(...)} 模板）。</summary>
     public string? Url { get; set; }
 
     public List<string> Urls { get; set; } = [];
@@ -240,6 +241,18 @@ public sealed class DownloadDefinition
     public string? AssetRegex { get; set; }
 
     public bool? IncludePrerelease { get; set; }
+
+    /// <summary>api：入口请求方法（GET/POST，缺省 GET）。</summary>
+    public string? Method { get; set; }
+
+    /// <summary>api：POST 请求体原文（JSON）。</summary>
+    public string? Body { get; set; }
+
+    /// <summary>api：附加请求头（如 Origin / Referer / Content-Type）。</summary>
+    public Dictionary<string, string> Headers { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>api：从入口响应文本提取下载地址的正则（第 1 个捕获组为直链）。</summary>
+    public string? ExtractRegex { get; set; }
 
     public string? PackageId { get; set; }
 
@@ -305,7 +318,7 @@ public static class SoftwareCatalogManifestLoader
 
     private static readonly HashSet<string> DownloadTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "githubRelease", "direct", "winget", "command", "manual", "local"
+        "githubRelease", "direct", "api", "winget", "command", "manual", "local"
     };
 
     private static readonly HashSet<string> InstallKinds = new(StringComparer.OrdinalIgnoreCase)
@@ -320,6 +333,10 @@ public static class SoftwareCatalogManifestLoader
     private static readonly Regex UninstallPackageRegex = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", RegexOptions.Compiled);
 
     private static readonly Regex Sha256Regex = new("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
+
+    private static readonly Regex ApiHeaderNameRegex = new("^[A-Za-z0-9-]+$", RegexOptions.Compiled);
+
+    private static readonly HashSet<string> ForbiddenApiHeaders = new(StringComparer.OrdinalIgnoreCase) { "Host", "Content-Length" };
 
     private static readonly HashSet<string> UninstallKinds = new(StringComparer.OrdinalIgnoreCase) { "pip", "uvTool" };
 
@@ -336,6 +353,7 @@ public static class SoftwareCatalogManifestLoader
     private static readonly Dictionary<string, HashSet<string>> CompatibleInstallKinds = new(StringComparer.OrdinalIgnoreCase)
     {
         ["githubRelease"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport" },
+        ["api"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport" },
         ["direct"] = new(StringComparer.OrdinalIgnoreCase) { "exe", "msi", "msix", "zip", "userBinZip", "powershellBundle", "manualDownload", "manualImport", "scoop" },
         ["winget"] = new(StringComparer.OrdinalIgnoreCase) { "winget" },
         ["command"] = new(StringComparer.OrdinalIgnoreCase) { "command", "uvTool", "pip" },
@@ -505,13 +523,13 @@ public static class SoftwareCatalogManifestLoader
             Require(!string.IsNullOrWhiteSpace(item.Publisher), "items.publisher 不能为空：" + item.Id);
             Require(!string.IsNullOrWhiteSpace(item.Version), "items.version 不能为空：" + item.Id);
             Require(!string.IsNullOrWhiteSpace(item.Category), "items.category 不能为空：" + item.Id);
-            Require(item.Phase is >= 0 and <= 7, "items.phase 必须在 0-7：" + item.Id);
+            Require(item.Phase is >= 0 and <= 6, "items.phase 必须在 0-6：" + item.Id);
             Require(item.Order is null or >= 0, "items.order 必须为非负整数：" + item.Id);
 
             var isDev = item.IsDeveloperTool == true;
             if (isDev)
             {
-                Require(item.Phase >= 6, "开发工具必须排在 P5 开发大类或更后：" + item.Id);
+                Require(item.Phase >= 6, "开发工具必须排在 P6 开发工具：" + item.Id);
                 Require(item.DefaultSelected != true, "开发工具不能默认勾选：" + item.Id);
             }
 
@@ -533,8 +551,6 @@ public static class SoftwareCatalogManifestLoader
             {
                 Require(byId.ContainsKey(trigger), $"items.autoSelectWith 引用了不存在的软件：{item.Id} <- {trigger}");
             }
-
-            RequireRelationsPhaseOrder(item, byId);
         }
 
         ValidateAcyclic(document.Items, byId);
@@ -604,6 +620,9 @@ public static class SoftwareCatalogManifestLoader
                         "direct 来源 url 必须为不含用户名密码的 HTTPS：" + item.Id);
                 }
 
+                break;
+            case "api":
+                ValidateApiDownload(item, download);
                 break;
             case "winget":
                 Require(!string.IsNullOrWhiteSpace(download.PackageId), "winget.packageId 不能为空：" + item.Id);
@@ -706,6 +725,71 @@ public static class SoftwareCatalogManifestLoader
                     $"{install.Kind} 的 sourceMirrorGroups 必须引用 pypiIndex 镜像组：{item.Id} -> {groupId}");
             }
         }
+    }
+
+    private static void ValidateApiDownload(SoftwareItemDefinition item, DownloadDefinition download)
+    {
+        Require(!string.IsNullOrWhiteSpace(download.Url), "api.url 不能为空：" + item.Id);
+        string expanded;
+        try
+        {
+            expanded = SoftwareApiDownloadTemplate.Validate(download.Url!);
+        }
+        catch (FormatException exception)
+        {
+            throw new SoftwareCatalogException("api.url 模板非法（" + exception.Message + "）：" + item.Id, exception);
+        }
+
+        Require(Uri.TryCreate(expanded, UriKind.Absolute, out var uri)
+            && uri.Scheme == Uri.UriSchemeHttps
+            && string.IsNullOrEmpty(uri.UserInfo),
+            "api.url 必须为不含用户名密码的 HTTPS 绝对地址：" + item.Id);
+
+        var method = download.Method?.Trim();
+        Require(string.IsNullOrWhiteSpace(method)
+            || string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase),
+            "api.method 仅支持 GET / POST：" + item.Id);
+        var isPost = string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase);
+        if (!isPost)
+        {
+            Require(string.IsNullOrWhiteSpace(download.Body), "api.body 仅在 method: POST 时允许配置：" + item.Id);
+        }
+        else
+        {
+            Require(download.Body is null || download.Body.Length <= 4096, "api.body 长度不能超过 4096：" + item.Id);
+        }
+
+        Require(download.Headers.Count <= 10, "api.headers 最多 10 项：" + item.Id);
+        foreach (var pair in download.Headers)
+        {
+            Require(ApiHeaderNameRegex.IsMatch(pair.Key), "api.headers 名称非法：" + item.Id + " -> " + pair.Key);
+            Require(!ForbiddenApiHeaders.Contains(pair.Key), "api.headers 禁止设置 Host / Content-Length：" + item.Id + " -> " + pair.Key);
+            Require(pair.Value is not null && !pair.Value.Contains('\r') && !pair.Value.Contains('\n'),
+                "api.headers 值不能包含换行：" + item.Id + " -> " + pair.Key);
+            try
+            {
+                _ = SoftwareApiDownloadTemplate.Validate(pair.Value!);
+            }
+            catch (FormatException exception)
+            {
+                throw new SoftwareCatalogException(
+                    "api.headers 模板非法（" + exception.Message + "）：" + item.Id + " -> " + pair.Key, exception);
+            }
+        }
+
+        Require(!string.IsNullOrWhiteSpace(download.ExtractRegex), "api.extractRegex 不能为空：" + item.Id);
+        Regex extractRegex;
+        try
+        {
+            extractRegex = new Regex(download.ExtractRegex!, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        }
+        catch (ArgumentException)
+        {
+            throw new SoftwareCatalogException("api.extractRegex 非法：" + item.Id);
+        }
+
+        Require(extractRegex.GetGroupNumbers().Length > 1, "api.extractRegex 必须至少包含一个捕获组：" + item.Id);
     }
 
     private static bool IsAllowedCommand(string? command)
@@ -856,20 +940,6 @@ public static class SoftwareCatalogManifestLoader
         {
             Require(!string.IsNullOrWhiteSpace(path) && !path!.Split('/', '\\').Contains(".."),
                 "items.detect.filePaths 不能为空且不能包含上级路径：" + item.Id);
-        }
-    }
-
-    private static void RequireRelationsPhaseOrder(
-        SoftwareItemDefinition item,
-        Dictionary<string, SoftwareItemDefinition> byId)
-    {
-        foreach (var dependency in item.DependsOn)
-        {
-            if (byId.TryGetValue(dependency, out var target) && target.Phase is { } targetPhase && item.Phase is { } phase)
-            {
-                Require(targetPhase <= phase,
-                    $"依赖项阶段不能晚于被依赖项：{item.Id}(P{phase}) 依赖 {dependency}(P{targetPhase})");
-            }
         }
     }
 
