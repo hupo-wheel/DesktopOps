@@ -260,7 +260,7 @@ public sealed partial class DeployCenterPage : Page
 
         if (!ShellNavigation.NavigateToWizardImageSource())
         {
-            ((App)Application.Current).ShowToast(_strings.Get("PeDeploy.ChangeImageNavFailed"));
+            ((App)Application.Current).ShowToast(_strings.Get("PeDeploy.ChangeImageNavFailed"), DesktopOps.App.Controls.ToastSeverity.Error);
         }
     }
 

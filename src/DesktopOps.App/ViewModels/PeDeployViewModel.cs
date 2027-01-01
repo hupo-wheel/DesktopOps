@@ -571,8 +571,13 @@ public sealed partial class PeDeployViewModel : ObservableObject
         _deployCompletion = completion;
         try
         {
+            // 立即进入「执行中」态，让开始按钮收起、进度条与状态文案同步出现，
+            // 避免预检耗时期间界面毫无反馈、用户误以为还需再点一次。
             ErrorCard = null;
             ClearDriverSummary();
+            LoopState = ClosedLoopState.Running;
+            LoopStatusSeverity = InfoBarSeverity.Informational;
+            LoopStatusText = _strings.Get("DeployCenter.LoopInitializing");
             RunProgress = 0;
             RunStepIndex = 1;
             Emit(ExecutionLogLevel.Info, _strings.Get("DeployCenter.TraceStart"));
@@ -700,10 +705,10 @@ public sealed partial class PeDeployViewModel : ObservableObject
             RunProgress = 72;
             RunStepIndex = 6;
             CenterState = DeploymentCenterState.Prepared;
-            LoopStage = ClosedLoopStage.AwaitingConfirm;
-            LoopStatusSeverity = InfoBarSeverity.Warning;
-            LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
-            Emit(ExecutionLogLevel.Warning, LoopStatusText);
+            Emit(ExecutionLogLevel.Info, _strings.Get("PeDeploy.LoopAwaitConfirm"));
+            // 准备完成后自动写入一次性 PE 引导，无需再手动点「设置重启后自动安装」；
+            // 是否重启进入安装仍由用户点击「立即重启开始安装」决定。
+            await ConfirmRegisterAsync();
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {

@@ -5,3 +5,28 @@ templates/** linguist-generated=true
 # 文档不计入开发语言占比
 *.md linguist-documentation=true
 docs/** linguist-documentation=true
+
+# 统一换行符为 LF：源码/脚本/清单/配置一律以 LF 检出，避免 Windows core.autocrlf=true
+# 把 raw string 字面量转成 CRLF 后，测试中写死的 \n 片段匹配失败；同时保证跨平台一致。
+* text=auto eol=lf
+# 明确二进制资产，绝不改写其字节。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.cab binary
+*.zip binary
+*.gz binary
+*.sys binary
+*.dll binary
+*.exe binary
+*.cat binary
+*.msi binary
+*.wim binary

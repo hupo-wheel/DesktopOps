@@ -80,6 +80,7 @@
     <x:String x:Key="Review.FinalItemOptimize">系统优化：{Phases} 个首次登录阶段（{Reboots} 个阶段需重启）</x:String>
     <x:String x:Key="Review.FinalItemOptimizeNone">系统优化：未启用</x:String>
     <x:String x:Key="Review.FinalWaitHint">为防误触，确认按钮将在 10 秒倒计时结束后才可点击。</x:String>
+    <x:String x:Key="Review.FinalRemaining">请等待 {Seconds} 秒后确认…</x:String>
     <x:String x:Key="Review.FinalPrimaryWait">确认开始重装（{Seconds} 秒）</x:String>
     <x:String x:Key="Review.FinalPrimary">确认开始重装</x:String>
     <x:String x:Key="Review.FinalCancel">取消</x:String>
@@ -106,6 +107,8 @@
     <x:String x:Key="Review.Confirm.Recheck">重新检查</x:String>
     <x:String x:Key="Review.Confirm.PreflightPending">正在检查准备工作…</x:String>
     <x:String x:Key="Review.Confirm.PreflightSummary">共 {Total} 项：{Pass} 项通过，{Warn} 项注意，{Fail} 项需处理。</x:String>
+    <x:String x:Key="Review.Confirm.PreflightPassed">通过</x:String>
+    <x:String x:Key="Review.Confirm.PreflightIssues">{Warn} 项注意，{Fail} 项需处理（详见下方问题项）</x:String>
     <x:String x:Key="Review.Confirm.OutputCard">配置包与部署计划</x:String>
     <x:String x:Key="Review.Confirm.StartCard">开始执行</x:String>
     <x:String x:Key="Review.Confirm.StartHint">“开始执行”会跳转到执行中心并自动准备安装环境（生成安装文件与 PE 引导载荷），不会立刻重启；写入引导前会再次确认，重启由你点击“立即重启开始安装”决定。</x:String>

@@ -1,4 +1,5 @@
 using DesktopOps.Infrastructure.Deployment;
+using Microsoft.UI.Xaml;
 
 namespace DesktopOps.App.ViewModels;
 
@@ -33,4 +34,9 @@ public sealed class PreflightCheckItemViewModel
 
     /// <summary>级别文案。</summary>
     public string SeverityText { get; }
+
+    /// <summary>通过项只显示"通过"，隐藏细节说明；仅注意/需处理项展开细节。</summary>
+    public Visibility DetailVisibility => Severity == PreflightSeverity.Pass
+        ? Visibility.Collapsed
+        : Visibility.Visible;
 }

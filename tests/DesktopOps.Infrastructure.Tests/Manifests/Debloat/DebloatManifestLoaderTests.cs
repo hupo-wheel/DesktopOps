@@ -54,7 +54,7 @@ public sealed class DebloatManifestLoaderTests
         using var workspace = CopyManifests();
         File.AppendAllText(
             Path.Combine(workspace.Root, "optimizations.yaml"),
-            "unexpectedField: 1" + Environment.NewLine);
+            "unexpectedField: 1" + "\n");
 
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -80,8 +80,8 @@ public sealed class DebloatManifestLoaderTests
         var path = Path.Combine(workspace.Root, "appx-selection.yaml");
         File.AppendAllText(
             path,
-            "  - name: Microsoft.BingWeather" + Environment.NewLine +
-            "    remove: true" + Environment.NewLine);
+            "  - name: Microsoft.BingWeather" + "\n" +
+            "    remove: true" + "\n");
 
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -96,8 +96,8 @@ public sealed class DebloatManifestLoaderTests
         File.WriteAllText(
             path,
             File.ReadAllText(path).Replace(
-                "  - name: Microsoft.WindowsStore" + Environment.NewLine + "    remove: false",
-                "  - name: Microsoft.WindowsStore" + Environment.NewLine + "    remove: true"));
+                "  - name: Microsoft.WindowsStore" + "\n" + "    remove: false",
+                "  - name: Microsoft.WindowsStore" + "\n" + "    remove: true"));
 
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -111,7 +111,7 @@ public sealed class DebloatManifestLoaderTests
         var path = Path.Combine(workspace.Root, "appx-selection.yaml");
         File.AppendAllText(
             path,
-            "  - name: Microsoft.Fake.Package" + Environment.NewLine);
+            "  - name: Microsoft.Fake.Package" + "\n");
 
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -149,9 +149,9 @@ public sealed class DebloatManifestLoaderTests
         var path = Path.Combine(workspace.Root, "optimizations.yaml");
         File.AppendAllText(
             path,
-            "  - id: bad-task" + Environment.NewLine +
-            "    path: Microsoft\\Windows\\Foo" + Environment.NewLine +
-            "    action: disable" + Environment.NewLine);
+            "  - id: bad-task" + "\n" +
+            "    path: Microsoft\\Windows\\Foo" + "\n" +
+            "    action: disable" + "\n");
 
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -190,12 +190,12 @@ public sealed class DebloatManifestLoaderTests
         File.WriteAllText(
             path,
             File.ReadAllText(path).Replace(
-                "  - name: Microsoft.BingWeather" + Environment.NewLine +
-                "    displayName: 天气" + Environment.NewLine +
-                "    remove: true" + Environment.NewLine +
+                "  - name: Microsoft.BingWeather" + "\n" +
+                "    displayName: 天气" + "\n" +
+                "    remove: true" + "\n" +
                 "    group: 资讯与广告",
-                "  - name: Microsoft.BingWeather" + Environment.NewLine +
-                "    displayName: 天气" + Environment.NewLine +
+                "  - name: Microsoft.BingWeather" + "\n" +
+                "    displayName: 天气" + "\n" +
                 "    remove: true"));
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -210,7 +210,7 @@ public sealed class DebloatManifestLoaderTests
         File.WriteAllText(
             path,
             File.ReadAllText(path).Replace(
-                "    displayName: 天气" + Environment.NewLine,
+                "    displayName: 天气" + "\n",
                 string.Empty));
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 
@@ -225,12 +225,12 @@ public sealed class DebloatManifestLoaderTests
         File.WriteAllText(
             path,
             File.ReadAllText(path).Replace(
-                "    name: DisableWebSearch" + Environment.NewLine +
-                "    type: REG_DWORD" + Environment.NewLine +
-                "    value: '1'" + Environment.NewLine +
+                "    name: DisableWebSearch" + "\n" +
+                "    type: REG_DWORD" + "\n" +
+                "    value: '1'" + "\n" +
                 "    group: 搜索与联机内容",
-                "    name: DisableWebSearch" + Environment.NewLine +
-                "    type: REG_DWORD" + Environment.NewLine +
+                "    name: DisableWebSearch" + "\n" +
+                "    type: REG_DWORD" + "\n" +
                 "    value: '1'"));
         var act = () => DebloatManifestLoader.Load(workspace.Root);
 

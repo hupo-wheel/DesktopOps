@@ -147,6 +147,8 @@ $items | ConvertTo-Json -Compress -Depth 4
             {
                 try
                 {
+                    // pnputil /export-driver 不会自建目标目录，缺失时以退出码 2 失败（"目标目录缺失或无效"），须先创建。
+                    Directory.CreateDirectory(exportTarget);
                     var result = await _runner.RunAsync(
                         new ProcessRequest
                         {
@@ -158,7 +160,7 @@ $items | ConvertTo-Json -Compress -Depth 4
                     if (!result.Succeeded)
                     {
                         TryDeleteDirectory(exportTarget);
-                        errors.Add($"导出 {first.InfName} 失败（退出码 {result.ExitCode}）：{Tail(result.StandardError)}");
+                        errors.Add($"导出 {first.InfName} 失败（退出码 {result.ExitCode}）：{Tail(result.StandardError, result.StandardOutput)}");
                         continue;
                     }
                 }
@@ -403,10 +405,12 @@ $items | ConvertTo-Json -Compress -Depth 4
             : builder.ToString().ToLower(CultureInfo.InvariantCulture);
     }
 
-    private static string Tail(string text)
+    private static string Tail(params string[] parts)
     {
-        var trimmed = text.Trim();
-        return trimmed.Length <= 240 ? trimmed : trimmed[^240..];
+        var combined = string.Join(" ", parts
+            .Where(part => !string.IsNullOrWhiteSpace(part))
+            .Select(part => part.Trim()));
+        return combined.Length <= 240 ? combined : combined[^240..];
     }
 }
 
