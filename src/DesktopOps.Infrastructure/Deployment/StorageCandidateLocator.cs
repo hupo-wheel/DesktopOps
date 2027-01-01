@@ -27,13 +27,21 @@ public static class StorageCandidateLocator
     /// <summary>卷 GUID 路径前缀（非用户可访问路径，不作为候选）。</summary>
     private const string VolumeGuidPrefix = @"\\?\volume{";
 
-    /// <summary>从磁盘快照提取候选：盘符卷 + 挂载点，按可用空间降序。</summary>
+    /// <summary>从磁盘快照提取候选：盘符卷 + 挂载点，按可用空间降序。排除移动/USB 总线磁盘上的卷。</summary>
     /// <param name="snapshot">磁盘布局快照。</param>
     /// <returns>候选列表（同一路径只保留一条，按空间降序）。</returns>
     public static IReadOnlyList<StorageCandidate> FromSnapshot(EspProbeSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         var byRoot = new Dictionary<string, StorageCandidate>(StringComparer.OrdinalIgnoreCase);
+        var removableDiskNumbers = new HashSet<int>();
+        foreach (var disk in snapshot.Disks)
+        {
+            if (StorageBusProbe.IsRemovableBusType(disk.BusType))
+            {
+                removableDiskNumbers.Add(disk.Number);
+            }
+        }
 
         foreach (var volume in snapshot.Volumes)
         {
@@ -50,6 +58,11 @@ public static class StorageCandidateLocator
 
         foreach (var partition in snapshot.Partitions)
         {
+            if (removableDiskNumbers.Contains(partition.DiskNumber))
+            {
+                continue;
+            }
+
             var volume = DeployTargetPlanner.VolumeForPartition(snapshot, partition);
             if (volume is null)
             {
@@ -69,13 +82,16 @@ public static class StorageCandidateLocator
             }
         }
 
-        return byRoot.Values
+        var result = byRoot.Values
+            .Where(candidate => !IsOnRemovableDisk(candidate.Root, snapshot, removableDiskNumbers))
             .OrderByDescending(item => item.FreeBytes)
             .ThenBy(item => item.Root, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        return result;
     }
 
-    /// <summary>枚举本机就绪盘符作为候选（不依赖 PowerShell；挂载点不可见时的兜底）。</summary>
+    /// <summary>枚举本机就绪盘符作为候选（不依赖 PowerShell；挂载点不可见时的兜底）。排除移动/USB 存储。</summary>
     /// <returns>候选列表（按可用空间降序）。</returns>
     public static IReadOnlyList<StorageCandidate> FromLogicalDrives()
     {
@@ -89,13 +105,18 @@ public static class StorageCandidateLocator
                     continue;
                 }
 
-                if (drive.DriveType is DriveType.CDRom or DriveType.Ram or DriveType.Network)
+                if (drive.DriveType is DriveType.CDRom or DriveType.Ram or DriveType.Network or DriveType.Removable)
                 {
                     continue;
                 }
 
                 var root = MediaStagingPlanner.NormalizeRoot(drive.Name);
                 if (root.Length == 0)
+                {
+                    continue;
+                }
+
+                if (StorageBusProbe.IsRemovableBus(root))
                 {
                     continue;
                 }
@@ -179,6 +200,33 @@ public static class StorageCandidateLocator
 
         return string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
             || full.StartsWith(root + '\\', StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>判断盘符根候选是否位于移动/USB 总线磁盘上（通过分区→磁盘关联）。</summary>
+    private static bool IsOnRemovableDisk(string root, EspProbeSnapshot snapshot, HashSet<int> removableDiskNumbers)
+    {
+        if (removableDiskNumbers.Count == 0 || root.Length != 2 || root[1] != ':')
+        {
+            return false;
+        }
+
+        var letter = root[0];
+        foreach (var partition in snapshot.Partitions)
+        {
+            if (!removableDiskNumbers.Contains(partition.DiskNumber))
+            {
+                continue;
+            }
+
+            var volume = DeployTargetPlanner.VolumeForPartition(snapshot, partition);
+            if (volume is not null
+                && string.Equals(volume.DriveLetter?.TrimEnd(':'), letter.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>归一化 AccessPath 为挂载点候选根；盘符根与卷 GUID 路径返回空串（另有归类）。</summary>
