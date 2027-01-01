@@ -110,6 +110,9 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         ? new SolidColorBrush(Color.FromArgb(0xFF, 0x2E, 0x7D, 0x32))
         : new SolidColorBrush(Color.FromArgb(0xFF, 0xC6, 0x28, 0x28));
 
+    /// <summary>问题明细列表可见性：全部通过时隐藏整个列表，仅显示"通过"。</summary>
+    public Visibility IssuesVisibility => IsPreflightPassed ? Visibility.Collapsed : Visibility.Visible;
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
@@ -212,6 +215,12 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
             PreflightItems.Clear();
             foreach (var check in checks)
             {
+                // 通过项不进列表：全通过时列表整体隐藏，只保留"通过"结论。
+                if (check.Severity == PreflightSeverity.Pass)
+                {
+                    continue;
+                }
+
                 PreflightItems.Add(new PreflightCheckItemViewModel(check.Title, check.Message, check.Severity));
             }
 
@@ -224,6 +233,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
                 : _strings.Format("Review.Confirm.PreflightIssues", warn, fail);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreflightSummary)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPreflightPassed)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IssuesVisibility)));
             return checks;
         }
         finally

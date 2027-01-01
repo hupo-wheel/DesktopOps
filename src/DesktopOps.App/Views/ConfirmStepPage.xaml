@@ -55,7 +55,9 @@
                             Foreground="{x:Bind PreflightSummaryBrush, Mode=OneWay}"
                             Text="{x:Bind PreflightSummary, Mode=OneWay}"
                             TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{x:Bind PreflightItems}">
+                        <ItemsControl
+                            ItemsSource="{x:Bind PreflightItems}"
+                            Visibility="{x:Bind IssuesVisibility}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PreflightCheckItemViewModel">
                                     <Grid
