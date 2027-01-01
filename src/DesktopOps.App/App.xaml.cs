@@ -41,11 +41,12 @@ public partial class App : Application
 
     /// <summary>在主窗口底部显示轻提示；窗口未就绪时忽略。</summary>
     /// <param name="message">提示文案。</param>
-    public void ShowToast(string message)
+    /// <param name="severity">语义级别，决定图标字形。</param>
+    public void ShowToast(string message, Controls.ToastSeverity severity = Controls.ToastSeverity.Success)
     {
         if (_window is MainWindow main)
         {
-            main.ShowToast(message);
+            main.ShowToast(message, severity);
         }
     }
 

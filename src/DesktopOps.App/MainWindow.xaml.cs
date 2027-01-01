@@ -129,7 +129,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>在窗口底部居中显示一条轻提示。</summary>
     /// <param name="message">提示文案。</param>
-    public void ShowToast(string message) => _ = Toast.ShowAsync(message);
+    /// <param name="severity">语义级别，决定图标字形。</param>
+    public void ShowToast(string message, DesktopOps.App.Controls.ToastSeverity severity = DesktopOps.App.Controls.ToastSeverity.Success)
+        => _ = Toast.ShowAsync(message, severity);
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 

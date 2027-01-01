@@ -5,6 +5,15 @@ using Microsoft.UI.Xaml.Media.Animation;
 
 namespace DesktopOps.App.Controls;
 
+/// <summary>浮动通知语义级别，仅影响图标字形（保持中性表面，符合 libadwaita AdwToast 观感）。</summary>
+public enum ToastSeverity
+{
+    Success,
+    Info,
+    Warning,
+    Error
+}
+
 public sealed partial class GnomeToast : UserControl
 {
     private int _version;
@@ -14,10 +23,17 @@ public sealed partial class GnomeToast : UserControl
         InitializeComponent();
     }
 
-    public async Task ShowAsync(string message, int durationMs = 2500)
+    public async Task ShowAsync(string message, ToastSeverity severity = ToastSeverity.Success, int durationMs = 2500)
     {
         var version = ++_version;
         MessageText.Text = message;
+        ToastIcon.Glyph = severity switch
+        {
+            ToastSeverity.Info => "\uE946",
+            ToastSeverity.Warning => "\uE7BA",
+            ToastSeverity.Error => "\uEA39",
+            _ => "\uE73E"
+        };
         ToastRoot.Visibility = Visibility.Visible;
         if (MotionPreferences.AnimationsEnabled)
         {
