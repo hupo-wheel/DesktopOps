@@ -51,6 +51,8 @@
                         </Grid>
                         <TextBlock
                             Style="{StaticResource CaptionTextBlockStyle}"
+                            FontWeight="SemiBold"
+                            Foreground="{x:Bind PreflightSummaryBrush, Mode=OneWay}"
                             Text="{x:Bind PreflightSummary, Mode=OneWay}"
                             TextWrapping="Wrap" />
                         <ItemsControl ItemsSource="{x:Bind PreflightItems}">

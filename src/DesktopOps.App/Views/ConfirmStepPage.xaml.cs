@@ -9,7 +9,9 @@ using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace DesktopOps.App.Views;
@@ -99,6 +101,14 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
 
     /// <summary>是否允许点击「开始执行」（准备工作检查完成后为 true）。</summary>
     public bool CanStart => !_isChecking;
+
+    /// <summary>准备工作检查是否全部通过（决定汇总行文案颜色：通过绿色、有问题红色）。</summary>
+    public bool IsPreflightPassed { get; private set; } = true;
+
+    /// <summary>汇总行颜色：通过用成功绿，有问题用危险红。</summary>
+    public Brush PreflightSummaryBrush => IsPreflightPassed
+        ? new SolidColorBrush(Color.FromArgb(0xFF, 0x2E, 0x7D, 0x32))
+        : new SolidColorBrush(Color.FromArgb(0xFF, 0xC6, 0x28, 0x28));
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -205,11 +215,15 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
                 PreflightItems.Add(new PreflightCheckItemViewModel(check.Title, check.Message, check.Severity));
             }
 
-            var pass = checks.Count(item => item.Severity == PreflightSeverity.Pass);
             var warn = checks.Count(item => item.Severity == PreflightSeverity.Warning);
             var fail = checks.Count(item => item.Severity == PreflightSeverity.Fail);
-            PreflightSummary = _strings.Format("Review.Confirm.PreflightSummary", checks.Count, pass, warn, fail);
+            // 汇总只显示结论：全过就一个"通过"；有问题只报数量，细节由下方问题项展开。
+            IsPreflightPassed = warn == 0 && fail == 0;
+            PreflightSummary = IsPreflightPassed
+                ? _strings.Get("Review.Confirm.PreflightPassed")
+                : _strings.Format("Review.Confirm.PreflightIssues", warn, fail);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreflightSummary)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPreflightPassed)));
             return checks;
         }
         finally
