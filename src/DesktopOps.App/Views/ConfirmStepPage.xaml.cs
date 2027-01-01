@@ -21,6 +21,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private readonly StringResources _strings;
     private DispatcherQueueTimer? _finalConfirmTimer;
     private bool _isChecking;
+    private IReadOnlyList<PreflightCheck>? _lastPreflightChecks;
 
     /// <summary>初始化统一确认页。</summary>
     public ConfirmStepPage()
@@ -192,10 +193,12 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private async Task<IReadOnlyList<PreflightCheck>> RefreshPreflightAsync()
     {
         IsChecking = true;
+        _lastPreflightChecks = null;
         try
         {
             var checks = await _services.PeDeploy.EvaluatePreflightAsync(Pe.CarrierPath, Pe.StagingDirectory)
                 .ConfigureAwait(true);
+            _lastPreflightChecks = checks;
             PreflightItems.Clear();
             foreach (var check in checks)
             {
@@ -307,7 +310,10 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private async void OnStartExecutionClick(object sender, RoutedEventArgs e)
     {
         SetNotice(string.Empty, InfoBarSeverity.Informational);
-        var checks = await RefreshPreflightAsync();
+        // 复用最近一次准备工作检查结果：按钮在检查完成前已禁用，且任何会改变检查结论的操作
+        // （选择载体、重新检查）都会自动刷新缓存，因此点击时无需再跑一遍耗时的系统探测，
+        // 否则会在弹出倒计时确认框前出现 1~2 秒无反馈的卡顿。
+        var checks = _lastPreflightChecks ?? await RefreshPreflightAsync();
         var blocking = checks.Where(check => check.Severity == PreflightSeverity.Fail).ToList();
         if (blocking.Count > 0)
         {
