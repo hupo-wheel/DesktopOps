@@ -59,13 +59,17 @@ public static class StorageBusProbe
             }
 
             var descriptor = Marshal.PtrToStructure<STORAGE_DEVICE_DESCRIPTOR>(buffer);
+            if (descriptor.RemovableMedia)
+            {
+                return true;
+            }
+
             return descriptor.BusType switch
             {
                 7 => true,   // BusTypeUsb
                 9 => true,   // BusTypeSd
                 10 => true,  // BusTypeMmc
                 6 => true,   // BusTypePcmcia
-                11 => true,  // BusTypeVirtual (some card readers)
                 _ => false
             };
         }
@@ -108,8 +112,8 @@ public static class StorageBusProbe
     {
         public uint Version;
         public uint Size;
-        public uint DeviceType;
-        public uint DeviceTypeModifier;
+        public byte DeviceType;
+        public byte DeviceTypeModifier;
         [MarshalAs(UnmanagedType.U1)]
         public bool RemovableMedia;
         [MarshalAs(UnmanagedType.U1)]
