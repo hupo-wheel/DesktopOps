@@ -80,6 +80,7 @@
     <x:String x:Key="Review.FinalItemOptimize">系统优化：{Phases} 个首次登录阶段（{Reboots} 个阶段需重启）</x:String>
     <x:String x:Key="Review.FinalItemOptimizeNone">系统优化：未启用</x:String>
     <x:String x:Key="Review.FinalWaitHint">为防误触，确认按钮将在 10 秒倒计时结束后才可点击。</x:String>
+    <x:String x:Key="Review.FinalRemaining">请等待 {Seconds} 秒后确认…</x:String>
     <x:String x:Key="Review.FinalPrimaryWait">确认开始重装（{Seconds} 秒）</x:String>
     <x:String x:Key="Review.FinalPrimary">确认开始重装</x:String>
     <x:String x:Key="Review.FinalCancel">取消</x:String>

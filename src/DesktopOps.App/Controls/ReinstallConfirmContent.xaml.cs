@@ -26,4 +26,11 @@ public sealed partial class ReinstallConfirmContent : UserControl
         CountdownBar.Maximum = totalSeconds;
         CountdownBar.Value = Math.Clamp(remainingSeconds, 0, totalSeconds);
     }
+
+    /// <summary>更新剩余秒数文案（把倒计时从对话框主按钮移到内容区，避免每秒重排弹出层输入站点导致崩溃）。</summary>
+    /// <param name="text">显示文案。</param>
+    public void SetRemaining(string text)
+    {
+        CountdownText.Text = text;
+    }
 }

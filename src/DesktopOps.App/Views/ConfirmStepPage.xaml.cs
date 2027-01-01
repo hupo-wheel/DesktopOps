@@ -304,13 +304,17 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         var content = new ReinstallConfirmContent();
         content.SetActionItems(await Review.BuildFinalConfirmItemsAsync());
         content.SetCountdown(countdownSeconds, remaining);
+        content.SetRemaining(_strings.Format("Review.FinalRemaining", remaining));
 
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = _strings.Get("Review.FinalConfirmTitle"),
             Content = new ScrollViewer { Content = content, MaxHeight = 460 },
-            PrimaryButtonText = _strings.Format("Review.FinalPrimaryWait", remaining),
+            // 主按钮文案保持固定，倒计时改由内容区文案+进度条呈现：
+            // 每秒改写 PrimaryButtonText 会重建命令栏按钮及其弹出层输入站点(IInputPointerSource)，
+            // 在提权未打包 WinUI 下确定性触发 CoreMessagingXP 原生 fail-fast（闪退）。
+            PrimaryButtonText = _strings.Get("Review.FinalPrimary"),
             PrimaryButtonStyle = Application.Current.Resources["Gnome.DangerButtonStyle"] as Style,
             CloseButtonText = _strings.Get("Review.FinalCancel"),
             DefaultButton = ContentDialogButton.Close,
@@ -323,15 +327,16 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
         timer.Tick += (_, _) =>
         {
             remaining--;
-            content.SetCountdown(countdownSeconds, Math.Max(0, remaining));
+            var shown = Math.Max(0, remaining);
+            content.SetCountdown(countdownSeconds, shown);
+            content.SetRemaining(_strings.Format("Review.FinalRemaining", shown));
             if (remaining > 0)
             {
-                dialog.PrimaryButtonText = _strings.Format("Review.FinalPrimaryWait", remaining);
                 return;
             }
 
             timer.Stop();
-            dialog.PrimaryButtonText = _strings.Get("Review.FinalPrimary");
+            content.SetRemaining(string.Empty);
             dialog.IsPrimaryButtonEnabled = true;
         };
         timer.Start();

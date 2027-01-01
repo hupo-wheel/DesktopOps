@@ -63,6 +63,11 @@
                 Style="{StaticResource CaptionTextBlockStyle}"
                 Text="{StaticResource Review.FinalWaitHint}"
                 TextWrapping="Wrap" />
+            <TextBlock
+                x:Name="CountdownText"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                Text="" />
             <ProgressBar
                 x:Name="CountdownBar"
                 HorizontalAlignment="Stretch"
