@@ -571,8 +571,13 @@ public sealed partial class PeDeployViewModel : ObservableObject
         _deployCompletion = completion;
         try
         {
+            // 立即进入「执行中」态，让开始按钮收起、进度条与状态文案同步出现，
+            // 避免预检耗时期间界面毫无反馈、用户误以为还需再点一次。
             ErrorCard = null;
             ClearDriverSummary();
+            LoopState = ClosedLoopState.Running;
+            LoopStatusSeverity = InfoBarSeverity.Informational;
+            LoopStatusText = _strings.Get("DeployCenter.LoopInitializing");
             RunProgress = 0;
             RunStepIndex = 1;
             Emit(ExecutionLogLevel.Info, _strings.Get("DeployCenter.TraceStart"));

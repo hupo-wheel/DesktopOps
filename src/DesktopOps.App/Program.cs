@@ -13,6 +13,16 @@ public static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // 后台线程/未观察任务的兜底：unobserved 任务异常标记为已观察，避免终结器升级为进程崩溃；
+        // 非 UI 线程逃逸异常在进程终止前尽力落盘，便于事后定位闪退原因。
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            TryWriteCrash($"[unobserved-task] {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}{Environment.NewLine}{e.Exception}{Environment.NewLine}{Environment.NewLine}");
+            e.SetObserved();
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            TryWriteCrash($"[appdomain-thread] {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff} isTerminating={e.IsTerminating}{Environment.NewLine}{e.ExceptionObject}{Environment.NewLine}{Environment.NewLine}");
+
         UiFontBootstrap.ProvisionOnStartup();
         App.StartupArguments = args ?? [];
         WinRT.ComWrappersSupport.InitializeComWrappers();
@@ -22,5 +32,17 @@ public static class Program
             SynchronizationContext.SetSynchronizationContext(context);
             _ = new App();
         });
+    }
+
+    private static void TryWriteCrash(string text)
+    {
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "DesktopOps-crash.log"), text);
+        }
+        catch (Exception)
+        {
+            // 崩溃兜底写盘失败时忽略。
+        }
     }
 }

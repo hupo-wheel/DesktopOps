@@ -16,6 +16,7 @@ namespace DesktopOps.App;
 public partial class App : Application
 {
     private Window? _window;
+    private bool _unhandledGuard;
     private readonly WindowShutdownCoordinator _shutdownCoordinator = new(TimeSpan.FromSeconds(5));
     private readonly BundledFontProvisionResult? _fontProvisioning;
     private AppStartupOptions _startupOptions = new(null, false);
@@ -62,6 +63,9 @@ public partial class App : Application
         }
 
         Services = new AppServices(DispatcherQueue.GetForCurrentThread());
+        // 兜底拦截 UI 线程逃逸异常（async void 事件、定时器 Tick、ContentDialog/选择器 COM 异常等），
+        // 记录后保持界面存活，避免整进程静默闪退。
+        UnhandledException += OnUnhandledException;
         var options = AppStartupOptions.Parse(StartupArguments);
         _startupOptions = options;
         _postLogonGate = EvaluatePostLogonGate(options.PostDeploy);
@@ -310,6 +314,60 @@ public partial class App : Application
         if (args.WindowActivationState != WindowActivationState.Deactivated)
         {
             _ = Services.Theme.RefreshWallpaperAsync();
+        }
+    }
+
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        // 拦截 UI 线程逃逸异常，记录后保持界面存活，避免整进程静默闪退。
+        e.Handled = true;
+        if (_unhandledGuard)
+        {
+            return;
+        }
+
+        _unhandledGuard = true;
+        try
+        {
+            WriteCrashLog(e.Exception);
+            _ = LogUnhandledAsync(e.Exception);
+        }
+        catch (Exception)
+        {
+            // 兜底处理本身失败时不再抛出，避免二次崩溃。
+        }
+        finally
+        {
+            _unhandledGuard = false;
+        }
+
+        ShowToast(Services.Strings.Get("App.UnhandledError"), Controls.ToastSeverity.Error);
+    }
+
+    private async Task LogUnhandledAsync(Exception exception)
+    {
+        try
+        {
+            await Services.Logger.LogAsync(
+                LogEntry.Create(LogLevel.Error, "app.unhandled.exception", exception: exception.ToString()),
+                CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // 记录未捕获异常失败时忽略。
+        }
+    }
+
+    private void WriteCrashLog(Exception exception)
+    {
+        try
+        {
+            var line = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] {exception}{Environment.NewLine}{Environment.NewLine}";
+            File.AppendAllText(Path.Combine(Services.Paths.LogDirectory, "crash.log"), line);
+        }
+        catch (Exception)
+        {
+            // 崩溃日志写入失败不影响主流程。
         }
     }
 

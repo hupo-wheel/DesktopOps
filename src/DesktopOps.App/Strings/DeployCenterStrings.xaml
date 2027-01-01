@@ -66,6 +66,7 @@
     <x:String x:Key="DeployCenter.TerminalExit">↳ 退出码 {Code} · 耗时 {Ms} ms</x:String>
     <x:String x:Key="DeployCenter.TerminalExitTimeout">↳ 退出码 {Code} · 耗时 {Ms} ms（超时）</x:String>
     <x:String x:Key="DeployCenter.TraceStart">开始执行：准备安装环境（预检 → 校验载体 → 注入载荷 → 生成部署计划）。</x:String>
+    <x:String x:Key="DeployCenter.LoopInitializing">正在初始化安装环境（预检中）…</x:String>
     <x:String x:Key="DeployCenter.TracePreflightPassed">预检通过：共 {Count} 项。</x:String>
     <x:String x:Key="DeployCenter.TraceBootRegistered">一次性 PE 引导已写入：{Path}</x:String>
     <x:String x:Key="DeployCenter.ArtifactsHeader">导出配置包与部署计划</x:String>
