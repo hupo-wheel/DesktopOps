@@ -255,7 +255,7 @@ public sealed class DeploymentDraftStoreTests : IDisposable
             "C:",
             "UEFI",
             DateTimeOffset.Parse("2026-12-20T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
-            [new ProbeDisk(0, "Disk", "GPT", true, true, 500L * 1024 * 1024 * 1024, false)],
+            [new ProbeDisk(0, "Disk", "GPT", "NVMe", true, true, 500L * 1024 * 1024 * 1024, false)],
             [new ProbePartition(0, 3, 63L * 1024 * 1024 * 1024, 0, "Basic", null, ["C:"])],
             [new ProbeVolume("C:", "NTFS", "WINDOWS", 63L * 1024 * 1024 * 1024, 10L * 1024 * 1024 * 1024, @"C:\")],
             [new EspCandidate(0, 1, 100L * 1024 * 1024, "FAT32", true, "S:", "ESP")]),

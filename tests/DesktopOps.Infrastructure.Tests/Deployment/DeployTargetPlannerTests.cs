@@ -98,7 +98,7 @@ public sealed class DeployTargetPlannerTests
             "C:",
             firmwareType,
             DateTimeOffset.Parse("2026-12-10T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
-            [new ProbeDisk(0, "Test Disk", partitionStyle, true, true, 512 * Gib, isReadOnly)],
+            [new ProbeDisk(0, "Test Disk", partitionStyle, "NVMe", true, true, 512 * Gib, isReadOnly)],
             partitions,
             volumes,
             candidates);
