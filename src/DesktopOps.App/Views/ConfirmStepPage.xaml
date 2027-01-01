@@ -72,7 +72,8 @@
                                             <TextBlock
                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                 Text="{x:Bind Detail}"
-                                                TextWrapping="Wrap" />
+                                                TextWrapping="Wrap"
+                                                Visibility="{x:Bind DetailVisibility}" />
                                         </StackPanel>
                                         <TextBlock
                                             Grid.Column="1"
