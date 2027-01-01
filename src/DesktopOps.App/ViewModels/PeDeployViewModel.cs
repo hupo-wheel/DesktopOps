@@ -705,7 +705,11 @@ public sealed partial class PeDeployViewModel : ObservableObject
             RunProgress = 72;
             RunStepIndex = 6;
             CenterState = DeploymentCenterState.Prepared;
-            Emit(ExecutionLogLevel.Info, _strings.Get("PeDeploy.LoopAwaitConfirm"));
+            // ConfirmRegisterAsync 的入口守卫只认 AwaitingConfirm 或 Idle+Prepared：
+            // 不切阶段的话自动注册会静默返回，界面永远停在「正在生成 v2 部署计划…」。
+            LoopStage = ClosedLoopStage.AwaitingConfirm;
+            LoopStatusText = _strings.Get("PeDeploy.LoopAwaitConfirm");
+            Emit(ExecutionLogLevel.Info, LoopStatusText);
             // 准备完成后自动写入一次性 PE 引导，无需再手动点「设置重启后自动安装」；
             // 是否重启进入安装仍由用户点击「立即重启开始安装」决定。
             await ConfirmRegisterAsync();
