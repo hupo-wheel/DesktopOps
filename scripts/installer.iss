@@ -1,9 +1,9 @@
 #define AppName "DesktopOps Assistant"
 #ifndef AppVersion
-  #define AppVersion "202701011740 beta"
+  #define AppVersion "202701011750 beta"
 #endif
 #ifndef FileVersion
-  #define FileVersion "2027.01.01.1740"
+  #define FileVersion "2027.01.01.1750"
 #endif
 
 [Setup]
