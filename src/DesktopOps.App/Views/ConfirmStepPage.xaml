@@ -30,6 +30,63 @@
                     Message="{x:Bind NoticeMessage, Mode=OneWay}"
                     Severity="{x:Bind NoticeSeverity, Mode=OneWay}" />
 
+                <!-- 准备工作检查 -->
+                <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
+                    <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
+                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{StaticResource Review.Confirm.PreflightCard}" />
+                            <Button
+                                Grid.Column="1"
+                                Click="OnRecheckClick"
+                                Content="{StaticResource Review.Confirm.Recheck}"
+                                IsEnabled="{x:Bind CanStart, Mode=OneWay}"
+                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
+                        </Grid>
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind PreflightSummary, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{x:Bind PreflightItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PreflightCheckItemViewModel">
+                                    <Grid
+                                        Padding="0,12"
+                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
+                                            <TextBlock
+                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                Text="{x:Bind Title}" />
+                                            <TextBlock
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind Detail}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                                            Text="{x:Bind SeverityText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
                 <!-- 确认要安装的内容 -->
                 <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
                     <StackPanel Spacing="{StaticResource Md3.Spacing.Md}">
@@ -119,62 +176,6 @@
                             Content="修改"
                             Style="{StaticResource Gnome.OutlinedButtonStyle}" />
                     </Grid>
-                </Border>
-
-                <!-- 准备工作检查 -->
-                <Border Style="{StaticResource Gnome.CardStyle}" Padding="24">
-                    <StackPanel Spacing="{StaticResource Md3.Spacing.Sm}">
-                        <Grid ColumnSpacing="{StaticResource Md3.Spacing.Md}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
-                                VerticalAlignment="Center"
-                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                Text="{StaticResource Review.Confirm.PreflightCard}" />
-                            <Button
-                                Grid.Column="1"
-                                Click="OnRecheckClick"
-                                Content="{StaticResource Review.Confirm.Recheck}"
-                                Style="{StaticResource Gnome.OutlinedButtonStyle}" />
-                        </Grid>
-                        <TextBlock
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind PreflightSummary, Mode=OneWay}"
-                            TextWrapping="Wrap" />
-                        <ItemsControl ItemsSource="{x:Bind PreflightItems}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:PreflightCheckItemViewModel">
-                                    <Grid
-                                        Padding="0,12"
-                                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                        BorderThickness="0,1,0,0"
-                                        ColumnSpacing="{StaticResource Md3.Spacing.Lg}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="{StaticResource Md3.Spacing.Xs}">
-                                            <TextBlock
-                                                Style="{StaticResource BodyStrongTextBlockStyle}"
-                                                Text="{x:Bind Title}" />
-                                            <TextBlock
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind Detail}"
-                                                TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <TextBlock
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                            Style="{StaticResource BodyStrongTextBlockStyle}"
-                                            Text="{x:Bind SeverityText}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
                 </Border>
 
                 <!-- 配置包与部署计划（生成 / 导出） -->
@@ -400,6 +401,7 @@
                     HorizontalAlignment="Right"
                     Click="OnStartExecutionClick"
                     Content="{StaticResource Review.Confirm.StartButton}"
+                    IsEnabled="{x:Bind CanStart, Mode=OneWay}"
                     Style="{StaticResource AccentButtonStyle}" />
                 <TextBlock
                     HorizontalAlignment="Right"

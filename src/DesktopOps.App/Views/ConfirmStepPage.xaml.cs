@@ -20,6 +20,7 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     private readonly AppServices _services;
     private readonly StringResources _strings;
     private DispatcherQueueTimer? _finalConfirmTimer;
+    private bool _isChecking;
 
     /// <summary>初始化统一确认页。</summary>
     public ConfirmStepPage()
@@ -78,19 +79,47 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
     /// <summary>页面级提示是否打开。</summary>
     public bool IsNoticeOpen => NoticeMessage.Length > 0;
 
+    /// <summary>准备工作检查是否进行中（期间禁用「开始执行」与「重新检查」，避免检查未跑完就点）。</summary>
+    public bool IsChecking
+    {
+        get => _isChecking;
+        set
+        {
+            if (_isChecking == value)
+            {
+                return;
+            }
+
+            _isChecking = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChecking)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanStart)));
+        }
+    }
+
+    /// <summary>是否允许点击「开始执行」（准备工作检查完成后为 true）。</summary>
+    public bool CanStart => !_isChecking;
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
-        if (OptimizationSelectionMaterializer.EnsureMaterialized(_services.Wizard, AppContext.BaseDirectory))
+        IsChecking = true;
+        try
         {
-            PersistDraft();
-        }
+            if (OptimizationSelectionMaterializer.EnsureMaterialized(_services.Wizard, AppContext.BaseDirectory))
+            {
+                PersistDraft();
+            }
 
-        await ResolvePostInstallSelectionAsync();
-        Review.Generate();
-        await Review.GenerateDeployPlanAsync();
-        await Pe.RefreshAsync();
-        await RefreshPreflightAsync();
+            await ResolvePostInstallSelectionAsync();
+            Review.Generate();
+            await Review.GenerateDeployPlanAsync();
+            await Pe.RefreshAsync();
+            await RefreshPreflightAsync();
+        }
+        finally
+        {
+            IsChecking = false;
+        }
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e)
@@ -162,20 +191,28 @@ public sealed partial class ConfirmStepPage : Page, INotifyPropertyChanged
 
     private async Task<IReadOnlyList<PreflightCheck>> RefreshPreflightAsync()
     {
-        var checks = await _services.PeDeploy.EvaluatePreflightAsync(Pe.CarrierPath, Pe.StagingDirectory)
-            .ConfigureAwait(true);
-        PreflightItems.Clear();
-        foreach (var check in checks)
+        IsChecking = true;
+        try
         {
-            PreflightItems.Add(new PreflightCheckItemViewModel(check.Title, check.Message, check.Severity));
-        }
+            var checks = await _services.PeDeploy.EvaluatePreflightAsync(Pe.CarrierPath, Pe.StagingDirectory)
+                .ConfigureAwait(true);
+            PreflightItems.Clear();
+            foreach (var check in checks)
+            {
+                PreflightItems.Add(new PreflightCheckItemViewModel(check.Title, check.Message, check.Severity));
+            }
 
-        var pass = checks.Count(item => item.Severity == PreflightSeverity.Pass);
-        var warn = checks.Count(item => item.Severity == PreflightSeverity.Warning);
-        var fail = checks.Count(item => item.Severity == PreflightSeverity.Fail);
-        PreflightSummary = _strings.Format("Review.Confirm.PreflightSummary", checks.Count, pass, warn, fail);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreflightSummary)));
-        return checks;
+            var pass = checks.Count(item => item.Severity == PreflightSeverity.Pass);
+            var warn = checks.Count(item => item.Severity == PreflightSeverity.Warning);
+            var fail = checks.Count(item => item.Severity == PreflightSeverity.Fail);
+            PreflightSummary = _strings.Format("Review.Confirm.PreflightSummary", checks.Count, pass, warn, fail);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreflightSummary)));
+            return checks;
+        }
+        finally
+        {
+            IsChecking = false;
+        }
     }
 
     private void SetNotice(string message, InfoBarSeverity severity)
