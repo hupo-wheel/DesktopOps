@@ -80,6 +80,7 @@ public sealed class PostLogonWaitWindow : Window
             Children = { panel }
         };
         AppWindow.Resize(new SizeInt32(620, 400));
+        AppIconService.Apply(this);
 
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(2);

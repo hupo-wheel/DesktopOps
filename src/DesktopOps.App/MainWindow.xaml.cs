@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window
         _navButtons["settings"] = NavSettings;
 
         ConfigureWindow();
+        AppIconService.Apply(this);
         RegisterShortcuts();
         RootGrid.SizeChanged += OnRootSizeChanged;
         ContentFrame.Navigated += OnFrameNavigated;

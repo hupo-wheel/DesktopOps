@@ -28,6 +28,7 @@ OutputBaseFilename=DesktopOps-Setup-win-x64
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\src\DesktopOps.App\Assets\App\desktopops.ico
 UninstallDisplayIcon={app}\DesktopOps.App.exe
 DisableProgramGroupPage=yes
 DisableDirPage=no

@@ -5,6 +5,7 @@
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <RootNamespace>DesktopOps.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\App\desktopops.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -121,6 +122,12 @@
     <!-- 界面字体随应用分发，启动时按当前用户注册，避免目标机未安装字体导致主题字体全部回落。 -->
     <Content Include="Assets\Fonts\**\*.ttf"
              Link="Assets\Fonts\%(RecursiveDir)%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <!-- 应用图标随包分发，运行时窗口图标从输出目录读取（解包应用无 ms-appx）。 -->
+    <Content Include="Assets\App\**"
+             Link="Assets\App\%(RecursiveDir)%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
