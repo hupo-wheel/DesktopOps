@@ -362,8 +362,11 @@ public partial class App : Application
     {
         try
         {
+            // 崩溃落盘属日志写入，必须走统一脱敏（治理测试 LogWriteSourceGovernanceTests 约束）。
             var line = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] {exception}{Environment.NewLine}{Environment.NewLine}";
-            File.AppendAllText(Path.Combine(Services.Paths.LogDirectory, "crash.log"), line);
+            File.AppendAllText(
+                Path.Combine(Services.Paths.LogDirectory, "crash.log"),
+                LogRedactor.RedactText(line));
         }
         catch (Exception)
         {

@@ -8,7 +8,10 @@ public sealed class LogWriteSourceGovernanceTests
     {
         "JsonLineFileLogSink.cs",
         "PeGuidedOrchestrator.cs",
-        "EvidenceRemoteExecutor.cs"
+        "EvidenceRemoteExecutor.cs",
+        // 崩溃兜底落盘：进程可能已不可用，无法走结构化日志器，但内容同样经 LogRedactor 脱敏。
+        "Program.cs",
+        "App.xaml.cs"
     };
 
     [Fact]

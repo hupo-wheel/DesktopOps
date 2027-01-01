@@ -38,7 +38,10 @@ public static class Program
     {
         try
         {
-            File.AppendAllText(Path.Combine(Path.GetTempPath(), "DesktopOps-crash.log"), text);
+            // 崩溃落盘属日志写入，必须走统一脱敏（治理测试 LogWriteSourceGovernanceTests 约束）。
+            File.AppendAllText(
+                Path.Combine(Path.GetTempPath(), "DesktopOps-crash.log"),
+                DesktopOps.Core.Logging.LogRedactor.RedactText(text));
         }
         catch (Exception)
         {
