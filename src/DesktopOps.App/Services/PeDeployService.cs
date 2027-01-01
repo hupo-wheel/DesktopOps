@@ -182,7 +182,10 @@ public sealed class PeDeployService
         _driverPreparation = driverPreparation;
         _virtualMachine = virtualMachine;
         _storageControllers = storageControllers;
-        _mediaStager = new DeploymentMediaStager(isoMounter);
+        // 候选卷 = 就绪盘符 + 向导快照中的 NTFS 挂载点（挂载点卷无盘符也可选为介质落位目标）。
+        _mediaStager = new DeploymentMediaStager(
+            isoMounter,
+            () => DeploymentMediaStager.EnumerateDrivesAndMountPoints(session.DeployTarget.Snapshot));
     }
 
     /// <summary>引导工件目录（计划/报告/状态）。</summary>
@@ -577,6 +580,17 @@ public sealed class PeDeployService
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 // 作业状态记录失败不阻断计划生成（计划文件已落盘）。
+            }
+
+            // 计划书容灾副本：PE 内盘符漂移/磁盘离线时，系统盘暂存目录可能不可达，介质卷上的副本仍可命中。
+            var reserveError = TryStagePlanReserveCopy(stagingDirectory, mediaStage?.MediaRoot);
+            if (reserveError is not null)
+            {
+                progress?.Report("计划书容灾副本未写入（不影响主暂存）：" + reserveError);
+            }
+            else if (mediaStage is not null)
+            {
+                progress?.Report("计划书容灾副本已写入介质卷：" + PlanReserveDirectoryOf(mediaStage.MediaRoot));
             }
 
             PersistJobDraft(jobId, options);
@@ -1909,6 +1923,77 @@ public sealed class PeDeployService
 
     private static PeDeployPrepareResult FailPrepare(string error)
         => new(false, string.Empty, string.Empty, 0, null, [error]);
+
+    /// <summary>介质卷上的计划书容灾目录（介质根去掉 DesktopOpsMedia 后的同级 DesktopOpsPE）。</summary>
+    /// <param name="mediaRoot">介质根（如 D:\DesktopOpsMedia 或 C:\Mount\Data\DesktopOpsMedia）。</param>
+    /// <returns>容灾目录；无法推导时返回空串。</returns>
+    internal static string PlanReserveDirectoryOf(string mediaRoot)
+    {
+        if (string.IsNullOrWhiteSpace(mediaRoot))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = mediaRoot.TrimEnd('\\');
+        var parent = Path.GetDirectoryName(trimmed);
+        if (string.IsNullOrEmpty(parent))
+        {
+            return string.Empty;
+        }
+
+        return Path.Combine(parent, "DesktopOpsPE");
+    }
+
+    /// <summary>把暂存目录内容（计划 + 模板 + 信任公钥）复制到介质卷的容灾目录（best-effort）。</summary>
+    /// <param name="stagingDirectory">主暂存目录。</param>
+    /// <param name="mediaRoot">介质根（可为 null：Probe 模式不落位介质）。</param>
+    /// <returns>失败原因；成功或无需执行时为 null。</returns>
+    private static string? TryStagePlanReserveCopy(string stagingDirectory, string? mediaRoot)
+    {
+        var reserve = PlanReserveDirectoryOf(mediaRoot ?? string.Empty);
+        if (reserve.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var stagingFull = Path.GetFullPath(stagingDirectory.Trim());
+            var reserveFull = Path.GetFullPath(reserve);
+            if (string.Equals(stagingFull.TrimEnd('\\'), reserveFull.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                return null; // 介质与暂存同卷同目录：无需副本。
+            }
+
+            Directory.CreateDirectory(reserveFull);
+            foreach (var file in Directory.EnumerateFiles(stagingFull, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(stagingFull, file);
+                if (!relative.StartsWith("security", StringComparison.OrdinalIgnoreCase)
+                    && !relative.StartsWith("templates", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(relative, "deploy-plan.json", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(relative, "unattend.xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue; // 只复制计划链所需工件，驱动备份等大目录留在原卷。
+                }
+
+                var target = Path.Combine(reserveFull, relative);
+                var targetDirectory = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(targetDirectory))
+                {
+                    Directory.CreateDirectory(targetDirectory);
+                }
+
+                File.Copy(file, target, overwrite: true);
+            }
+
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return exception.Message;
+        }
+    }
 
     private static string DefaultIfBlank(string? value, string fallback)
         => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();

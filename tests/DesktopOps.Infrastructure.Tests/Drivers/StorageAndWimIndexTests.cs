@@ -48,6 +48,39 @@ public sealed class StorageAndWimIndexTests
     }
 
     [Fact]
+    public void Array_Mode_Packages_Are_Picked_For_Dual_Mode_Injection_Even_When_Not_In_Raid_Mode()
+    {
+        // 规则令牌来自 manifests/drivers/storage-controllers.yaml 的 packageContains。
+        var rules = new List<StorageControllerRule>
+        {
+            new("intel-vmd", StorageControllerKind.IntelVmd, "VEN_8086", ["Intel(R) VMD"], ["iaStorVD"],
+                ["iaStorVD", "iaStorAC", "iaStorAHCI", "iastor", "Intel(R) Rapid Storage"]),
+            new("amd-raid", StorageControllerKind.AmdRaid, "VEN_1022", ["AMD RAID"], ["rcraid"],
+                ["rcraid", "amdraid", "rcbottom"])
+        };
+        var packages = new List<DriverPackageRecord>
+        {
+            Pkg("iaStorVD.inf", @"D:\drv\vmd", []),
+            Pkg("iaStorAC.inf", @"D:\drv\rst", []),
+            Pkg("rcraid.inf", @"D:\drv\amdraid", []),
+            Pkg("hdxrt.inf", @"D:\drv\audio", []),
+            Pkg("e1d.inf", @"D:\drv\nic", [])
+        };
+
+        // 当前处于 AHCI/NVMe（无需注入）时，仍应识别出阵列驱动做双模式预注入。
+        StorageDriverMatcher
+            .FindArrayModeDriverDirectories(rules, packages)
+            .Should()
+            .BeEquivalentTo([@"D:\drv\amdraid", @"D:\drv\rst", @"D:\drv\vmd"]);
+
+        // 无令牌规则（清单缺失）时不猜测、不注入。
+        StorageDriverMatcher
+            .FindArrayModeDriverDirectories([], packages)
+            .Should()
+            .BeEmpty();
+    }
+
+    [Fact]
     public void Wim_Index_Selection_Never_Falls_Back_To_1()
     {
         const string dismText = """

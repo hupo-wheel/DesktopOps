@@ -294,6 +294,21 @@ public sealed class DeployStageExecutor
                     [], TimeSpan.FromMinutes(10), null, cancellationToken).ConfigureAwait(false);
         }
 
+        if (!options.DryRun
+            && wpeinitStep.IsBlocking
+            && string.IsNullOrWhiteSpace(request.ShareUnc)
+            && string.IsNullOrWhiteSpace(request.ShareLetter))
+        {
+            // PE 缺网卡驱动时 wpeinit 网络初始化失败很常见；纯本地介质部署不需要网络，不因此中断部署链。
+            wpeinitStep = wpeinitStep with
+            {
+                Outcome = StageStepOutcome.Skipped,
+                Message = "wpeinit 网络初始化失败（本地介质部署不需要网络，已继续执行；若后续需要共享介质，请确认 PE 已含网卡驱动）。"
+                    + "原始输出：" + (wpeinitStep.Message ?? "无")
+                    + "；钩子日志见 X:\\DesktopOps\\hook.log"
+            };
+        }
+
         Record(wpeinitStep, StageExitCodes.Failure);
         if (!options.DryRun && wpeinitStep.IsBlocking)
         {
@@ -851,7 +866,79 @@ public sealed class DeployStageExecutor
 
         Record(unattendStep, StageExitCodes.Failure);
 
+        // D13 部署缓存清理（仅整体成功且非 dry-run）：删除介质卷上的落位介质、计划容灾副本与临时镜像目录。
+        // 仅删除本工具创建且路径精确匹配的目录；失败只记录，不阻断（此时部署已完成）。
+        var cleanupStep = BuildMediaCacheCleanupStep(options, mediaResolved ? mediaRoot : string.Empty, cancellationToken);
+        Record(cleanupStep, StageExitCodes.Failure);
+
         return Finish();
+    }
+
+    /// <summary>
+    /// 构造部署缓存清理步骤：介质根（&lt;卷&gt;\DesktopOpsMedia）、同卷计划容灾副本（&lt;卷&gt;\DesktopOpsPE）
+    /// 与格式化前的临时镜像目录（&lt;卷&gt;\DesktopOps-Temp）。
+    /// </summary>
+    private static StageStepResult BuildMediaCacheCleanupStep(
+        StageExecutionOptions options,
+        string mediaRoot,
+        CancellationToken cancellationToken)
+    {
+        const string StepId = "D13.cache-cleanup";
+        const string Title = "清理部署缓存目录";
+        if (options.DryRun || string.IsNullOrWhiteSpace(mediaRoot))
+        {
+            return new StageStepResult(
+                StepId, Title, "（dry-run 或未解析介质）",
+                StageStepOutcome.Skipped, null,
+                "dry-run 或介质未解析：不删除任何目录。", null);
+        }
+
+        var targets = new List<string>();
+        var mediaDirectory = mediaRoot.TrimEnd('\\');
+        var volumeRoot = Path.GetDirectoryName(mediaDirectory);
+        if (!string.IsNullOrEmpty(volumeRoot)
+            && string.Equals(Path.GetFileName(mediaDirectory), MediaLocator.MediaDirectoryName, StringComparison.OrdinalIgnoreCase))
+        {
+            targets.Add(mediaDirectory);
+            targets.Add(Path.Combine(volumeRoot, "DesktopOpsPE"));
+            targets.Add(Path.Combine(volumeRoot, "DesktopOps-Temp"));
+        }
+
+        if (targets.Count == 0)
+        {
+            return new StageStepResult(
+                StepId, Title, "（介质根不是 DesktopOpsMedia 布局）",
+                StageStepOutcome.Skipped, null,
+                "介质根不是本工具创建的 DesktopOpsMedia 目录：不删除任何目录。", null);
+        }
+
+        var removed = new List<string>();
+        var failed = new List<string>();
+        foreach (var target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (Directory.Exists(target))
+                {
+                    Directory.Delete(target, recursive: true);
+                    removed.Add(Path.GetFileName(target));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(Path.GetFileName(target) + "（" + exception.Message + "）");
+            }
+        }
+
+        var message = removed.Count > 0
+            ? "已清理：" + string.Join("、", removed) + (failed.Count > 0 ? "；未能清理：" + string.Join("、", failed) : "。")
+            : failed.Count > 0
+                ? "未能清理：" + string.Join("、", failed) + "（不影响已完成的部署，可稍后手动删除）。"
+                : "无本工具创建的缓存目录需要清理。";
+        return new StageStepResult(
+            StepId, Title, "删除 " + string.Join("、", targets),
+            StageStepOutcome.Executed, null, message, null);
     }
 
     private static bool IsWin7Media(string mediaRoot, ImageFileFormat format)

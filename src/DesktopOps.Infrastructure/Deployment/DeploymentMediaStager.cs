@@ -127,11 +127,13 @@ public static class MediaStagingPlanner
     /// <param name="targetDriveRoot">目标分区盘符根。</param>
     /// <param name="candidates">固定磁盘候选。</param>
     /// <param name="imageBytes">install 映像字节数。</param>
+    /// <param name="sourceImagePath">源镜像路径（可选）；承载该路径的候选被排除，避免同盘复制出两份镜像。</param>
     /// <returns>选中的盘符根（如 D:）；无可用时为 null。</returns>
     public static string? ChooseDestinationRoot(
         string targetDriveRoot,
         IEnumerable<MediaDriveCandidate> candidates,
-        long imageBytes)
+        long imageBytes,
+        string? sourceImagePath = null)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         var target = NormalizeRoot(targetDriveRoot);
@@ -140,11 +142,17 @@ public static class MediaStagingPlanner
         long bestFree = -1;
         foreach (var candidate in candidates)
         {
-            var normalized = NormalizeCandidate(candidate.Root);
+            var normalized = NormalizeCandidateRoot(candidate.Root);
             if (normalized.Length == 0
                 || string.Equals(normalized, target, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(sourceImagePath)
+                && StorageCandidateLocator.Covers(normalized, sourceImagePath))
+            {
+                continue; // 源镜像就在该卷上：再复制一份等于同盘两份。
             }
 
             if (candidate.FreeBytes < required)
@@ -162,7 +170,7 @@ public static class MediaStagingPlanner
         return best;
     }
 
-    private static string NormalizeCandidate(string? root)
+    internal static string NormalizeCandidateRoot(string? root)
     {
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -204,28 +212,39 @@ public sealed class DeploymentMediaStager
     /// <summary>枚举本机就绪固定磁盘（含可用空间）。</summary>
     /// <returns>候选列表。</returns>
     public static IReadOnlyList<MediaDriveCandidate> EnumerateFixedDrives()
+        => EnumerateDrivesAndMountPoints(null);
+
+    /// <summary>枚举候选卷：就绪磁盘盘符 + 快照中的 NTFS 挂载点（挂载点卷无盘符时仍可选用）。</summary>
+    /// <param name="snapshot">磁盘布局快照（可选；向导探测结果，用于发现挂载点卷）。</param>
+    /// <returns>候选列表（按可用空间降序）。</returns>
+    public static IReadOnlyList<MediaDriveCandidate> EnumerateDrivesAndMountPoints(EspProbeSnapshot? snapshot)
     {
-        var list = new List<MediaDriveCandidate>();
-        foreach (var drive in DriveInfo.GetDrives())
+        var merged = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var candidate in StorageCandidateLocator.FromLogicalDrives())
         {
-            try
+            merged[candidate.Root] = candidate.FreeBytes;
+        }
+
+        if (snapshot is not null)
+        {
+            foreach (var candidate in StorageCandidateLocator.FromSnapshot(snapshot))
             {
-                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                if (candidate.Kind != StorageCandidateKind.MountPoint)
                 {
                     continue;
                 }
 
-                list.Add(new MediaDriveCandidate(drive.Name.TrimEnd('\\'), drive.AvailableFreeSpace));
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
+                if (!merged.TryGetValue(candidate.Root, out var known) || candidate.FreeBytes > known)
+                {
+                    merged[candidate.Root] = candidate.FreeBytes;
+                }
             }
         }
 
-        return list;
+        return merged
+            .Select(entry => new MediaDriveCandidate(entry.Key, entry.Value))
+            .OrderByDescending(item => item.FreeBytes)
+            .ToList();
     }
 
     /// <summary>执行落位（幂等：已有同大小文件直接复用；目标分区永不被选用）。</summary>
@@ -262,7 +281,7 @@ public sealed class DeploymentMediaStager
             }
 
             return await Task.Run(
-                () => CopyImage(sourceFull, extension, target, progress, request.SourceSha256),
+                () => CopyImage(sourceFull, extension, target, progress, request.SourceSha256, sourceFull),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -278,8 +297,9 @@ public sealed class DeploymentMediaStager
             var wim = mountedRoot + "\\sources\\install.wim";
             if (File.Exists(wim))
             {
+                // 排除 ISO 文件所在卷：否则大 ISO 与解出的 wim 同盘共存。
                 return await Task.Run(
-                    () => CopyImage(wim, ".wim", target, progress, request.SourceSha256),
+                    () => CopyImage(wim, ".wim", target, progress, request.SourceSha256, sourceFull),
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -287,7 +307,7 @@ public sealed class DeploymentMediaStager
             if (File.Exists(esd))
             {
                 return await Task.Run(
-                    () => CopyImage(esd, ".esd", target, progress, request.SourceSha256),
+                    () => CopyImage(esd, ".esd", target, progress, request.SourceSha256, sourceFull),
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -302,16 +322,17 @@ public sealed class DeploymentMediaStager
         string extension,
         string targetRoot,
         IProgress<string>? progress,
-        string? sourceSha256)
+        string? sourceSha256,
+        string? excludePath)
     {
         var size = new FileInfo(sourceImageFile).Length;
-        var destination = MediaStagingPlanner.ChooseDestinationRoot(targetRoot, _drives(), size);
+        var destination = MediaStagingPlanner.ChooseDestinationRoot(targetRoot, _drives(), size, excludePath);
         if (destination is null)
         {
             var requiredGb = (size + MediaStagingPlanner.ReserveBytes) / (1024d * 1024 * 1024);
             return Fail(string.Create(
                 CultureInfo.InvariantCulture,
-                $"未找到可存放安装介质的非目标分区（需要至少 {requiredGb:F1} GB 可用空间；请准备数据分区或外接磁盘）。"));
+                $"未找到可存放安装介质的非目标分区（需要至少 {requiredGb:F1} GB 可用空间；目标分区与镜像源所在卷都会被排除。请准备数据分区或外接磁盘）。"));
         }
 
         var mediaRoot = destination + "\\" + MediaStagingPlanner.MediaDirectoryName;

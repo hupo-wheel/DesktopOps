@@ -161,7 +161,8 @@ public sealed record StorageControllerRule(
     StorageControllerKind Kind,
     string? VendorToken,
     IReadOnlyList<string> NameContains,
-    IReadOnlyList<string> ServiceContains);
+    IReadOnlyList<string> ServiceContains,
+    IReadOnlyList<string>? PackageContains = null);
 
 /// <summary>存储控制器探测结果。</summary>
 public sealed record StorageControllerInfo(

@@ -184,7 +184,9 @@ public static class DeploymentPreflightEvaluator
                 ? string.Empty
                 : "（" + facts.StorageControllerName + "）";
             return new("drivers", "驱动与存储控制器", PreflightSeverity.Pass,
-                "存储控制器无需额外阵列驱动" + name + "；将自动备份当前系统驱动。", null);
+                "存储控制器无需额外阵列驱动" + name + "；将自动备份当前系统驱动，"
+                + "若备份中含 Intel RST/VMD 或 AMD RAID 驱动，会一并离线注入新系统（双模式防护：日后 BIOS 改回阵列模式也能启动）。",
+                null);
         }
 
         if (facts.StorageDriverAvailable)

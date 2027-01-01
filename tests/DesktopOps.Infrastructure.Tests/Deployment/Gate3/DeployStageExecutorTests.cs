@@ -144,7 +144,7 @@ public sealed class DeployStageExecutorTests
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
             "D09b.drivers", "D09c.packages", "D09d.bcd-approval-consume", "D09e.clear-esp-bcd",
-            "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D10.bcdboot", "D11.feature", "D12.unattend", "D13.cache-cleanup");
         report.Steps.Single(step => step.StepId == "D00.firmware").Message.Should().Contain("UEFI");
         report.Steps.Single(step => step.StepId == "D01.wpeinit").Message.Should().Contain("跳过");
         report.Steps.Single(step => step.StepId == "D02.share").Message.Should().Contain("跳过");
@@ -177,7 +177,7 @@ public sealed class DeployStageExecutorTests
         report.Blocked.Should().BeTrue();
         report.ExitCode.Should().Be(3);
         report.Steps.Single(step => step.StepId == "D04.env-check").Outcome.Should().Be(StageStepOutcome.Blocked);
-        report.Steps[^1].StepId.Should().Be("D12.unattend");
+        report.Steps[^1].StepId.Should().Be("D13.cache-cleanup");
         runner.VerifyNoOtherCalls();
     }
 
@@ -583,7 +583,7 @@ public sealed class DeployStageExecutorTests
             "D01.wpeinit", "D02.share", "D03.assign-letters", "D04.env-check", "D05.elevation-check",
             "D06.confirm-tokens", "D07.verify-layout", "D08.format", "D09.apply-image",
             "D09b.drivers", "D09c.packages", "D09d.bcd-approval-consume", "D09e.clear-esp-bcd",
-            "D10.bcdboot", "D11.feature", "D12.unattend");
+            "D10.bcdboot", "D11.feature", "D12.unattend", "D13.cache-cleanup");
         requests.Select(request => request.FileName).Should().Equal(
             "ipconfig.exe", "wpeinit.exe", "net.exe", "net.exe", "diskpart.exe", "diskpart.exe", "diskpart.exe",
             "dism.exe", "bcdboot.exe", "dism.exe");
