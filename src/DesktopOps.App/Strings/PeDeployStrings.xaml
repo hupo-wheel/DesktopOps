@@ -19,7 +19,8 @@
     <x:String x:Key="PeDeploy.WimPathHint">例如 C:\p5c-build\pe-out\DesktopOpsPE.wim（由 desktopops pe build 产出）</x:String>
     <x:String x:Key="PeDeploy.SdiPath">BOOT.SDI 路径（可选）</x:String>
     <x:String x:Key="PeDeploy.SdiPathHint">留空则取 WIM 同目录下的 BOOT.SDI</x:String>
-    <x:String x:Key="PeDeploy.Staging">暂存目录（必须在系统盘）</x:String>
+    <x:String x:Key="PeDeploy.Staging">暂存目录（计划书，必须在系统盘；进入 PE 后盘符可能变化，会自动按卷与挂载点枚举查找）</x:String>
+    <x:String x:Key="PeDeploy.MediaCacheHint">安装介质与计划书副本会自动放到空间较大的非目标分区（含挂载点卷，排除镜像源所在卷），部署成功后自动删除。</x:String>
     <x:String x:Key="PeDeploy.DescriptionLabel">引导条目描述</x:String>
     <x:String x:Key="PeDeploy.Mode">PE 内运行模式</x:String>
     <x:String x:Key="PeDeploy.ModeManual">手动确认（manual）</x:String>
@@ -86,7 +87,7 @@
     <x:String x:Key="PeDeploy.UnregisterApplyOk">PE 引导已卸载：{PlanFile}</x:String>
     <x:String x:Key="PeDeploy.RegisterFailed">注册 PE 引导失败：{Message}</x:String>
     <x:String x:Key="PeDeploy.UnregisterFailed">卸载 PE 引导失败：{Message}</x:String>
-    <x:String x:Key="PeDeploy.RegisterNextStep">后续：请手动重启进入 PE；PE 钩子将读取暂存目录的 deploy-plan.json 并按所选模式执行，部署结果写入 X:\DesktopOps 与 deploy-result.json。</x:String>
+    <x:String x:Key="PeDeploy.RegisterNextStep">后续：请手动重启进入 PE；PE 钩子会读取暂存目录的 deploy-plan.json（PE 内盘符变化时会自动枚举所有卷与挂载点，并尝试联机磁盘补盘符），部署结果写入 X:\DesktopOps 与 deploy-result.json。注意：完成部署前请勿在 BIOS 更改存储控制器模式（阵列/VMD/AHCI），否则 PE 内可能看不到磁盘。</x:String>
     <x:String x:Key="PeDeploy.UnregisterNextStep">已恢复原 bootsequence 并清理本应用写入的条目与暂存内容。</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterTitle">确认写入 PE 引导</x:String>
     <x:String x:Key="PeDeploy.ConfirmRegisterIntro">即将修改本机 BCD 引导配置（需管理员权限）。该操作会写入一次性 PE 引导，下次启动将进入 WinPE。</x:String>

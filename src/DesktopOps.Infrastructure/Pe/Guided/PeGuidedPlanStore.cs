@@ -14,7 +14,12 @@ public static class PeGuidedPlanStore
     /// <summary>结果文件名。</summary>
     public const string ResultFileName = "deploy-result.json";
 
-    /// <summary>计划默认暂存根（PE 内盘符漂移，逐一枚举）。</summary>
+    /// <summary>暂存目录名（卷根下的约定目录）。</summary>
+    public const string StagingDirectoryName = "DesktopOpsPE";
+
+    /// <summary>
+    /// 计划兜底暂存根（仅作最低兜底：PE 内盘符会漂移，主路径一律走 <see cref="EnumerateLiveStagingRoots"/>）。
+    /// </summary>
     public static IReadOnlyList<string> DefaultStagingRoots { get; } =
     [
         @"C:\DesktopOpsPE",
@@ -22,6 +27,48 @@ public static class PeGuidedPlanStore
         @"E:\DesktopOpsPE",
         @"F:\DesktopOpsPE"
     ];
+
+    /// <summary>
+    /// 枚举实际存在的暂存根：本机全部就绪盘符（不限于 C-F）+ 额外根（如挂载点）+ 兜底根，按可用空间降序去重。
+    /// </summary>
+    /// <param name="extraRoots">额外候选根（卷根或挂载点，可选）。</param>
+    /// <returns>候选暂存根列表（形如 E:\DesktopOpsPE）。</returns>
+    public static IReadOnlyList<string> EnumerateLiveStagingRoots(IEnumerable<string>? extraRoots = null)
+    {
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string root)
+        {
+            var normalized = root.TrimEnd('\\');
+            if (normalized.Length == 0 || !seen.Add(normalized))
+            {
+                return;
+            }
+
+            ordered.Add(normalized + "\\" + StagingDirectoryName);
+        }
+
+        foreach (var candidate in StorageCandidateLocator.FromLogicalDrives())
+        {
+            Add(candidate.Root);
+        }
+
+        if (extraRoots is not null)
+        {
+            foreach (var root in extraRoots)
+            {
+                Add(root);
+            }
+        }
+
+        foreach (var root in DefaultStagingRoots)
+        {
+            Add(Path.GetDirectoryName(root) ?? root);
+        }
+
+        return ordered;
+    }
 
     internal static JsonSerializerOptions JsonOptions { get; } = new()
     {

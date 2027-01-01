@@ -71,7 +71,8 @@ public static class DriverManifestLoader
                 kind,
                 string.IsNullOrWhiteSpace(item.VendorToken) ? null : item.VendorToken.Trim(),
                 Clean(item.NameContains),
-                Clean(item.ServiceContains)));
+                Clean(item.ServiceContains),
+                Clean(item.PackageContains)));
         }
 
         return rules;
@@ -240,6 +241,8 @@ public static class DriverManifestLoader
         public List<string>? NameContains { get; set; }
 
         public List<string>? ServiceContains { get; set; }
+
+        public List<string>? PackageContains { get; set; }
     }
 
     private sealed class VirtualizationDocument : DriverManifestDocument

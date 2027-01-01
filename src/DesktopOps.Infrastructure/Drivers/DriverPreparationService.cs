@@ -134,6 +134,22 @@ public sealed class DriverPreparationService
             notes.Add("检测到阵列/VMD 控制器但备份中未找到匹配驱动（按 VEN+DEV 精确匹配）：需在写盘前阻断。");
         }
 
+        // 双模式预注入：当前不在阵列模式（BIOS 已切 AHCI/NVMe 或从未开启）时，
+        // 仍把备份中的 Intel RST/VMD、AMD RAID 驱动离线注入新系统，避免日后 BIOS 误改回阵列模式导致蓝屏。
+        var arrayModeRules = DriverManifestLoader.LoadStorageControllerRules(manifestDirectory);
+        var arrayModeDirectories = StorageDriverMatcher.FindArrayModeDriverDirectories(arrayModeRules, backup.Packages);
+        if (arrayModeDirectories.Count > 0)
+        {
+            notes.Add("双模式防护：已从驱动备份识别 " + arrayModeDirectories.Count
+                + " 个阵列（Intel RST/VMD、AMD RAID）驱动包，将随安装镜像离线注入新系统；"
+                + "装完后 BIOS 在 AHCI 与阵列模式之间切换均可启动。");
+        }
+        else if (!storage.RequiresDriverInjection)
+        {
+            notes.Add("双模式防护：备份中未发现阵列（Intel RST/VMD、AMD RAID）驱动包；"
+                + "装完后请勿在 BIOS 改回阵列模式（含清 CMOS 恢复出厂默认），否则新系统可能蓝屏（INACCESSIBLE_BOOT_DEVICE）。");
+        }
+
         if (!backup.Succeeded)
         {
             notes.AddRange(backup.Errors);
@@ -185,7 +201,10 @@ public sealed class DriverPreparationService
             decisions,
             notes)
         {
-            OfflineBackupDirectories = pipelineResult.OfflineBackupDirectories,
+            OfflineBackupDirectories = pipelineResult.OfflineBackupDirectories
+                .Concat(arrayModeDirectories)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
             DownloadedDriverDirectories = pipelineResult.DownloadedDriverDirectories,
             DeferredDriverDirectories = pipelineResult.DeferredDriverDirectories,
             DecisionReport = pipelineResult.Report,

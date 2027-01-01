@@ -32,8 +32,11 @@ public sealed class PeManifestLoaderTests
         content.Should().Contain("%ProgramFiles%\\DesktopOps\\DesktopOps.Cli.exe");
         content.Should().Contain("start \"DesktopOps PE deploy\" cmd /k");
         content.Should().Contain("pe-guided --auto --force");
-        content.Should().Contain("call :write C probe");
-        content.Should().Contain("call :write C payload");
+        // 钩子不再写死 C-F：PE 内盘符会漂移，必须全字母枚举（暂存目录可能在任意盘符下）。
+        content.Should().Contain("do call :write %%L probe");
+        content.Should().Contain("do call :write %%L payload");
+        content.Should().Contain("for %%L in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z)");
+        content.Should().NotContain("call :write C probe");
         content.Should().Contain("start \"DesktopOps PE probe\" cmd /k");
     }
 

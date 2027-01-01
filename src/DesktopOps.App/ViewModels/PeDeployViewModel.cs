@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DesktopOps.App.Services;
@@ -124,8 +125,10 @@ public sealed partial class PeDeployViewModel : ObservableObject
         _injectedSdiPath = string.IsNullOrWhiteSpace(_draft.InjectedSdiPath) ? null : _draft.InjectedSdiPath;
         TargetText = strings.Get("PeDeploy.TargetLoading");
         BootStatusText = string.Empty;
-        StatusMessage = string.Empty;
-        StatusSeverity = InfoBarSeverity.Informational;
+        StatusMessage = DraftStagingWarning(_draft.StagingDirectory) ?? string.Empty;
+        StatusSeverity = DraftStagingWarning(_draft.StagingDirectory) is null
+            ? InfoBarSeverity.Informational
+            : InfoBarSeverity.Warning;
         ReportText = string.Empty;
         LoopStage = ClosedLoopStage.None;
         LoopStatusText = string.Empty;
@@ -1218,6 +1221,33 @@ public sealed partial class PeDeployViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(text))
         {
             LogEmitted?.Invoke(level, text);
+        }
+    }
+
+    /// <summary>草稿中的暂存目录若指向当前不存在的盘符/路径，返回警告文案（不强改用户输入）。</summary>
+    /// <param name="draftStaging">草稿记录的暂存目录。</param>
+    /// <returns>警告文案；无需警告时为 null。</returns>
+    private static string? DraftStagingWarning(string? draftStaging)
+    {
+        if (string.IsNullOrWhiteSpace(draftStaging))
+        {
+            return null;
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(draftStaging.Trim());
+            var root = Path.GetPathRoot(full);
+            if (string.IsNullOrEmpty(root) || Directory.Exists(root))
+            {
+                return null;
+            }
+
+            return "上次使用的暂存目录 " + full + " 所在盘符当前不存在（可能已拔盘或重装后盘符变化）；请确认后再开始准备。";
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return "上次使用的暂存目录路径非法：" + draftStaging;
         }
     }
 

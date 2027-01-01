@@ -5,6 +5,8 @@ metadata:
   displayName: 存储控制器（Intel VMD / AMD RAID）识别清单
   description: 用于判断目标磁盘是否处于 VMD/AMD RAID 模式并需要注入阵列驱动
 rules:
+  # packageContains 仅用于「双模式预注入」：从驱动备份中挑选阵列类驱动包离线注入新系统，
+  # 使装机后 BIOS 误改回阵列模式也不蓝屏；控制器模式识别仍只看 nameContains/serviceContains。
   - id: intel-vmd
     kind: IntelVmd
     vendorToken: 'VEN_8086'
@@ -14,6 +16,14 @@ rules:
       - 'VMD Controller'
     serviceContains:
       - 'iaStorVD'
+    packageContains:
+      - 'iaStorVD'
+      - 'iaStorAC'
+      - 'iaStorAHCI'
+      - 'iastor'
+      - 'Intel(R) Rapid Storage'
+      - 'Volume Management Device'
+      - 'Intel(R) VMD'
   - id: amd-raid
     kind: AmdRaid
     vendorToken: 'VEN_1022'

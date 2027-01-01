@@ -41,6 +41,7 @@ public sealed class PeGuidedOrchestrator
     private readonly StageDeployRunner _runDeploy;
     private readonly IPeGuidedProgress? _progress;
     private readonly IBcdTrustAnchorStager _trustAnchorStager;
+    private readonly Func<IReadOnlyList<string>> _stagingRoots;
 
     /// <summary>创建编排器。</summary>
     /// <param name="runner">进程执行器。</param>
@@ -49,13 +50,15 @@ public sealed class PeGuidedOrchestrator
     /// <param name="logger">结构化日志器（可选）。</param>
     /// <param name="progress">控制台进度呈现器（可选；仅真实执行启用）。</param>
     /// <param name="trustAnchorStager">BCD 授权信任锚暂存器（可选；缺省使用本机 CNG 服务）。</param>
+    /// <param name="stagingRoots">暂存根枚举委托（测试注入；缺省按本机实际盘符 + 兜底根）。</param>
     public PeGuidedOrchestrator(
         IProcessRunner runner,
         IEnvironmentProbe probe,
         StageDeployRunner? runDeploy = null,
         IStructuredLogger? logger = null,
         IPeGuidedProgress? progress = null,
-        IBcdTrustAnchorStager? trustAnchorStager = null)
+        IBcdTrustAnchorStager? trustAnchorStager = null,
+        Func<IReadOnlyList<string>>? stagingRoots = null)
     {
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
@@ -66,6 +69,7 @@ public sealed class PeGuidedOrchestrator
         _progress = progress;
         _trustAnchorStager = trustAnchorStager
             ?? new CngBcdApprovalService(_runner, DesktopOpsPaths.CreateDefault());
+        _stagingRoots = stagingRoots ?? (() => PeGuidedPlanStore.EnumerateLiveStagingRoots());
     }
 
     /// <summary>主机端 prepare：校验计划、复制 diskpart 模板、写入 deploy-plan.json。</summary>
@@ -255,7 +259,25 @@ public sealed class PeGuidedOrchestrator
         }
 
         // 计划定位与加载（v1/v2 兼容：v2 降维为 v1 并携带 unattend 源路径与自清理清单）
-        var planFile = PeGuidedPlanStore.FindPlanFile(runRequest.PlanPath, runRequest.StagingDirectory);
+        // PE 内盘符漂移/磁盘离线兜底：先按实际盘符枚举；仍找不到时联机磁盘并补盘符后重试。
+        var stagingRoots = _stagingRoots();
+        var planFile = PeGuidedPlanStore.FindPlanFile(runRequest.PlanPath, runRequest.StagingDirectory, stagingRoots);
+        if (planFile is null
+            && string.IsNullOrWhiteSpace(runRequest.PlanPath)
+            && string.IsNullOrWhiteSpace(runRequest.StagingDirectory))
+        {
+            write("  未命中计划：尝试联机磁盘并为无盘符卷分配盘符（BIOS 存储模式变更或 SAN 离线时磁盘无盘符）…");
+            var assignment = await new PeVolumeLetterAssigner(_runner)
+                .EnsureAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var note in assignment.Notes)
+            {
+                write("  · " + note);
+            }
+
+            stagingRoots = _stagingRoots();
+            planFile = PeGuidedPlanStore.FindPlanFile(null, null, stagingRoots);
+        }
+
         PeGuidedPlan plan;
         string? unattendSourcePath = null;
         DeploymentCleanup? cleanup = null;
@@ -263,7 +285,7 @@ public sealed class PeGuidedOrchestrator
         DeploymentPlan? v2Plan = null;
         if (planFile is null)
         {
-            write("未找到 deploy-plan.json（--plan/--staging/默认暂存根均未命中）：进入手动选择。");
+            write("未找到 deploy-plan.json（--plan/--staging/实际盘符与挂载点枚举/联机补盘符后仍未命中）：进入手动选择。");
             var adHoc = await ReadAdHocPlanAsync(interaction, cancellationToken).ConfigureAwait(false);
             if (adHoc is null)
             {
@@ -315,7 +337,7 @@ public sealed class PeGuidedOrchestrator
         var dryRun = plan.Mode == PeGuidedMode.Probe;
         if (!dryRun && v2Plan?.Staging is { } staging)
         {
-            var stagingErrors = VerifyStagingFiles(staging, planDirectory);
+            var stagingErrors = VerifyStagingFiles(staging, planDirectory, stagingRoots);
             if (stagingErrors.Count > 0)
             {
                 return Fail(StageExitCodes.Guard,
@@ -675,7 +697,7 @@ public sealed class PeGuidedOrchestrator
             DriverPackages = plan.DriverPackages
         };
 
-    private static string? ResolveTemplatesRoot(PeGuidedRunRequest runRequest, string? planDirectory)
+    private string? ResolveTemplatesRoot(PeGuidedRunRequest runRequest, string? planDirectory)
     {
         if (!string.IsNullOrWhiteSpace(runRequest.TemplatesRoot))
         {
@@ -694,7 +716,7 @@ public sealed class PeGuidedOrchestrator
             candidates.Add(Path.Combine(Path.GetFullPath(runRequest.StagingDirectory), "templates", "diskpart"));
         }
 
-        foreach (var root in PeGuidedPlanStore.DefaultStagingRoots)
+        foreach (var root in _stagingRoots())
         {
             candidates.Add(Path.Combine(root, "templates", "diskpart"));
         }
@@ -702,7 +724,7 @@ public sealed class PeGuidedOrchestrator
         return candidates.FirstOrDefault(Directory.Exists);
     }
 
-    private static string? ResolveTrustPublicKeyPath(string? planDirectory, string? explicitStaging, bool unattended)
+    private string? ResolveTrustPublicKeyPath(string? planDirectory, string? explicitStaging, bool unattended)
     {
         if (!string.IsNullOrWhiteSpace(planDirectory))
         {
@@ -714,7 +736,7 @@ public sealed class PeGuidedOrchestrator
             return BcdTrustAnchorStore.GetStagedTrustPath(explicitStaging, unattended);
         }
 
-        foreach (var root in PeGuidedPlanStore.DefaultStagingRoots)
+        foreach (var root in _stagingRoots())
         {
             var candidate = BcdTrustAnchorStore.GetStagedTrustPath(root, unattended);
             if (File.Exists(candidate))
@@ -795,13 +817,18 @@ public sealed class PeGuidedOrchestrator
         return true;
     }
 
-    private static List<string> VerifyStagingFiles(DeploymentStaging staging, string? planDirectory)
+    private static List<string> VerifyStagingFiles(
+        DeploymentStaging staging,
+        string? planDirectory,
+        IReadOnlyList<string>? stagingRoots = null,
+        Func<string, bool>? directoryExists = null)
     {
         var errors = new List<string>();
-        var root = ResolveExistingDirectory(staging.Directory, planDirectory);
+        var exists = directoryExists ?? Directory.Exists;
+        var root = ResolveStagingRoot(planDirectory, staging.Directory, stagingRoots, exists);
         if (root is null)
         {
-            return ["暂存目录不存在：" + staging.Directory];
+            return ["暂存目录不存在：" + staging.Directory + "（已尝试计划目录与全部卷的 DesktopOpsPE）"];
         }
 
         var rootFull = Path.GetFullPath(root);
@@ -852,14 +879,36 @@ public sealed class PeGuidedOrchestrator
         return errors;
     }
 
-    private static string? ResolveExistingDirectory(string? primary, string? fallback)
+    /// <summary>
+    /// 解析暂存根目录：计划所在目录优先（与计划同卷，最可靠），其次计划记录的主机端路径（PE 内盘符可能漂移），
+    /// 最后逐候选卷根下的 DesktopOpsPE 目录。
+    /// </summary>
+    internal static string? ResolveStagingRoot(
+        string? planDirectory,
+        string? recordedDirectory,
+        IReadOnlyList<string>? stagingRoots,
+        Func<string, bool>? directoryExists = null)
     {
-        if (!string.IsNullOrWhiteSpace(primary) && Directory.Exists(primary))
+        var exists = directoryExists ?? Directory.Exists;
+        if (!string.IsNullOrWhiteSpace(planDirectory) && exists(planDirectory))
         {
-            return primary;
+            return planDirectory;
         }
 
-        return !string.IsNullOrWhiteSpace(fallback) && Directory.Exists(fallback) ? fallback : null;
+        if (!string.IsNullOrWhiteSpace(recordedDirectory) && exists(recordedDirectory))
+        {
+            return recordedDirectory;
+        }
+
+        foreach (var root in stagingRoots ?? PeGuidedPlanStore.DefaultStagingRoots)
+        {
+            if (exists(root))
+            {
+                return root;
+            }
+        }
+
+        return null;
     }
 
     private static string ComputeFileSha256(string path)

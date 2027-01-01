@@ -228,4 +228,30 @@ public sealed class DeploymentMediaStagerTests : IDisposable
         unsupported.Succeeded.Should().BeFalse();
         unsupported.Errors.Should().Contain(error => error.Contains("不支持的镜像文件类型"));
     }
+
+    [Fact]
+    public void ChooseDestinationRoot_ExcludesSourceImageVolume_AvoidingTwoCopies()
+    {
+        var candidates = new[]
+        {
+            new MediaDriveCandidate("D:", 500L * OneGb),
+            new MediaDriveCandidate("E:", 100L * OneGb)
+        };
+
+        // 未给源路径时：选空间最大的 D:。
+        MediaStagingPlanner.ChooseDestinationRoot("C:", candidates, 4L * OneGb).Should().Be("D:");
+
+        // 源镜像在 D:（如移动硬盘）：不得再选 D:，避免同盘两份镜像。
+        MediaStagingPlanner
+            .ChooseDestinationRoot("C:", candidates, 4L * OneGb, @"D:\ISO\Win11\sources\install.wim")
+            .Should().Be("E:");
+
+        // 仅剩源卷可选时：明确失败（由调用方提示准备其他磁盘）。
+        MediaStagingPlanner
+            .ChooseDestinationRoot("C:", [new MediaDriveCandidate("D:", 500L * OneGb)], 4L * OneGb, @"E:\ISO\install.wim")
+            .Should().Be("D:");
+        MediaStagingPlanner
+            .ChooseDestinationRoot("C:", [new MediaDriveCandidate("D:", 500L * OneGb)], 4L * OneGb, @"D:\ISO\install.wim")
+            .Should().BeNull();
+    }
 }

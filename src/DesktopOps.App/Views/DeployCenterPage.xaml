@@ -396,6 +396,10 @@
                         <TextBox
                             Header="{StaticResource PeDeploy.Staging}"
                             Text="{x:Bind PeViewModel.StagingDirectory, Mode=TwoWay}" />
+                        <TextBlock
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{StaticResource PeDeploy.MediaCacheHint}"
+                            TextWrapping="Wrap" />
                         <TextBox
                             Header="{StaticResource PeDeploy.DescriptionLabel}"
                             Text="{x:Bind PeViewModel.Description, Mode=TwoWay}" />

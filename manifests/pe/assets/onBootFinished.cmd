@@ -6,18 +6,12 @@ net stop LanmanServer >nul 2>&1
 echo %DATE% %TIME% LanmanServer-stop-done >> X:\DesktopOps\hook.log
 if exist "%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" goto payload
 echo %DATE% %TIME% payload=absent probe-mode hook=done >> X:\DesktopOps\hook.log
-call :write C probe
-call :write D probe
-call :write E probe
-call :write F probe
+for %%L in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do call :write %%L probe
 start "DesktopOps PE probe" cmd /k "echo DesktopOps PE hook ran in PROBE mode: payload not injected. & echo. & pause"
 goto end
 :payload
 echo %DATE% %TIME% payload=present launching=pe-guided >> X:\DesktopOps\hook.log
-call :write C payload
-call :write D payload
-call :write E payload
-call :write F payload
+for %%L in (A B C D E F G H I J K L M N O P Q R S T U V W X Y Z) do call :write %%L payload
 start "DesktopOps PE deploy" cmd /k ""%ProgramFiles%\DesktopOps\DesktopOps.Cli.exe" pe-guided --auto --force"
 goto end
 :write
