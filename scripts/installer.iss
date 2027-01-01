@@ -48,3 +48,30 @@ Name: "{autodesktop}\DesktopOps Assistant"; Filename: "{app}\DesktopOps.App.exe"
 
 [Run]
 Filename: "{app}\DesktopOps.App.exe"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent runascurrentuser
+
+[Code]
+// Inno 默认“浏览文件夹”框未启用 BIF_NEWDIALOGSTYLE，左下角没有“新建文件夹”按钮，
+// 用户只能先去资源管理器建目录。这里接管目标位置页的“浏览”按钮，改用带新建
+// 文件夹能力的 Shell 浏览框（$50 = BIF_NEWDIALOGSTYLE | BIF_EDITBOX），选完回填路径。
+const
+  BIF_USENEWUI = $50;
+
+procedure DirBrowseOnClick(Sender: TObject);
+var
+  Shell: Variant;
+  Folder: Variant;
+  SelectedPath: string;
+begin
+  Shell := CreateOleObject('Shell.Application');
+  Folder := Shell.BrowseForFolder(0, '浏览文件夹', BIF_USENEWUI, WizardForm.DirEdit.Text);
+  if VarIsEmpty(Folder) or VarIsNull(Folder) then
+    Exit;
+  SelectedPath := Folder.Self.Path;
+  if SelectedPath <> '' then
+    WizardForm.DirEdit.Text := SelectedPath;
+end;
+
+procedure InitializeWizard();
+begin
+  WizardForm.DirBrowseButton.OnClick := @DirBrowseOnClick;
+end;
