@@ -30,17 +30,21 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\DesktopOps.App.exe
 DisableProgramGroupPage=yes
+DisableDirPage=no
+
+[Languages]
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"
 
 [Files]
 Source: "..\artifacts\dist\DesktopOps-Portable-win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\DesktopOps Assistant"; Filename: "{app}\DesktopOps.App.exe"
-Name: "{group}\Uninstall DesktopOps"; Filename: "{uninstallexe}"
+Name: "{group}\卸载 DesktopOps"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\DesktopOps Assistant"; Filename: "{app}\DesktopOps.App.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\DesktopOps.App.exe"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent runascurrentuser
+Filename: "{app}\DesktopOps.App.exe"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent runascurrentuser
