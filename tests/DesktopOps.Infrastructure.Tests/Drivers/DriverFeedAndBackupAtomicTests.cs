@@ -250,6 +250,46 @@ public sealed class DriverFeedAndBackupAtomicTests
     }
 
     [Fact]
+    public async Task Backup_Creates_Export_Target_Dir_Before_Pnputil()
+    {
+        // 回归：真实 pnputil /export-driver 不会自建目标目录，缺失时以退出码 2 失败；
+        // 备份服务必须在调用前创建每个驱动的 exportTarget 子目录，否则全部导出失败、备份为空、阵列/VMD 驱动匹配不到。
+        using var root = new TempDir();
+        var destination = Path.Combine(root.Path, "backup");
+        var callsWithMissingDir = 0;
+
+        var runner = new Mock<IProcessRunner>();
+        runner.Setup(r => r.RunAsync(It.IsAny<ProcessRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProcessRequest req, CancellationToken _) =>
+            {
+                if (req.FileName == "powershell.exe")
+                {
+                    return new ProcessResult(0, DeviceJson(["oem1.inf", "oem2.inf"]), "", TimeSpan.Zero);
+                }
+
+                var outDir = req.Arguments[2];
+                if (!Directory.Exists(outDir))
+                {
+                    callsWithMissingDir++;
+                    // 模拟 pnputil：正文写在 stdout，退出码 2，"目标目录缺失或无效"。
+                    return new ProcessResult(2, "无法导出驱动程序: 目标目录缺失或无效。", "", TimeSpan.Zero);
+                }
+
+                File.WriteAllText(Path.Combine(outDir, "drv.inf"), "inf");
+                return new ProcessResult(0, "已导出的驱动程序数: 1", "", TimeSpan.Zero);
+            });
+
+        var service = new DriverBackupService(runner.Object, DriverExclusionPolicy.Empty);
+        var result = await service.BackupAsync(new DriverBackupRequest(destination));
+
+        callsWithMissingDir.Should().Be(0, "服务应先在 pnputil 调用前创建 exportTarget 目录");
+        result.Succeeded.Should().BeTrue();
+        result.Packages.Should().HaveCount(2);
+        File.Exists(Path.Combine(destination, "oem1", "drv.inf")).Should().BeTrue();
+        File.Exists(Path.Combine(destination, "oem2", "drv.inf")).Should().BeTrue();
+    }
+
+    [Fact]
     public void Production_Driver_Manifests_Load_And_Whitelist_Blocks_Vendor_Disable()
     {
         var driversDir = FindRepoDirectory(Path.Combine("manifests", "drivers"));
