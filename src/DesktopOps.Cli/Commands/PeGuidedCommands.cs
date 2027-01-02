@@ -315,7 +315,7 @@ internal static class PeGuidedCommands
         {
             Console.WriteLine("  BCD 授权：" + (v2Plan.BcdApproval is null
                 ? "（未固化）"
-                : "已固化 BCDSIG-v1 签名信封（keyId 见信封，有效期不超过 10 分钟）"));
+                : "已固化 BCDSIG-v1 签名信封（keyId 见信封，无人值守机器锚有效期不超过 45 分钟）"));
         }
 
         Console.WriteLine(mode == PeGuidedMode.Auto

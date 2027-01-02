@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using DesktopOps.Core.Deployment;
 using DesktopOps.Infrastructure.Paths;
@@ -104,7 +105,7 @@ public static class CngBcdApprovalKeyPolicy
 /// <summary>CNG 签名请求。</summary>
 /// <param name="Context">计划绑定上下文。</param>
 /// <param name="ParentWindowHandle">CNG 确认弹窗父窗口句柄（0 表示无父窗口）。</param>
-/// <param name="Validity">有效期（缺省 10 分钟；上限 10 分钟）。</param>
+/// <param name="Validity">有效期（缺省为本模式上限：人工 10 分钟、无人值守 45 分钟）。</param>
 public sealed record CngBcdApprovalRequest(
     BcdApprovalContext Context,
     nint ParentWindowHandle,
@@ -178,6 +179,14 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
 
     /// <summary>本机信任公钥路径。</summary>
     public string TrustFilePath => _trustFilePath;
+
+    /// <summary>
+    /// 本模式签发信封的有效期上限：无人值守机器密钥需覆盖「一次性重启 + PE 载入 ramdisk」耗时，
+    /// 人工密钥保持短窗口。
+    /// </summary>
+    private TimeSpan SigningValidityCap => _mode == BcdApprovalProtectionMode.Unattended
+        ? BcdApprovalEnvelope.UnattendedMaxValidity
+        : BcdApprovalEnvelope.MaxValidity;
 
     /// <summary>签发一次性 BCD 授权信封（建钥/使用受 ForceHighProtection 保护；失败一律抛 <see cref="BcdApprovalException"/>）。</summary>
     /// <param name="request">签名请求。</param>
@@ -313,10 +322,14 @@ public sealed class CngBcdApprovalService : IBcdTrustAnchorStager, IDisposable
             var publicBlob = ExportPublicBlob(key, ecdsa);
             var keyId = BcdApprovalEnvelope.ComputeKeyId(publicBlob);
             var now = _clock().ToUniversalTime();
-            var validity = request.Validity ?? BcdApprovalEnvelope.MaxValidity;
-            if (validity <= TimeSpan.Zero || validity > BcdApprovalEnvelope.MaxValidity)
+            var cap = SigningValidityCap;
+            var validity = request.Validity ?? cap;
+            if (validity <= TimeSpan.Zero || validity > cap)
             {
-                throw new BcdApprovalException("BCD 授权有效期必须大于 0 且不超过 10 分钟。");
+                throw new BcdApprovalException(
+                    "BCD 授权有效期必须大于 0 且不超过 "
+                    + cap.TotalMinutes.ToString(CultureInfo.InvariantCulture) + " 分钟（"
+                    + (_mode == BcdApprovalProtectionMode.Unattended ? "无人值守机器密钥" : "人工密钥") + "）。");
             }
 
             var payload = BcdApprovalEnvelope.CreatePayload(request.Context, keyId, now, now.Add(validity));

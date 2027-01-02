@@ -14,7 +14,7 @@
 | `C:\ProgramData\DesktopOps\pe-boot\state.json` | PE 引导注册状态（`pe boot status` 读的就是它） |
 | `C:\ProgramData\DesktopOps\unattend\<时间戳>\` | 导出的应答文件、差异、生成报告、外置首登脚本 |
 | `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` | 本机 CNG BCD 授权信任公钥（72 字节，仅 Administrators + SYSTEM 完全控制） |
-| 暂存目录（默认 `C:\DesktopOpsPE`）的 `security\bcd-trust-v1.pub`、`deploy-plan.json` | PE 验签用的信任公钥副本与部署计划（v2 的 `bcdApproval.token` / v1 auto 的 `bcdToken` 可能含 ≤10 分钟有效的签名信封） |
+| 暂存目录（默认 `C:\DesktopOpsPE`）的 `security\bcd-trust-v1.pub`、`deploy-plan.json` | PE 验签用的信任公钥副本与部署计划（v2 的 `bcdApproval.token` / v1 auto 的 `bcdToken` 可能含签名信封：人工锚 ≤10 分钟、auto 无人值守锚 ≤45 分钟） |
 | UEFI ESP `S:\EFI\DesktopOps\bcd-approval-consumed.json` / Legacy 目标卷 `W:\DesktopOps\bcd-approval-consumed.json` | BCD 授权一次性消费账本（D09d 在 D09e/D10 之前写入；跨 PE 重启保留） |
 | `--evidence <dir>` 或 `artifacts\p4b-<时间>` | `remote configure/rollback` 的 `report.json`、`report.html`、`calls\`、`journal\` |
 | `artifacts\debloat-<时间>` | `remote debloat` 的证据目录 |
@@ -93,7 +93,8 @@
 | `auto` 模式拒绝执行 | 计划里没固化确认串/`BCDSIG-v1` 签名信封、确认串与四要素不匹配、信封过期或与计划不匹配、或 PE 侧没带 `--auto` | 自动模式直接重新 `pe-guided prepare --mode auto ...`（静默重签，无需 CNG 弹窗；非交互会话也可用），或对已有 auto 计划跑 `deploy bcd-authorize --plan <计划文件>`；PE 侧确保命令带 `--auto`；v2 计划还需 `Authorization` 哈希匹配 |
 | 提示 `静态口令 BCD-OVERWRITE-OK 已废弃` | 旧固定口令已作废（任何入口都不再接受） | 不要改回旧串或手改计划；运行 `deploy bcd-authorize --plan <计划文件>` 重新签发 `BCDSIG-v1` 信封，或重新 `pe-guided prepare --mode auto` |
 | CNG 弹窗取消 / 无交互桌面 / “非交互会话无法显示 CNG 确认弹窗” | 仅 `manual` 人工签名路径会弹 CNG 高保护窗口；信封没有签发时不会降级为旧口令 | 自动模式（`--mode auto`、App 自动准备/注册、`deploy bcd-authorize` 自动签发）使用独立自动密钥静默签发，非交互会话也可用，不需要处理 CNG 弹窗。人工模式请在可见交互桌面运行 `deploy bcd-authorize`：首次建钥需在“此应用需要创建加密密钥”窗口设置并确认保护密码后点“确定”，之后每次签发在“需要凭据”窗口输入该密码并点“允许”；纯远程/服务/重定向会话必须传入预先签发好的信封或改用自动模式，否则退出码 2 |
-| 提示“BCD 授权信封已过期”/“签发时间晚于当前时间超过 2 分钟”/“有效期不得超过 10 分钟” | 信封 TTL ≤ 10 分钟；过期或系统时钟不一致 | 重新 `deploy bcd-authorize` 签发（在 PE 启动前 10 分钟内签），并核对主机/PE 时间 |
+| 提示“BCD 授权信封已过期”/“签发时间晚于当前时间超过 2 分钟”/“超过本信任锚上限” | 信封 TTL 上限按信任锚（人工 10 分钟、auto 无人值守 45 分钟）；过期、系统时钟不一致或用了更长 TTL 的信封 | 重新 `deploy bcd-authorize` 签发（auto 在注册引导时静默重签；人工在 PE 启动前 10 分钟内签），并核对主机/PE 时间 |
+| PE 报“auto 模式计划缺少 bcdApproval 签名授权信封”/“计划校验失败”，但主机端 `C:\DesktopOpsPE\deploy-plan.json` 里明明有信封 | PE 命中的是**介质卷上的计划书容灾副本** `<介质卷>\DesktopOpsPE\deploy-plan.json`：它写于 prepare（签名之前），签名后没同步就仍是旧的一份 | 用当前版本重跑一次「准备 → 确认 → 重启进 PE」即可（注册引导时会自动刷新容灾副本，PE 定位也会取最后写入最新的一份）；急着重试可在进 PE 前删掉介质卷上那份 `DesktopOpsPE` 旧副本 |
 | 提示“计划哈希不一致”/“目标磁盘/分区与当前计划不一致”/“作业标识（jobId）不一致”或签名失败/keyId 不一致 | 签名后计划被改过、换盘/换分区/换作业，或信任公钥不是签发该信封的密钥 | 先让计划定稿，再 `deploy bcd-authorize` 重签；确认使用了同一台机器/同一个 `security\bcd-trust-v1.pub`，不要手工替换信任文件 |
 | 提示“未找到 BCD 授权信任公钥”/“信任公钥无效”/“重解析点” | 暂存缺少 `security\bcd-trust-auto-v1.pub`（auto）或 `security\bcd-trust-v1.pub`（manual），文件尺寸不对/不是合法 P-256 公钥，或文件/目录链含符号链接/目录联接 | 自动模式重新运行 `pe-guided prepare --mode auto`（会静默签发并暂存自动信任公钥）；人工模式重新运行 `deploy bcd-authorize` 或 `prepare`；确认暂存目录及上级目录不是 junction/符号链接；确认 `icacls` 收紧 ACL 未被安全软件拦截（失败会直接报错，不会继续） |
 | D09d 报“拒绝跨作业/跨计划重放” | 消费账本 `S:\EFI\DesktopOps\bcd-approval-consumed.json`（UEFI）或 `W:\DesktopOps\bcd-approval-consumed.json`（Legacy）已有**其他** `jobId`/计划哈希的记录 | 该阶段在 D09e/D10 之前，**还没有碰 BCD**。同一 job+plan 中断重试幂等允许；换作业/换计划必须重新生成计划并签发新信封（不要手删账本；确需重置请按快照/恢复流程并知晓审计记录会丢失） |

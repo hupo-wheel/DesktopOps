@@ -130,17 +130,23 @@ public static class PeGuidedPlanStore
         }
     }
 
-    /// <summary>定位计划文件：显式路径 → 显式暂存目录 → 默认暂存根逐一枚举。</summary>
+    /// <summary>
+    /// 定位计划文件：显式路径 → 显式暂存目录 → 暂存根枚举后取最近写入的一份。
+    /// 系统盘暂存目录与介质卷容灾副本可能同时存在且内容不同步（签名信封在 prepare 之后才回写暂存目录），
+    /// 而暂存根按可用空间降序（数据盘往往比系统盘空闲，容灾副本会排在前面），故不能按枚举顺序取第一个命中。
+    /// </summary>
     /// <param name="explicitPlanPath">命令行 --plan。</param>
     /// <param name="explicitStaging">命令行 --staging。</param>
     /// <param name="stagingRoots">默认暂存根（测试注入）。</param>
     /// <param name="fileExists">文件存在性探测（测试注入；缺省 File.Exists）。</param>
-    /// <returns>命中的计划路径；未找到时为 null。</returns>
+    /// <param name="lastWriteUtc">计划最后写入时间（测试注入；缺省 File.GetLastWriteTimeUtc）。</param>
+    /// <returns>计划路径；未找到时为 null。</returns>
     public static string? FindPlanFile(
         string? explicitPlanPath,
         string? explicitStaging,
         IReadOnlyList<string>? stagingRoots = null,
-        Func<string, bool>? fileExists = null)
+        Func<string, bool>? fileExists = null,
+        Func<string, DateTime>? lastWriteUtc = null)
     {
         var exists = fileExists ?? File.Exists;
         if (!string.IsNullOrWhiteSpace(explicitPlanPath))
@@ -155,16 +161,38 @@ public static class PeGuidedPlanStore
             return exists(path) ? path : null;
         }
 
+        var lastWrite = lastWriteUtc ?? SafeLastWriteUtc;
+        string? newest = null;
+        var newestWrite = DateTime.MinValue;
         foreach (var root in stagingRoots ?? DefaultStagingRoots)
         {
             var path = Path.Combine(root, PlanFileName);
-            if (exists(path))
+            if (!exists(path))
             {
-                return path;
+                continue;
+            }
+
+            var write = lastWrite(path);
+            if (newest is null || write > newestWrite)
+            {
+                newest = path;
+                newestWrite = write;
             }
         }
 
-        return null;
+        return newest;
+    }
+
+    private static DateTime SafeLastWriteUtc(string path)
+    {
+        try
+        {
+            return File.GetLastWriteTimeUtc(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return DateTime.MinValue;
+        }
     }
 
     /// <summary>把结果（摘要 + 完整报告）写入指定目录；失败返回 null（调用方逐目录 best-effort）。</summary>

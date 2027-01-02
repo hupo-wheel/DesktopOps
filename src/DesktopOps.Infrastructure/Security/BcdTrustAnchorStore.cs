@@ -9,8 +9,18 @@ namespace DesktopOps.Infrastructure.Security;
 /// <param name="FilePath">信任公钥文件路径。</param>
 /// <param name="PublicKeyBlob">CNG ECC 公钥 blob。</param>
 /// <param name="KeyId">公钥 blob 的 SHA256 小写十六进制。</param>
-public sealed record BcdTrustAnchorData(string FilePath, byte[] PublicKeyBlob, string KeyId)
+/// <param name="Unattended">是否为无人值守机器锚（固定文件名 <c>bcd-trust-auto-v1.pub</c>）。</param>
+public sealed record BcdTrustAnchorData(
+    string FilePath,
+    byte[] PublicKeyBlob,
+    string KeyId,
+    bool Unattended = false)
 {
+    /// <summary>本信任锚允许的信封有效期上限。</summary>
+    public TimeSpan MaxValidity => Unattended
+        ? BcdApprovalEnvelope.UnattendedMaxValidity
+        : BcdApprovalEnvelope.MaxValidity;
+
     /// <summary>用本信任公钥完整验签 BCD 授权信封。</summary>
     /// <param name="token">信封文本。</param>
     /// <param name="context">计划上下文。</param>
@@ -33,7 +43,7 @@ public sealed record BcdTrustAnchorData(string FilePath, byte[] PublicKeyBlob, s
                 return new BcdApprovalVerification(false, null, ["信任公钥长度不是 P-256。"]);
             }
 
-            return BcdApprovalEnvelope.Verify(token, KeyId, ecdsa, context, nowUtc);
+            return BcdApprovalEnvelope.Verify(token, KeyId, ecdsa, context, nowUtc, MaxValidity);
         }
         catch (CryptographicException exception)
         {
@@ -130,7 +140,14 @@ public static class BcdTrustAnchorStore
             }
 
             var keyId = BcdApprovalEnvelope.ComputeKeyId(blob);
-            return new BcdTrustAnchorData(fullPath, blob, keyId);
+            return new BcdTrustAnchorData(
+                fullPath,
+                blob,
+                keyId,
+                Unattended: string.Equals(
+                    Path.GetFileName(fullPath),
+                    AutoTrustFileName,
+                    StringComparison.OrdinalIgnoreCase));
         }
         catch (CryptographicException exception)
         {

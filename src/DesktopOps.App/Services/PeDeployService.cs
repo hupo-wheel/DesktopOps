@@ -1130,6 +1130,8 @@ public sealed class PeDeployService
 
                 await bcd.StageTrustAnchorAsync(stagingDirectoryFull, cancellationToken).ConfigureAwait(false);
                 DeploymentPlanStore.Save(updated, stagingDirectoryFull);
+                await RefreshPlanReserveCopyAsync(updated, stagingDirectoryFull, cancellationToken)
+                    .ConfigureAwait(false);
                 return null;
             }
 
@@ -1150,6 +1152,8 @@ public sealed class PeDeployService
             }
 
             DeploymentPlanStore.Save(authorizedManual, stagingDirectoryFull);
+            await RefreshPlanReserveCopyAsync(authorizedManual, stagingDirectoryFull, cancellationToken)
+                .ConfigureAwait(false);
             return null;
         }
         catch (BcdApprovalException exception)
@@ -1165,6 +1169,40 @@ public sealed class PeDeployService
         {
             return "写入部署计划授权失败：" + exception.Message;
         }
+    }
+
+    /// <summary>
+    /// 授权回写后刷新介质卷上的计划书容灾副本：容灾副本写于 prepare（签名之前），
+    /// 不同步就会让 PE 命中一份没有 BCDSIG-v1 信封的旧计划而在守门处被拒。失败仅记日志（主暂存目录已是权威副本）。
+    /// </summary>
+    private async Task RefreshPlanReserveCopyAsync(
+        DeploymentPlan plan,
+        string stagingDirectory,
+        CancellationToken cancellationToken)
+    {
+        var mediaRoot = plan.Image?.MediaRelativePath;
+        if (string.IsNullOrWhiteSpace(mediaRoot) || !Path.IsPathRooted(mediaRoot))
+        {
+            return; // 无已落位的介质根（probe 模式或镜像未复制）：不存在需要跟随更新的容灾副本。
+        }
+
+        var error = TryStagePlanReserveCopy(stagingDirectory, mediaRoot);
+        if (error is null)
+        {
+            return;
+        }
+
+        await _logger.LogAsync(
+            LogEntry.Create(
+                LogLevel.Warning,
+                "pe.plan-reserve-copy-refresh-failed",
+                null,
+                new Dictionary<string, object?>
+                {
+                    ["reserve"] = PlanReserveDirectoryOf(mediaRoot),
+                    ["detail"] = error
+                }),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private string? ResolveStagedPlanFile(string stagingDirectory)
@@ -1948,7 +1986,7 @@ public sealed class PeDeployService
     /// <param name="stagingDirectory">主暂存目录。</param>
     /// <param name="mediaRoot">介质根（可为 null：Probe 模式不落位介质）。</param>
     /// <returns>失败原因；成功或无需执行时为 null。</returns>
-    private static string? TryStagePlanReserveCopy(string stagingDirectory, string? mediaRoot)
+    internal static string? TryStagePlanReserveCopy(string stagingDirectory, string? mediaRoot)
     {
         var reserve = PlanReserveDirectoryOf(mediaRoot ?? string.Empty);
         if (reserve.Length == 0)
@@ -1971,10 +2009,11 @@ public sealed class PeDeployService
                 var relative = Path.GetRelativePath(stagingFull, file);
                 if (!relative.StartsWith("security", StringComparison.OrdinalIgnoreCase)
                     && !relative.StartsWith("templates", StringComparison.OrdinalIgnoreCase)
+                    && !relative.StartsWith("firstlogon", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(relative, "deploy-plan.json", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(relative, "unattend.xml", StringComparison.OrdinalIgnoreCase))
                 {
-                    continue; // 只复制计划链所需工件，驱动备份等大目录留在原卷。
+                    continue; // 只复制计划链所需工件（PE 侧暂存自检要求首登脚本随计划同卷可用），驱动备份等大目录留在原卷。
                 }
 
                 var target = Path.Combine(reserveFull, relative);

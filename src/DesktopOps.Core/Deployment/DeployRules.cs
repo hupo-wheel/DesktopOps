@@ -260,7 +260,7 @@ public static class DeployRuleEvaluator
             "未发现 MSR：保留布局假设不成立，建议改用 F/C 或人工确认。"),
         "R04" => EvaluateRecovery(rule, inputs),
         "R05" => inputs.PlanMode
-            ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前需提供 CNG 签发的 BCDSIG-v1 签名授权信封（绑定计划哈希/目标/作业，有效期不超过 10 分钟）。")
+            ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前需提供 CNG 签发的 BCDSIG-v1 签名授权信封（绑定计划哈希/目标/作业，有效期上限按信任锚：人工 10 分钟、无人值守 45 分钟）。")
             : Verdict(rule, inputs.BcdOverwriteProvided, "BCD 签名授权信封已提供并通过验签。", "缺少或无效的 BCDSIG-v1 签名授权信封。"),
         "R06" => inputs.PlanMode
             ? new DeployRuleEvaluation(rule, DeployRuleOutcome.NotEvaluated, "执行前校验四要素主确认串与磁盘/分区/卷标/容量完全一致。")

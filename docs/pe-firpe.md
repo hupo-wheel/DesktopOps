@@ -82,7 +82,7 @@ DesktopOps.Cli pe-guided prepare --staging D:\DesktopOpsPE `
 | 模式 | 确认方式 | 行为 |
 |---|---|---|
 | `manual` | PE 里人工键入主确认串，再粘贴主机端 CNG 签发的 `BCDSIG-v1...` 信封（先用 `deploy bcd-authorize --plan <计划>` 签发，≤10 分钟有效；最多 3 次） | 实跑部署链；重启由用户按键确认 |
-| `auto` | 确认串由准备端固化在计划里；BCD 签名信封由准备端用独立自动模式机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发（`UIPolicy=null`，无 CNG 弹窗、无需密码，非交互会话也可用），或显式传入 `--bcd-token <BCDSIG-v1...>`；信任锚为 `security\bcd-trust-auto-v1.pub`；PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
+| `auto` | 确认串由准备端固化在计划里；BCD 签名信封由准备端用独立自动模式机器密钥 `DesktopOps-BcdApproval-Auto-v1` 静默签发（`UIPolicy=null`，无 CNG 弹窗、无需密码，非交互会话也可用），或显式传入 `--bcd-token <BCDSIG-v1...>`；信任锚为 `security\bcd-trust-auto-v1.pub`（该锚的 TTL 上限 45 分钟，覆盖「一次性重启 + PE 载入 ramdisk」这段无人可干预的时间）；PE 侧还要命令行 `--auto` 双保险 | 实跑部署链；仅 `rebootOnSuccess=true`（`--reboot-on-success`）才自动重启 |
 | `probe` | 无需确认串/信封 | 只演练渲染，零变更、不重启 |
 
 其它常用参数：

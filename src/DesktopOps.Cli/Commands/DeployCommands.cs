@@ -753,7 +753,7 @@ internal static class DeployCommands
         Console.WriteLine("  --bcd-job-id        deploy 段信封绑定的作业标识（与 --bcd-token 配套）");
         Console.WriteLine();
         Console.WriteLine("BCD 授权：deploy bcd-authorize --plan <deploy-plan.json> [--out <envelope.txt>]");
-        Console.WriteLine("  通过本机 CNG 私钥（ForceHighProtection 弹窗确认）签发 BCDSIG-v1 信封，绑定计划哈希/目标/作业，有效期 <=10 分钟；");
+        Console.WriteLine("  通过本机 CNG 私钥（ForceHighProtection 弹窗确认）签发 BCDSIG-v1 信封，绑定计划哈希/目标/作业，有效期 <=10 分钟（auto 计划改用无人值守机器密钥，<=45 分钟）；");
         Console.WriteLine("  首次使用会创建不可导出的机器密钥并把信任公钥写入暂存目录 security\\bcd-trust-v1.pub；auto 计划会写回 bcdApproval。");
         Console.WriteLine("  --disk/--windows-partition/--esp-partition/--windows-size-gb/--index  目标磁盘与映像索引；缺省取 manifests/p4c/deploy.yaml 的 stage 段");
         Console.WriteLine("  --share-unc/--share-letter/--windows-letter/--esp-letter/--windows-label/--discriminator  同上；--manifest-root 可显式指定清单目录");

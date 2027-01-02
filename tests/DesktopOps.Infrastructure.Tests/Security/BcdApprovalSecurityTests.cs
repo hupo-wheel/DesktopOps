@@ -100,6 +100,33 @@ public sealed class BcdApprovalSecurityTests
     }
 
     [Fact]
+    public void Auto_Trust_Anchor_Extends_Validity_Manual_Anchor_Keeps_Short_Window()
+    {
+        using var key = new BcdApprovalTestKey();
+        using var workspace = new TestWorkspace();
+        var manualPath = key.WriteTrustFile(workspace.Root);
+        var autoPath = BcdTrustAnchorStore.GetStagedTrustPath(workspace.Root, unattended: true);
+
+        var autoAnchor = BcdTrustAnchorStore.Load(autoPath, out var autoError);
+        var manualAnchor = BcdTrustAnchorStore.Load(manualPath, out var manualError);
+
+        autoError.Should().BeNull();
+        manualError.Should().BeNull();
+        autoAnchor!.Unattended.Should().BeTrue();
+        manualAnchor!.Unattended.Should().BeFalse();
+        autoAnchor.MaxValidity.Should().Be(BcdApprovalEnvelope.UnattendedMaxValidity);
+        manualAnchor.MaxValidity.Should().Be(BcdApprovalEnvelope.MaxValidity);
+
+        var context = Context();
+        var token = key.Sign(context, Now, TimeSpan.FromMinutes(30));
+
+        // 主机端确认后走一次性重启进 PE：无人值守锚必须活过 PE 载入耗时。
+        autoAnchor.Verify(token, context, Now.AddMinutes(29)).Valid.Should().BeTrue();
+        manualAnchor.Verify(token, context, Now).Errors
+            .Should().Contain(item => item.Contains("信任锚上限"));
+    }
+
+    [Fact]
     public void TrustAnchor_Load_Rejects_Missing_Size_And_Invalid_Blob()
     {
         using var workspace = new TestWorkspace();

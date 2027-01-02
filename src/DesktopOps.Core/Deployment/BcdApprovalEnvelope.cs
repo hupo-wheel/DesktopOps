@@ -40,8 +40,17 @@ public static class BcdApprovalEnvelope
     /// <summary>P-256 公钥 blob 固定长度。</summary>
     public const int PublicKeyBlobLength = 72;
 
-    /// <summary>信封最大有效期。</summary>
+    /// <summary>人工（交互密钥）信任锚允许的最大有效期。</summary>
     public static readonly TimeSpan MaxValidity = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// 无人值守机器密钥（auto 信任锚）允许的最大有效期：信封在主机端确认后签发，
+    /// 必须活过「一次性引导重启 + PE 载入 ramdisk WIM」这段时间，否则无人值守链必然在守门处过期。
+    /// </summary>
+    public static readonly TimeSpan UnattendedMaxValidity = TimeSpan.FromMinutes(45);
+
+    /// <summary>负载结构校验的硬上限；信任锚各自的策略上限在 <see cref="Verify"/> 收紧。</summary>
+    public static readonly TimeSpan PayloadValidityHardCap = UnattendedMaxValidity;
 
     /// <summary>允许的签发时间未来偏差。</summary>
     public static readonly TimeSpan MaxClockSkew = TimeSpan.FromMinutes(2);
@@ -299,13 +308,15 @@ public static class BcdApprovalEnvelope
     /// <param name="publicKey">可信公钥（由固定信任文件解析）。</param>
     /// <param name="context">计划上下文。</param>
     /// <param name="nowUtc">当前时间（UTC）。</param>
+    /// <param name="maxValidity">本信任锚的有效期上限（缺省人工上限 10 分钟；auto 机器锚传 <see cref="UnattendedMaxValidity"/>）。</param>
     /// <returns>校验结果。</returns>
     public static BcdApprovalVerification Verify(
         string? token,
         string expectedKeyId,
         ECDsa publicKey,
         BcdApprovalContext context,
-        DateTimeOffset nowUtc)
+        DateTimeOffset nowUtc,
+        TimeSpan? maxValidity = null)
     {
         ArgumentNullException.ThrowIfNull(publicKey);
         ArgumentNullException.ThrowIfNull(context);
@@ -340,6 +351,17 @@ public static class BcdApprovalEnvelope
         catch (CryptographicException)
         {
             errors.Add("BCD 授权信封签名校验失败（公钥或签名数据非法）。");
+        }
+
+        var policy = maxValidity ?? MaxValidity;
+        if (policy <= TimeSpan.Zero)
+        {
+            errors.Add("BCD 授权信封有效期上限非法（必须大于 0）。");
+        }
+        else if (payload.ExpiresAtUtc - payload.IssuedAtUtc > policy)
+        {
+            errors.Add("BCD 授权信封有效期超过本信任锚上限（"
+                + policy.TotalMinutes.ToString(CultureInfo.InvariantCulture) + " 分钟），拒绝接受。");
         }
 
         var now = nowUtc.ToUniversalTime();
@@ -422,9 +444,10 @@ public static class BcdApprovalEnvelope
         {
             errors.Add("BCD 授权信封 expiresAtUtc 必须晚于 issuedAtUtc。");
         }
-        else if (payload.ExpiresAtUtc - payload.IssuedAtUtc > MaxValidity)
+        else if (payload.ExpiresAtUtc - payload.IssuedAtUtc > PayloadValidityHardCap)
         {
-            errors.Add("BCD 授权信封有效期不得超过 10 分钟。");
+            errors.Add("BCD 授权信封有效期不得超过 "
+                + PayloadValidityHardCap.TotalMinutes.ToString(CultureInfo.InvariantCulture) + " 分钟。");
         }
 
         if (!IsLowerHexSha256(payload.KeyId))
@@ -492,7 +515,7 @@ public static class BcdApprovalEnvelope
 /// <param name="BootMode">引导固件模式（auto/uefi/legacy）。</param>
 /// <param name="Nonce">一次性随机 nonce（16 字节 Base64Url）。</param>
 /// <param name="IssuedAtUtc">签发时间（UTC）。</param>
-/// <param name="ExpiresAtUtc">失效时间（UTC，签发 + 不超过 10 分钟）。</param>
+/// <param name="ExpiresAtUtc">失效时间（UTC，不超出签发 + 信任锚有效期上限）。</param>
 /// <param name="KeyId">签名公钥 keyId（SHA256 小写十六进制）。</param>
 public sealed record BcdApprovalPayload(
     int SchemaVersion,

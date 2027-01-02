@@ -120,7 +120,7 @@ DesktopOps.Cli deploy --stage deploy [--dry-run|--allow-mutations] --disk <n> ..
 | 参数 | 说明 |
 |---|---|
 | `--confirm-token <DEPLOY-R-...>` | 四要素主确认串，例如 `DEPLOY-R-0-3-WINDOWS-63` |
-| `--bcd-token <BCDSIG-v1...>` | BCD 覆盖签名授权信封（**只接受 `BCDSIG-v1.<payload>.<signature>`**；旧静态口令 `BCD-OVERWRITE-OK` 会报迁移错误；需先用 `deploy bcd-authorize` 签发，≤10 分钟有效） |
+| `--bcd-token <BCDSIG-v1...>` | BCD 覆盖签名授权信封（**只接受 `BCDSIG-v1.<payload>.<signature>`**；旧静态口令 `BCD-OVERWRITE-OK` 会报迁移错误；需先用 `deploy bcd-authorize` 签发；有效期上限按信任锚：人工 10 分钟、auto 无人值守 45 分钟） |
 | `--bcd-public-key <file>` | 验签用信任公钥路径（通常为暂存目录的 `security\bcd-trust-v1.pub`）；缺省无法验签会阻断 |
 | `--bcd-plan-sha256 <64hex>` / `--bcd-job-id <text>` | 信封绑定的计划哈希与作业标识，**必须成对提供**；少一个或对不上验签失败 |
 | `--disk` / `--windows-partition` / `--esp-partition` / `--windows-size-gb` / `--index` | 目标磁盘与索引；缺省取 `manifests/p4c/deploy.yaml` 的 `stage` 段 |
@@ -160,7 +160,7 @@ DesktopOps.Cli deploy bcd-authorize --plan C:\DesktopOpsPE\deploy-plan.json
 
 **出错了会怎样**：manual CNG 弹窗取消、manual 无交互桌面、auto 建钥/签名/暂存失败、无有效计划或计划校验失败、`probe` 计划都会退出码 2，且不会产生有效信封、不会写部分授权；旧口令 `BCD-OVERWRITE-OK` 会被当作非法值拒绝并提示迁移。
 
-**怎么自己检查**：看 `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` 与计划目录 `security\bcd-trust-v1.pub` 是否存在（72 字节，ACL 仅 Administrators + SYSTEM）；`auto` 计划 JSON 里是否有 `bcdApproval.token`（v2，`BCDSIG-v1...`）或 `bcdToken`（v1）；信封有效期不超过 10 分钟，过期需重新签发。
+**怎么自己检查**：看 `C:\ProgramData\DesktopOps\security\bcd-trust-v1.pub` 与计划目录 `security\bcd-trust-v1.pub` 是否存在（72 字节，ACL 仅 Administrators + SYSTEM）；`auto` 计划 JSON 里是否有 `bcdApproval.token`（v2，`BCDSIG-v1...`）或 `bcdToken`（v1）；信封有效期上限按信任锚（人工 `bcd-trust-v1.pub` 10 分钟、auto `bcd-trust-auto-v1.pub` 45 分钟），过期或超出锚上限都要重新签发。介质卷上的计划书容灾副本 `<介质卷>\DesktopOpsPE\deploy-plan.json` 必须与系统盘暂存目录同版本（签名之后会再刷一次），两份不一致时 PE 取最后写入最新的一份。
 
 ---
 
@@ -305,7 +305,7 @@ drivers fetch        --backup-dir <dir> [--updates-root <dir>] [--dry-run | --al
 | `pe-guided` 直接退出 | 不在 WinPE（NotPe），或没提权（Guard），或计划/确认串不合法（fail-closed） |
 | 报错 `静态口令 BCD-OVERWRITE-OK 已废弃` | 旧固定口令已作废；先运行 `deploy bcd-authorize --plan <deploy-plan.json>`（或 `pe-guided prepare --mode auto` 交互重签）再继续 |
 | CNG 确认框被取消 / manual 无交互桌面 / `非交互会话无法显示 CNG 确认弹窗` | 仅 manual 人工签发会弹 CNG 保护窗口；取消不会签发也不会降级为旧口令。auto 计划请确认走静默签发（无需弹窗）；manual 请在可见桌面重跑 `deploy bcd-authorize` 或在交互会话输入预先签发的信封；退出码 2 |
-| 提示“BCD 签名授权信封已过期”/“签发时间晚于当前时间” | 信封有效期 ≤10 分钟；重新 `deploy bcd-authorize` 签发，并检查 PE/主机系统时钟是否一致 |
+| 提示“BCD 签名授权信封已过期”/“签发时间晚于当前时间”/“超过本信任锚上限” | 信封有效期上限按信任锚（人工 10 分钟、auto 无人值守 45 分钟）；重新 `deploy bcd-authorize` 签发，并检查 PE/主机系统时钟是否一致 |
 | 提示计划哈希/目标磁盘/作业标识不一致或“未找到 BCD 授权信任公钥” | 计划在签名后被改过、换盘/换分区，或暂存缺 `security\bcd-trust-auto-v1.pub`（auto）/`security\bcd-trust-v1.pub`（manual），或路径含重解析点/大小不对。重新 `prepare`/`deploy bcd-authorize` 并在计划定稿后签发 |
 | D09d 报“拒绝跨作业/跨计划重放”或账本写失败 | 账本已被其他 job/plan 消费，或 ESP/目标卷不可写；此时尚未执行 D09e/D10（没碰 BCD）。确认计划与作业号；同一 job+plan 重签可幂等重试，改用新作业需重新生成计划与信封 |
 

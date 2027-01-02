@@ -141,6 +141,39 @@ public sealed class PeGuidedPlanStoreTests
             .Should().Be(@"D:\B\deploy-plan.json");
         PeGuidedPlanStore.FindPlanFile(null, null, [@"C:\Nothing"], Exists).Should().BeNull();
     }
+
+    [Fact]
+    public void FindPlanFile_Prefers_Newest_Plan_Across_Staging_Roots()
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"F:\DesktopOpsPE\deploy-plan.json",
+            @"C:\DesktopOpsPE\deploy-plan.json"
+        };
+        bool Exists(string path) => existing.Contains(path);
+        var writes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase)
+        {
+            // 介质卷容灾副本按可用空间降序排在系统盘之前，但它是签名回写之前的旧副本。
+            [@"F:\DesktopOpsPE\deploy-plan.json"] = new(2027, 1, 2, 1, 24, 1, DateTimeKind.Utc),
+            [@"C:\DesktopOpsPE\deploy-plan.json"] = new(2027, 1, 2, 1, 24, 2, DateTimeKind.Utc)
+        };
+        DateTime LastWrite(string path) => writes[path];
+
+        PeGuidedPlanStore.FindPlanFile(
+                null, null, [@"F:\DesktopOpsPE", @"C:\DesktopOpsPE"], Exists, LastWrite)
+            .Should().Be(@"C:\DesktopOpsPE\deploy-plan.json");
+
+        // 写入时间不可得（全为 MinValue）时退回枚举顺序首个命中，保持原有兜底行为。
+        PeGuidedPlanStore.FindPlanFile(
+                null, null, [@"F:\DesktopOpsPE", @"C:\DesktopOpsPE"], Exists, _ => DateTime.MinValue)
+            .Should().Be(@"F:\DesktopOpsPE\deploy-plan.json");
+
+        // 容灾副本比系统盘副本更新（重新 prepare 只刷到介质卷的极端情形）时跟随最新一份。
+        writes[@"F:\DesktopOpsPE\deploy-plan.json"] = new(2027, 1, 2, 2, 0, 0, DateTimeKind.Utc);
+        PeGuidedPlanStore.FindPlanFile(
+                null, null, [@"F:\DesktopOpsPE", @"C:\DesktopOpsPE"], Exists, LastWrite)
+            .Should().Be(@"F:\DesktopOpsPE\deploy-plan.json");
+    }
 }
 
 public sealed class PeGuidedOrchestratorTests

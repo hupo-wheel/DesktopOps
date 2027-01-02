@@ -196,13 +196,31 @@ public sealed class BcdApprovalEnvelopeTests
     }
 
     [Fact]
-    public void Validity_Longer_Than_Ten_Minutes_Is_Rejected_At_Creation()
+    public void Validity_Longer_Than_Hard_Cap_Is_Rejected_At_Creation()
     {
         using var fixture = new Fixture();
 
-        var act = () => fixture.Sign(validity: TimeSpan.FromMinutes(11));
+        var act = () => fixture.Sign(validity: TimeSpan.FromMinutes(46));
 
-        act.Should().Throw<ArgumentException>().WithMessage("*10 分钟*");
+        act.Should().Throw<ArgumentException>().WithMessage("*45 分钟*");
+    }
+
+    [Fact]
+    public void Validity_Over_Trust_Anchor_Policy_Is_Rejected_At_Verify()
+    {
+        using var fixture = new Fixture();
+        var token = fixture.Sign(validity: TimeSpan.FromMinutes(30));
+
+        // 人工锚（缺省上限 10 分钟）不接受 30 分钟信封；无人值守机器锚（45 分钟）接受，且仍受自身到期约束。
+        BcdApprovalEnvelope.Verify(token, fixture.KeyId, fixture.Key, fixture.Context, Now)
+            .Errors.Should().Contain(error => error.Contains("信任锚上限"));
+        BcdApprovalEnvelope.Verify(
+                token, fixture.KeyId, fixture.Key, fixture.Context, Now, BcdApprovalEnvelope.UnattendedMaxValidity)
+            .Valid.Should().BeTrue();
+        BcdApprovalEnvelope.Verify(
+                token, fixture.KeyId, fixture.Key, fixture.Context,
+                Now.AddMinutes(30), BcdApprovalEnvelope.UnattendedMaxValidity)
+            .Errors.Should().Contain(error => error.Contains("已过期"));
     }
 
     [Fact]
