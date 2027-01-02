@@ -1,6 +1,6 @@
 param(
     [string]$Configuration = 'Release',
-    [string]$Version = '202701020002 beta',
+    [string]$Version = '202701020951 beta',
     [string]$FileVersion = '',
     [string]$SevenZip = 'C:\Program Files\7-Zip\7z.exe',
     [string]$Iscc = ''
